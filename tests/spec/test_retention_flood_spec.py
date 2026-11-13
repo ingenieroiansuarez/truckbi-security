@@ -712,7 +712,12 @@ def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleN
         assert len(summaries) == 1
         assert_summary(spec, summaries[0], flood[1:] + late, window_started=T0, window_s=600)
         assert store.budget().aggregated == 7
-        assert store.budget().degraded is False
+        # El resumen se cobra del total como cualquier evento: lo usado pasa del espacio
+        # general y, por la fórmula de §5.4 (`used_bytes ≥ limit(CONTEXT)`), sigue degradado.
+        state = store.budget()
+        assert state.used_bytes == g - headroom + size(summaries[0])
+        assert state.used_bytes >= roomy.limit(RetentionClass.CONTEXT)
+        assert state.degraded is True
 
 
 # ---------------------------------------------------------------------------
