@@ -54,6 +54,77 @@ _FILE_MODE = 0o600
 _SIDE_SUFFIXES = ("-wal", "-shm", ".writer", ".writer-journal")
 
 
+# Sentencias SQL como constantes de módulo: así se leen juntas y el mutation testing (G08)
+# no genera mutantes equivalentes (SQL no distingue mayúsculas). Su efecto lo verifican los
+# tests de comportamiento del store.
+_SQL_BEGIN_IMMEDIATE = "BEGIN IMMEDIATE"
+_SQL_BEGIN_EXCLUSIVE = "BEGIN EXCLUSIVE"
+_SQL_COMMIT = "COMMIT"
+_SQL_ROLLBACK = "ROLLBACK"
+_SQL_LOCKING_EXCLUSIVE = "PRAGMA locking_mode=EXCLUSIVE"
+_SQL_CREATE_WRITER = "CREATE TABLE IF NOT EXISTS writer (id INTEGER PRIMARY KEY)"
+_SQL_JOURNAL_WAL = "PRAGMA journal_mode=WAL"
+_SQL_SYNCHRONOUS_FULL = "PRAGMA synchronous=FULL"
+_SQL_TRUSTED_SCHEMA_OFF = "PRAGMA trusted_schema=OFF"
+_SQL_INTEGRITY_CHECK = "PRAGMA integrity_check"
+_SQL_CREATE_MIGRATIONS = (
+    "CREATE TABLE IF NOT EXISTS schema_migrations ("
+    "version INTEGER PRIMARY KEY, name TEXT NOT NULL, sha256 TEXT NOT NULL, "
+    "boot_id TEXT NOT NULL) STRICT"
+)
+_SQL_APPLIED_MIGRATIONS = "SELECT version, sha256 FROM schema_migrations"
+_SQL_RECORD_MIGRATION = (
+    "INSERT INTO schema_migrations (version, name, sha256, boot_id) VALUES (?, ?, ?, ?)"
+)
+_SQL_INSERT_BOOT = "INSERT INTO boots (boot_id) VALUES (?)"
+_SQL_SEEN_EVENT_ID = (
+    "SELECT raw FROM inbox WHERE event_id = ? UNION ALL SELECT raw FROM journal WHERE event_id = ?"
+)
+_SQL_SEQUENCE_TAKEN = (
+    "SELECT 1 FROM inbox WHERE device_id = ? AND device_epoch = ? AND sequence = ? "
+    "UNION ALL SELECT 1 FROM journal "
+    "WHERE device_id = ? AND device_epoch = ? AND sequence = ?"
+)
+_SQL_INSERT_INBOX = (
+    "INSERT INTO inbox (event_id, device_id, device_epoch, sequence, raw, raw_sha256) "
+    "VALUES (?, ?, ?, ?, ?, ?)"
+)
+_SQL_UPSERT_DEVICE = (
+    "INSERT INTO devices (device_id, device_epoch, next_sequence) VALUES (?, ?, ?) "
+    "ON CONFLICT (device_id, device_epoch) DO UPDATE SET "
+    "next_sequence = max(next_sequence, excluded.next_sequence)"
+)
+_SQL_INSERT_ANOMALY = (
+    "INSERT OR IGNORE INTO anomalies "
+    "(kind, event_id, device_id, sequence, raw, raw_sha256, boot_id) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?)"
+)
+_SQL_COUNT_INBOX = "SELECT count(*) FROM inbox"
+_SQL_COUNT_JOURNAL = "SELECT count(*) FROM journal"
+_SQL_NEXT_SEQUENCE = (
+    "SELECT coalesce(max(next_sequence), 0) FROM devices WHERE device_id = ? AND device_epoch = ?"
+)
+_SQL_SCHEMA_VERSION = "SELECT coalesce(max(version), 0) FROM schema_migrations"
+_SQL_BOOTS = "SELECT boot_id FROM boots ORDER BY ordinal"
+_SQL_ANOMALIES = "SELECT kind, event_id, device_id, sequence, raw FROM anomalies ORDER BY id"
+_SQL_INBOX_BATCH = "SELECT arrival, raw, raw_sha256 FROM inbox ORDER BY arrival LIMIT ?"
+_SQL_MOVE_TO_JOURNAL = (
+    "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
+    "priority, raw, raw_sha256) "
+    "SELECT event_id, device_id, device_epoch, sequence, ?, ?, raw, raw_sha256 "
+    "FROM inbox WHERE arrival = ?"
+)
+_SQL_DELETE_INBOX = "DELETE FROM inbox WHERE arrival = ?"
+_SQL_REPLAY_ALL = (
+    "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal "
+    "ORDER BY device_id, device_epoch, sequence"
+)
+_SQL_REPLAY_DEVICE = (
+    "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal "
+    "WHERE device_id = ? ORDER BY device_id, device_epoch, sequence"
+)
+
+
 class StoreError(Exception):
     """Error del store. Ningún mensaje incluye valores de eventos (INV-07)."""
 
@@ -241,10 +312,10 @@ def _translate(exc: sqlite3.Error) -> StoreError:
 def _take_writer_lock(path: Path) -> sqlite3.Connection:
     lock = _connect(str(path.with_name(path.name + ".writer")))
     try:
-        lock.execute("PRAGMA locking_mode=EXCLUSIVE")
-        lock.execute("BEGIN EXCLUSIVE")
-        lock.execute("CREATE TABLE IF NOT EXISTS writer (id INTEGER PRIMARY KEY)")
-        lock.execute("COMMIT")  # en modo EXCLUSIVE el candado sigue tomado
+        lock.execute(_SQL_LOCKING_EXCLUSIVE)
+        lock.execute(_SQL_BEGIN_EXCLUSIVE)
+        lock.execute(_SQL_CREATE_WRITER)
+        lock.execute(_SQL_COMMIT)  # en modo EXCLUSIVE el candado sigue tomado
     except sqlite3.Error as exc:
         lock.close()
         error = _translate(exc)
@@ -283,6 +354,8 @@ class SqliteEventStore:
     ) -> SqliteEventStore:
         """Abre (o crea) la base, aplica migraciones, verifica integridad y registra el
         arranque."""
+        if not isinstance(boot_id, UUID):
+            raise TypeError(f"boot_id debe ser UUID, no {type(boot_id).__name__}")
         path = Path(path)
         _prepare(path)
         lock = _take_writer_lock(path)
@@ -345,15 +418,15 @@ class SqliteEventStore:
         self, conn: sqlite3.Connection, body: Callable[[], T], *, hooked: bool = True
     ) -> T:
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_SQL_BEGIN_IMMEDIATE)
             try:
                 result = body()
                 if hooked:
                     self._fire("before_commit")
-                conn.execute("COMMIT")
+                conn.execute(_SQL_COMMIT)
             except BaseException:
                 if self._conn is not None and conn.in_transaction:
-                    conn.execute("ROLLBACK")
+                    conn.execute(_SQL_ROLLBACK)
                 raise
         except sqlite3.Error as exc:
             raise _translate(exc) from None
@@ -374,35 +447,17 @@ class SqliteEventStore:
 
     def _receive_one(self, conn: sqlite3.Connection, event: GuardianEvent, raw: bytes) -> Receipt:
         event_id = str(event.event_id)
-        seen = conn.execute(
-            "SELECT raw FROM inbox WHERE event_id = ? UNION ALL "
-            "SELECT raw FROM journal WHERE event_id = ?",
-            (event_id, event_id),
-        ).fetchone()
+        seen = conn.execute(_SQL_SEEN_EVENT_ID, (event_id, event_id)).fetchone()
         if seen is not None:
             if bytes(seen[0]) == raw:
                 return Receipt(event.event_id, ReceiptStatus.DUPLICATE)
             return self._anomaly(conn, "event_id_reused", event, raw)
         key = (event.device_id, DEVICE_EPOCH, event.sequence)
-        taken = conn.execute(
-            "SELECT 1 FROM inbox WHERE device_id = ? AND device_epoch = ? AND sequence = ? "
-            "UNION ALL SELECT 1 FROM journal "
-            "WHERE device_id = ? AND device_epoch = ? AND sequence = ?",
-            key + key,
-        ).fetchone()
+        taken = conn.execute(_SQL_SEQUENCE_TAKEN, key + key).fetchone()
         if taken is not None:
             return self._anomaly(conn, "sequence_reused", event, raw)
-        conn.execute(
-            "INSERT INTO inbox (event_id, device_id, device_epoch, sequence, raw, raw_sha256) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (event_id, *key, raw, _sha256(raw)),
-        )
-        conn.execute(
-            "INSERT INTO devices (device_id, device_epoch, next_sequence) VALUES (?, ?, ?) "
-            "ON CONFLICT (device_id, device_epoch) DO UPDATE SET "
-            "next_sequence = max(next_sequence, excluded.next_sequence)",
-            (event.device_id, DEVICE_EPOCH, event.sequence + 1),
-        )
+        conn.execute(_SQL_INSERT_INBOX, (event_id, *key, raw, _sha256(raw)))
+        conn.execute(_SQL_UPSERT_DEVICE, (event.device_id, DEVICE_EPOCH, event.sequence + 1))
         return Receipt(event.event_id, ReceiptStatus.ACCEPTED)
 
     def _anomaly(
@@ -410,9 +465,7 @@ class SqliteEventStore:
     ) -> Receipt:
         # Una re-entrega de la misma anomalía no la repite: la tabla no crece sin límite.
         conn.execute(
-            "INSERT OR IGNORE INTO anomalies "
-            "(kind, event_id, device_id, sequence, raw, raw_sha256, boot_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            _SQL_INSERT_ANOMALY,
             (
                 kind,
                 str(event.event_id),
@@ -429,34 +482,28 @@ class SqliteEventStore:
 
     def inbox_pending(self) -> int:
         """Eventos confirmados que todavía no pasaron al journal."""
-        return int(self._rows("SELECT count(*) FROM inbox")[0][0])
+        return int(self._rows(_SQL_COUNT_INBOX)[0][0])
 
     def journal_count(self) -> int:
         """Eventos en el journal."""
-        return int(self._rows("SELECT count(*) FROM journal")[0][0])
+        return int(self._rows(_SQL_COUNT_JOURNAL)[0][0])
 
     def next_sequence(self, device_id: str) -> int:
         """Mayor secuencia recibida del dispositivo más 1 (0 si no hay)."""
-        rows = self._rows(
-            "SELECT coalesce(max(next_sequence), 0) FROM devices "
-            "WHERE device_id = ? AND device_epoch = ?",
-            (device_id, DEVICE_EPOCH),
-        )
+        rows = self._rows(_SQL_NEXT_SEQUENCE, (device_id, DEVICE_EPOCH))
         return int(rows[0][0])
 
     def schema_version(self) -> int:
         """Versión de la última migración aplicada."""
-        return int(self._rows("SELECT coalesce(max(version), 0) FROM schema_migrations")[0][0])
+        return int(self._rows(_SQL_SCHEMA_VERSION)[0][0])
 
     def boots(self) -> list[UUID]:
         """``boot_id`` de cada apertura, en orden."""
-        return [UUID(r[0]) for r in self._rows("SELECT boot_id FROM boots ORDER BY ordinal")]
+        return [UUID(r[0]) for r in self._rows(_SQL_BOOTS)]
 
     def anomalies(self) -> list[Anomaly]:
         """Anomalías de integridad en orden de detección."""
-        rows = self._rows(
-            "SELECT kind, event_id, device_id, sequence, raw FROM anomalies ORDER BY id"
-        )
+        rows = self._rows(_SQL_ANOMALIES)
         return [Anomaly(r[0], UUID(r[1]), r[2], int(r[3]), bytes(r[4])) for r in rows]
 
     def replay(self, device_id: str | None = None) -> Iterator[GuardianEvent]:
@@ -489,7 +536,7 @@ def _open_main(path: Path, boot_id: UUID) -> sqlite3.Connection:
         _restrict_side_files(path)
         _check_integrity(conn)
         _migrate(conn, boot_id)
-        conn.execute("INSERT INTO boots (boot_id) VALUES (?)", (str(boot_id),))
+        conn.execute(_SQL_INSERT_BOOT, (str(boot_id),))
     except BaseException as exc:
         conn.close()
         if isinstance(exc, sqlite3.Error):
@@ -499,27 +546,21 @@ def _open_main(path: Path, boot_id: UUID) -> sqlite3.Connection:
 
 
 def _configure(conn: sqlite3.Connection) -> None:
-    mode = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
-    conn.execute("PRAGMA synchronous=FULL")
-    conn.execute("PRAGMA trusted_schema=OFF")
+    mode = conn.execute(_SQL_JOURNAL_WAL).fetchone()[0]
+    conn.execute(_SQL_SYNCHRONOUS_FULL)
+    conn.execute(_SQL_TRUSTED_SCHEMA_OFF)
     if str(mode).lower() != "wal":
         raise StoreError("SQLite no aceptó el modo WAL")
 
 
 def _check_integrity(conn: sqlite3.Connection) -> None:
-    if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+    if conn.execute(_SQL_INTEGRITY_CHECK).fetchall() != [("ok",)]:
         raise JournalCorrupted("la base no pasa integrity_check")
 
 
 def _migrate(conn: sqlite3.Connection, boot_id: UUID) -> None:
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS schema_migrations ("
-        "version INTEGER PRIMARY KEY, name TEXT NOT NULL, sha256 TEXT NOT NULL, "
-        "boot_id TEXT NOT NULL) STRICT"
-    )
-    applied = {
-        int(v): str(sha) for v, sha in conn.execute("SELECT version, sha256 FROM schema_migrations")
-    }
+    conn.execute(_SQL_CREATE_MIGRATIONS)
+    applied = {int(v): str(sha) for v, sha in conn.execute(_SQL_APPLIED_MIGRATIONS)}
     known = {m.version: m for m in MIGRATIONS}
     if any(v not in known for v in applied):
         raise MigrationError("la base tiene migraciones más nuevas que el código")
@@ -532,18 +573,17 @@ def _migrate(conn: sqlite3.Connection, boot_id: UUID) -> None:
 
 def _apply(conn: sqlite3.Connection, migration: Migration, boot_id: UUID) -> None:
     try:
-        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(_SQL_BEGIN_IMMEDIATE)
         try:
             for statement in migration.sql.split(";"):
                 conn.execute(statement)
             conn.execute(
-                "INSERT INTO schema_migrations (version, name, sha256, boot_id) "
-                "VALUES (?, ?, ?, ?)",
+                _SQL_RECORD_MIGRATION,
                 (migration.version, migration.name, migration.sha256, str(boot_id)),
             )
-            conn.execute("COMMIT")
+            conn.execute(_SQL_COMMIT)
         except BaseException:
-            conn.execute("ROLLBACK")
+            conn.execute(_SQL_ROLLBACK)
             raise
     except sqlite3.Error as exc:
         error = _translate(exc)
@@ -553,20 +593,14 @@ def _apply(conn: sqlite3.Connection, migration: Migration, boot_id: UUID) -> Non
 
 
 def _move_inbox(conn: sqlite3.Connection, limit: int | None) -> int:
-    rows = conn.execute(
-        "SELECT arrival, raw, raw_sha256 FROM inbox ORDER BY arrival LIMIT ?",
-        (-1 if limit is None else limit,),
-    ).fetchall()
+    rows = conn.execute(_SQL_INBOX_BATCH, (-1 if limit is None else limit,)).fetchall()
     for arrival, raw, digest in rows:
         event = _decode(bytes(raw), digest)
         conn.execute(
-            "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
-            "priority, raw, raw_sha256) "
-            "SELECT event_id, device_id, device_epoch, sequence, ?, ?, raw, raw_sha256 "
-            "FROM inbox WHERE arrival = ?",
+            _SQL_MOVE_TO_JOURNAL,
             (event.event_type, priority_of(event.event_type).value, arrival),
         )
-        conn.execute("DELETE FROM inbox WHERE arrival = ?", (arrival,))
+        conn.execute(_SQL_DELETE_INBOX, (arrival,))
     return len(rows)
 
 
@@ -586,12 +620,10 @@ def _decode(raw: bytes, digest: str) -> GuardianEvent:
 
 
 def _read_journal(reader: sqlite3.Connection, device_id: str | None) -> Iterator[GuardianEvent]:
-    base = "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal"
-    order = " ORDER BY device_id, device_epoch, sequence"
     if device_id is None:
-        cursor = reader.execute(base + order)
+        cursor = reader.execute(_SQL_REPLAY_ALL)
     else:
-        cursor = reader.execute(base + " WHERE device_id = ?" + order, (device_id,))
+        cursor = reader.execute(_SQL_REPLAY_DEVICE, (device_id,))
     while rows := cursor.fetchmany(_READ_CHUNK):
         for event_id, row_device, sequence, raw, digest in rows:
             event = _decode(bytes(raw), digest)

@@ -87,6 +87,10 @@ class JournalChecks:
         )
 
 
+def _clean_checks() -> JournalChecks:
+    return JournalChecks(0, 0, in_sequence_order=True, integrity_ok=True)
+
+
 @dataclass(frozen=True, slots=True)
 class RunReport:
     """Resultado de correr un escenario ``len(sequence_hashes)`` veces."""
@@ -99,9 +103,7 @@ class RunReport:
     journal: tuple[GuardianEvent, ...] = ()
     journal_hashes: tuple[str, ...] = ()
     faults_applied: tuple[str, ...] = ()
-    journal_checks: JournalChecks = field(
-        default_factory=lambda: JournalChecks(0, 0, in_sequence_order=True, integrity_ok=True)
-    )
+    journal_checks: JournalChecks = field(default_factory=_clean_checks)
 
 
 def sequence_hash(events: tuple[GuardianEvent, ...]) -> str:

@@ -89,7 +89,7 @@ def test_run_nondeterministic_is_failed(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(cli, "run_scenario", fake)
     code, text = run("scenario", "run", str(S06))
     assert code == EXIT_FAILED
-    assert "DISTINTAS" in text
+    assert "\nreplays: 3, secuencias DISTINTAS\n" in text
 
 
 @pytest.mark.parametrize(

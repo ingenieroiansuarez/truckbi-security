@@ -19,7 +19,15 @@ def test_every_repo_scenario_loads_and_replays_identically(repo_root: Path) -> N
         assert path.name.startswith(scenario.id + "_")
         report = run_scenario(scenario, replays=3)
         assert report.deterministic, path.name
-        assert len(report.delivered) == len(scenario.events)
+        assert report.journal_checks.ok, path.name
+        # Desde el Sprint 2 ``delivered`` cuenta cada entrega (las fallas ``duplicate`` y
+        # de crash re-entregan); el journal guarda cada evento del escenario una sola vez.
+        redeliveries = sum(
+            e.fault in ("duplicate", "crash_before_commit", "crash_after_commit")
+            for e in scenario.events
+        )
+        assert len(report.delivered) == len(scenario.events) + redeliveries, path.name
+        assert len(report.journal) == len(scenario.events), path.name
 
 
 def test_scenario_written_to_disk_round_trips(tmp_path: Path, repo_root: Path) -> None:

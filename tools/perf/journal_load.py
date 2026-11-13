@@ -38,6 +38,7 @@ from guardian_domain.ids import DeterministicIdGenerator
 from guardian_edge.ingest import IngestPipeline
 
 PAGE = 4096
+RETRY_BACKOFF_S = 0.001  # la fuente reintenta tras un rechazo por cola llena
 
 
 @dataclass
@@ -169,7 +170,7 @@ def run_p2(  # noqa: PLR0913, PLR0917 - perfil de carga con sus parámetros de l
             event = _event(source, i)
             while not pipeline.offer(event, probe.ack(time.perf_counter())):
                 retries += 1  # la fuente conserva el evento sin ACK y reintenta
-                time.sleep(0.001)
+                time.sleep(RETRY_BACKOFF_S)  # nosemgrep: arbitrary-sleep (reintento)
         burst_end = time.perf_counter()
         # Ritmo nominal hasta que la cola se vacíe y la latencia vuelva al umbral de P1.
         recovered_at = None
@@ -193,7 +194,7 @@ def run_p2(  # noqa: PLR0913, PLR0917 - perfil de carga con sus parámetros de l
 
             while not pipeline.offer(event, done):
                 retries += 1
-                time.sleep(0.001)
+                time.sleep(RETRY_BACKOFF_S)  # nosemgrep: arbitrary-sleep (reintento)
             i += 1
             marker.wait(max_recovery_s)
             recent = (recent + box)[-10:]

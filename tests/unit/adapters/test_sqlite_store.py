@@ -390,7 +390,7 @@ def test_replay_detects_row_and_event_mismatch(store: SqliteEventStore) -> None:
     store.receive(make_event(0))
     store.process_inbox()
     store._live().execute("UPDATE journal SET sequence = 9")
-    with pytest.raises(JournalCorrupted):
+    with pytest.raises(JournalCorrupted, match=r"^una fila no coincide con su evento$"):
         list(store.replay())
 
 
