@@ -1,0 +1,119 @@
+"""L1: CLI ``guardian`` llamada en proceso (autor). El E2E por subproceso está en tests/e2e/."""
+
+from __future__ import annotations
+
+import io
+import json
+import runpy
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from guardian_edge import cli
+from guardian_edge.cli import EXIT_FAILED, EXIT_OK, EXIT_USAGE, main
+
+ROOT = Path(__file__).resolve().parents[3]
+S06 = ROOT / "scenarios" / "S06_dual_signal_loss_not_theft.json"
+INVALID = ROOT / "packages/contracts/examples/scenarios-invalid/no-invariants.json"
+
+
+def run(*argv: str) -> tuple[int, str]:
+    out = io.StringIO()
+    code = main(list(argv), out=out)
+    return code, out.getvalue()
+
+
+def test_validate_ok_and_invalid() -> None:
+    code, text = run("scenario", "validate", str(S06))
+    assert code == EXIT_OK
+    assert "ok:" in text
+    assert "(S06, 2 eventos)" in text
+    code, text = run("scenario", "validate", str(S06), str(INVALID))
+    assert code == EXIT_FAILED
+    assert "inválido:" in text
+    assert "$.invariants" in text
+
+
+def test_run_by_id_text() -> None:
+    code, text = run("scenario", "run", "S06", "--scenarios-dir", str(ROOT / "scenarios"))
+    assert code == EXIT_OK
+    assert "escenario S06: 2 eventos entregados" in text
+    assert "#0 2026-01-01T00:00:10Z connectivity.gnss_lost source=simulation" in text
+    assert "secuencias idénticas" in text
+    assert text.count("sha256 ") == 3
+    assert "pendiente: expect" in text
+
+
+def test_run_by_path_json() -> None:
+    code, text = run("scenario", "run", str(S06), "--json", "--replays", "2")
+    assert code == EXIT_OK
+    report = json.loads(text)
+    assert report["scenario_id"] == "S06"
+    assert report["deterministic"] is True
+    assert len(report["sequence_hashes"]) == 2
+    assert [e["sequence"] for e in report["delivered"]] == [0, 1]
+    assert report["pending"][0].startswith("expect:")
+
+
+def test_run_invalid_scenario_file_is_failed() -> None:
+    code, text = run("scenario", "run", str(INVALID))
+    assert code == EXIT_FAILED
+    assert "inválido:" in text
+
+
+def test_run_nondeterministic_is_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from guardian_edge import runner
+
+    real = runner.run_scenario
+
+    def fake(scenario: Any, replays: int = 3) -> Any:
+        import dataclasses
+
+        return dataclasses.replace(real(scenario, replays=replays), deterministic=False)
+
+    monkeypatch.setattr(cli, "run_scenario", fake)
+    code, text = run("scenario", "run", str(S06))
+    assert code == EXIT_FAILED
+    assert "DISTINTAS" in text
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("scenario", "run", "S99"),
+        ("scenario", "run", "no/existe.json"),
+        ("scenario", "run", str(S06), "--replays", "0"),
+    ],
+)
+def test_usage_errors(argv: tuple[str, ...], capsys: pytest.CaptureFixture[str]) -> None:
+    code, _ = run(*argv, "--scenarios-dir", str(ROOT / "scenarios"))
+    assert code == EXIT_USAGE
+    assert capsys.readouterr().err.startswith("error:")
+
+
+def test_ambiguous_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    shutil.copy(S06, tmp_path / "S06_a.json")
+    shutil.copy(S06, tmp_path / "S06_b.json")
+    code, _ = run("scenario", "run", "S06", "--scenarios-dir", str(tmp_path))
+    assert code == EXIT_USAGE
+    assert "S06_a.json, S06_b.json" in capsys.readouterr().err
+
+
+def test_argparse_usage_exits_2() -> None:
+    with pytest.raises(SystemExit) as info:
+        main(["scenario"])
+    assert info.value.code == EXIT_USAGE
+
+
+def test_default_stdout(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["scenario", "validate", str(S06)]) == EXIT_OK
+    assert "ok:" in capsys.readouterr().out
+
+
+def test_module_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["guardian", "scenario", "validate", str(S06)])
+    with pytest.raises(SystemExit) as info:
+        runpy.run_module("guardian_edge", run_name="__main__")
+    assert info.value.code == EXIT_OK
