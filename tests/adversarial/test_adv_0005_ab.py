@@ -545,6 +545,10 @@ def test_adv_0005_13_forged_summaries_grow_anomaly_overflow_per_device(tmp_path:
 # S11) o que fueron REFUSED y la fuente va a reintentar (§5.4: "la fuente lo conserva y lo
 # reintenta"). Un `panic.pressed` que llega tarde con una de esas secuencias recibe CONFLICT
 # y nunca entra al journal.
+# Ronda 3: al llegar al tope ya no se funde nada y el agregado que abriría otro rango es
+# REFUSED. El bucle exigía AGGREGATED en las 260 vueltas; ahora acepta AGGREGATED o
+# REFUSED. La aserción del hallazgo (el pánico tardío entra ACCEPTED y llega al journal)
+# no cambia.
 # ---------------------------------------------------------------------------
 
 
@@ -557,7 +561,10 @@ def test_adv_0005_14_range_cap_fold_swallows_a_late_panic(tmp_path: Path) -> Non
         seq = 1
         for i in range(260):  # 260 rangos separados: agregado, hueco, agregado, ...
             failed = ev(seq, eid=_uuid(0xF0000 + i))
-            assert store.receive(failed).status is ReceiptStatus.AGGREGATED
+            assert store.receive(failed).status in {
+                ReceiptStatus.AGGREGATED,
+                ReceiptStatus.REFUSED,
+            }
             if seq != 1:  # la secuencia 2 (el pánico) todavía no llegó
                 door = ev(seq + 1, "door.opened", eid=_uuid(0xF1000 + i))
                 assert store.receive(door).status is ReceiptStatus.ACCEPTED
@@ -567,3 +574,41 @@ def test_adv_0005_14_range_cap_fold_swallows_a_late_panic(tmp_path: Path) -> Non
         journal_ids = {e.event_id for e in store.replay()}
     assert status is ReceiptStatus.ACCEPTED, f"el pánico tardío recibió {status}"
     assert late_panic.event_id in journal_ids
+
+
+# ---------------------------------------------------------------------------
+# ADV-0005-15 (ROJO contra la ronda 3): `aggregated_ranges` nunca se poda, y con el tope de
+# 256 rangos lleno todo agregado que abriría otro rango es REFUSED. Un atacante que una vez
+# llena el tope (16 KiB del general, intercalando agregados con otros eventos) deja al
+# dispositivo, para siempre y en cualquier ventana futura, sin agregación: cada
+# `tamper.detected` más allá de N es REFUSED, no entra a ningún resumen y no se reintenta
+# con éxito nunca (el tope no baja). Ni siquiera una inundación de secuencias seguidas
+# pasa: la primera abre un rango y es REFUSED, y la siguiente tampoco toca ninguno.
+# `budget().degraded` sigue False: nada avisa. ADR-0012: los agregados "no se guardan uno
+# a uno: cada desborde incrementa ... un contador persistido de la ventana".
+# ---------------------------------------------------------------------------
+
+
+def test_adv_0005_15_full_range_cap_disables_aggregation_forever(tmp_path: Path) -> None:
+    clock: VirtualClock[None] = VirtualClock(T0)
+    policy = RetentionPolicy(flood_individual_limit=1)
+    with _open(tmp_path / "j.db", policy, clock) as store:
+        assert store.receive(ev(0, eid=_uuid(0xA0000))).status is ReceiptStatus.ACCEPTED
+        seq = 1
+        for i in range(260):  # agregado, otro evento, agregado, ...: un rango por vuelta
+            store.receive(ev(seq, eid=_uuid(0xA1000 + i)))
+            door = ev(seq + 1, "door.opened", eid=_uuid(0xA2000 + i))
+            assert store.receive(door).status is ReceiptStatus.ACCEPTED
+            seq += 2
+        # Un día después, una inundación de tamper real con secuencias seguidas.
+        clock.advance(timedelta(days=1))
+        store.process_inbox()
+        statuses = [
+            store.receive(ev(seq + j, "tamper.detected", eid=_uuid(0xA3000 + j))).status
+            for j in range(5)
+        ]
+        degraded = store.budget().degraded
+    assert statuses[0] is ReceiptStatus.ACCEPTED  # el primero de la ventana, uno a uno
+    assert ReceiptStatus.AGGREGATED in statuses[1:] or degraded, (
+        f"tras llenar el tope, la inundación da {statuses} y degraded={degraded}"
+    )
