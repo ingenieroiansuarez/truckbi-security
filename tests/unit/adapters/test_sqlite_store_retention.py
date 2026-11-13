@@ -505,6 +505,16 @@ def test_expired_quota_is_dropped(db: Path, clock: Clock) -> None:
         assert _sql(store, "SELECT count(*) FROM flood_quota") == [(0,)]
 
 
+def test_quota_that_expires_after_the_reopen_is_not_resumed(db: Path, clock: Clock) -> None:
+    with _open(db, clock, N3) as store:
+        assert {store.receive(failed(s)).status for s in range(3)} == {S.ACCEPTED}
+    clock.advance(10)
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT, policy=N3, clock=clock) as store:
+        clock.advance(700)  # la cuota seguía vigente al abrir y vence antes del evento
+        assert store.receive(failed(3)).status is S.ACCEPTED
+        assert _sql(store, "SELECT count(*) FROM flood_quota") == [(0,)]
+
+
 def _tamper_on(seq: int, sensor: str) -> Any:
     payload = {"sensor_id": sensor, "kind": "enclosure_open"}
     return make_event(seq, event_type="tamper.detected", payload=payload)

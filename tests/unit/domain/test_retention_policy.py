@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 
 import pytest
 
@@ -15,6 +16,7 @@ from guardian_domain.retention import (
     Priority,
     RetentionClass,
     RetentionPolicy,
+    _class_for,
     retention_class_of,
 )
 
@@ -173,3 +175,43 @@ def test_hard_limits(field: str, bounds: tuple[int, int]) -> None:
 def test_policy_is_immutable() -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
         RetentionPolicy().total_bytes = 5  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("event_type", "priority", "expected"),
+    [
+        ("panic.pressed", Priority.P0, C.CRITICAL),
+        ("identity.failed", Priority.P0, C.FLOOD),
+        ("tamper.detected", Priority.P0, C.FLOOD),
+        ("config.applied", Priority.P0, C.PROTECTED),
+        ("door.opened", Priority.P1, C.CONTEXT),
+        ("device.heartbeat", Priority.P2, C.TELEMETRY),
+    ],
+)
+def test_class_for_directly(event_type: str, priority: Priority, expected: C) -> None:
+    # La tabla se arma al importar; se llama a la función para que su lógica se pruebe.
+    assert _class_for(event_type, priority) is expected
+
+
+def _exactly(message: str) -> str:
+    return f"^{re.escape(message)}$"
+
+
+@pytest.mark.parametrize(
+    ("args", "error", "message"),
+    [
+        ((0,), ValueError, "total_bytes debe ser >= 1 o None"),
+        (
+            (100, 50, 51),
+            ValueError,
+            "se exige 0 <= critical_reserve_bytes <= p0_reserve_bytes <= total_bytes",
+        ),
+        ((None, 1, 0), ValueError, "sin presupuesto (total_bytes=None) las reservas deben ser 0"),
+        ((100, "1"), TypeError, "p0_reserve_bytes debe ser int, no str"),
+    ],
+)
+def test_error_messages_are_exact(
+    args: tuple[object, ...], error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=_exactly(message)):
+        RetentionPolicy(*args)  # type: ignore[arg-type]
