@@ -16,17 +16,17 @@
 - Matriz de trazabilidad (`docs/trazabilidad/MATRIZ.md`) con verificador automático.
 - Línea base de carga `perf/baselines/validation-throughput.json` (orientativa, U-11).
 
-## Pruebas (resultados reales en el contenedor de desarrollo, commit 36a191a)
+## Pruebas (resultados reales en el contenedor de desarrollo, commit final del PR)
 
 | Nivel | Comando | Resultado |
 |---|---|---|
 | L0 | `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports` | sin errores; 4 contratos de import-linter, 0 rotos |
-| L1 | `uv run pytest tests/unit tests/spec --cov` | 1 610 pasan (215 del autor, 1 395 del especificador); líneas y ramas al 100 % |
+| L1 | `uv run pytest tests/unit tests/spec --cov` | 1 614 pasan (219 del autor, 1 395 del especificador); líneas y ramas al 100 % |
 | L2 | `uv run pytest tests/integration` | 7 pasan |
 | L3 | `guardian scenario run` por escenario y `uv run pytest tests/e2e` | S06 determinista en 3 replays; 9 E2E pasan |
-| Invariantes | `uv run pytest tests/invariants` | 33 pasan |
+| Invariantes | `uv run pytest tests/invariants` | 83 pasan |
 | Adversariales | `uv run pytest tests/adversarial` | 44 pasan (reproducciones de los dos adversarios) |
-| L6 | bandit, semgrep (reglas fijadas), gitleaks, licencias, `tests/security` | bandit 0, semgrep 0, gitleaks sin fugas en el historial, 38 paquetes con licencia permitida, 25 pasan |
+| L6 | bandit, semgrep (reglas fijadas), gitleaks, licencias, `tests/security`, invariantes con lista positiva y *audit hook* | bandit 0, semgrep 0, gitleaks sin fugas en el historial, 38 paquetes con licencia permitida, 25 pasan |
 | L6 fuzzing largo | `tools/fuzz_long.sh 600` | 2 rondas en 624 s, 0 fallas |
 | L7 | `uv run pytest tests/load` | En el CI de GitHub pasa (3 de 3 corridas). En el contenedor de desarrollo es inestable: falló en 5 de 10 corridas del verificador y en 1 de 6 del autor, por la regla de regresión de la §0 contra una base medida con la máquina más tranquila (R1, decisión de ian). Base: mediana 1 375 eventos/s; P1 pide 50 |
 | bats | `bats tests/tools` | 14 pasan |
@@ -37,7 +37,7 @@ Mutación (G08): no vigente hasta el Sprint 2. El adversario A/B aplicó 54 muta
 
 ## Revisión adversarial
 
-Ver [PR-0002.md](../revisiones/PR-0002.md): especificador independiente, dos adversarios (A+B y C+G+E) y verificador independiente. 24 hallazgos de los adversarios (4 altos, 9 medios, 11 bajos o informativos) y 6 brechas de los verificadores. Todos verificados salvo R2 (corregido, en tercera verificación) y R1 (decisión de ian).
+Ver [PR-0002.md](../revisiones/PR-0002.md): especificador independiente, dos adversarios (A+B y C+G+E) y verificador independiente. 24 hallazgos de los adversarios (4 altos, 9 medios, 11 bajos o informativos) y las brechas de cinco rondas de verificación. Todo verificado salvo: R1 (G19 inestable en el contenedor, decisión de ian), el residuo de INV-01 (a) (decisión de ian) y las cuatro correcciones de la quinta ronda, que no tienen sexta verificación.
 
 ## Decisiones para ian
 
@@ -47,7 +47,7 @@ Ver [PR-0002.md](../revisiones/PR-0002.md): especificador independiente, dos adv
 4. Cinco tests adversariales adaptados por el autor porque el adversario propuso dos correcciones y el test exigía la que no se eligió (ver PR-0002.md).
 5. `integer` del schema más estricto que JSON Schema 2020-12 (`1.0` no es entero) y normalización de `3.0` a `3` en eventos.
 6. G19 en el contenedor de desarrollo (R1): mantener la regla de la §0 tal cual (inestable fuera del CI), volver a medir la base en el runner del CI, o no hacer fallar la regla mientras `binding` sea `false`.
-7. Riesgo aceptado de INV-01 (a) hasta el Sprint 4: el análisis estático no puede cerrar toda vía de Python a una capacidad del sistema.
+7. Aceptar como riesgo el residuo de INV-01 (a) hasta el Sprint 4 y el Sprint 9 (ver PR-0002.md), y decidir si se hace una sexta ronda de verificación sobre las últimas cuatro correcciones.
 8. Recomendación: dejar solo squash en los ajustes de fusión del repositorio.
 
 ## Riesgos

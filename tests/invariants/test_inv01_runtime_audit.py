@@ -52,25 +52,32 @@ def _install():
     return seen, phase
 
 
-SEEN, PHASE = _install()
+def _main():
+    # ``seen`` y ``phase`` son locales de esta función, no globales de ``__main__`` que
+    # el código bajo prueba pueda reasignar (verificación 5, clase a9).
+    SEEN, PHASE = _install()
 
-import io, json
-from pathlib import Path
+    import io, json
+    from pathlib import Path
 
-from guardian_contracts import parse_event, serialize_event
-from guardian_edge.cli import main
+    from guardian_contracts import parse_event, serialize_event
+    from guardian_edge.cli import main
 
-root = Path(sys.argv[1])
-scenarios = sorted(str(p) for p in (root / "scenarios").glob("S[0-9][0-9]_*.json"))
-raw = [p.read_bytes() for p in sorted((root / "packages/contracts/examples/valid").glob("*.json"))]
-CONTROL = None  # el test de control reemplaza esta línea
-PHASE[0] = "run"
-out = io.StringIO()
-codes = [main(["scenario", "validate", *scenarios], out=out)]
-codes += [main(["scenario", "run", s, "--json"], out=out) for s in scenarios]
-for data in raw:
-    serialize_event(parse_event(data))
-sys.stdout.write(json.dumps({"codes": codes, "seen": SEEN, "n": len(scenarios)}))
+    root = Path(sys.argv[1])
+    scenarios = sorted(str(p) for p in (root / "scenarios").glob("S[0-9][0-9]_*.json"))
+    valid = root / "packages/contracts/examples/valid"
+    raw = [p.read_bytes() for p in sorted(valid.glob("*.json"))]
+    CONTROL = None  # el test de control reemplaza esta línea
+    PHASE[0] = "run"
+    out = io.StringIO()
+    codes = [main(["scenario", "validate", *scenarios], out=out)]
+    codes += [main(["scenario", "run", s, "--json"], out=out) for s in scenarios]
+    for data in raw:
+        serialize_event(parse_event(data))
+    sys.stdout.write(json.dumps({"codes": codes, "seen": SEEN, "n": len(scenarios)}))
+
+
+_main()
 """
 
 
@@ -94,14 +101,21 @@ def test_scenarios_run_without_system_capabilities() -> None:
     assert report["seen"] == []
 
 
+# Cada control: código inyectado y prefijo del evento que tiene que aparecer (verificación
+# 5: con solo "seen no vacío", quitar la regla de import o de exec seguía en verde).
 CONTROLS = {
-    "socket": "import socket\nsocket.socket(socket.AF_INET, socket.SOCK_DGRAM).close()",
-    "escritura": "import os\nopen(os.devnull, 'wb').close()",
-    "proceso": "import subprocess\nsubprocess.run([sys.executable, '-c', ''], check=True)",
-    "import tardío": "PHASE[0] = 'run'\nimport wave",
-    "exec": "PHASE[0] = 'run'\nexec('1')",
-    "frames": "PHASE[0] = 'run'\nsys._getframe()",
-    "al importar": "",
+    "socket": (
+        "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).close()",
+        "socket.__new__",
+    ),
+    "escritura": ("import os; open(os.devnull, 'wb').close()", "open-escritura"),
+    "proceso": (
+        "import subprocess; subprocess.run([sys.executable, '-c', ''], check=True)",
+        "subprocess.Popen",
+    ),
+    "import tardío": ("PHASE[0] = 'run'; import wave", "import wave"),
+    "exec": ("PHASE[0] = 'run'; exec(compile('1', 'x', 'eval'))", "exec "),
+    "frames": ("PHASE[0] = 'run'; sys._getframe()", "sys._getframe"),
 }
 
 
@@ -120,16 +134,19 @@ def _run(probe: str) -> list[str]:
 
 @pytest.mark.parametrize("kind", sorted(CONTROLS))
 def test_probe_detects_each_forbidden_capability(kind: str) -> None:
-    # Controles: el mismo hook sí ve cada capacidad, así que el verde de arriba no es
-    # un hook que no mira nada.
-    if kind == "al importar":
-        # Lo que pasa al importar también se ve: el hook se instala antes del import.
-        probe = _PROBE.replace(
-            "import io, json\n", "import io, json\nimport socket\nsocket.socket().close()\n"
-        )
-    else:
-        probe = _PROBE.replace(
-            "CONTROL = None  # el test de control reemplaza esta línea", CONTROLS[kind]
-        )
+    # El mismo hook sí ve cada capacidad, así que el verde de arriba no es un hook que no
+    # mira nada.
+    code, expected = CONTROLS[kind]
+    probe = _PROBE.replace("CONTROL = None  # el test de control reemplaza esta línea", code)
     assert probe != _PROBE
-    assert _run(probe), kind
+    seen = _run(probe)
+    assert any(s.startswith(expected) for s in seen), (kind, seen)
+
+
+def test_probe_sees_capabilities_used_at_import_time() -> None:
+    # El hook se instala antes de importar ``guardian_*``: un socket abierto en la fase de
+    # import también se ve.
+    anchor = "    import io, json\n"
+    probe = _PROBE.replace(anchor, anchor + "    import socket; socket.socket().close()\n")
+    assert probe != _PROBE
+    assert "socket.__new__" in _run(probe)

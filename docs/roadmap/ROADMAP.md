@@ -178,7 +178,7 @@ FASE 3 · Del hardware al camión (piloto)
 - **Integración:** la suite L2 dentro del contenedor amd64 y arm64 (QEMU).
 - **E2E:** demo completa con Compose desde un clon limpio.
 - **Adv:** D, E, G.
-- **Seguridad:** trivy sin críticos, SBOM, hardening del contenedor (capabilities, seccomp).
+- **Seguridad:** trivy sin críticos, SBOM, hardening del contenedor (capabilities, seccomp): el proceso del edge corre sin `CAP_NET_RAW` y sin nodos `/dev` de bus CAN ni serial salvo los de solo lectura que declare un ADR, como defensa en ejecución de INV-01 (residuo de INV-01 a, PR #2).
 - **Carga:** P1 en arm64 por QEMU (indicativo, no vinculante; el vinculante es P6 en la Pi en el Sprint H1).
 - **Salida:** G20 en verde; F1-11 y F1-12 demostrados.
 

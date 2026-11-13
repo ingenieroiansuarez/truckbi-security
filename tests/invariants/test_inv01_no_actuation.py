@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.util
 import re
 import subprocess
 import sys
@@ -34,7 +35,9 @@ FORBIDDEN_WORDS = re.compile(
     r"(disable|cut|kill)[_ ]?ignition|ignition[_ ]?(cut|kill|disable)|"
     # Dispositivos de bus o serial y carga dinámica de módulos (verificador, N1).
     r"/dev/+(tty|can|vcan|serial|gpio|spidev|i2c)|(?<![a-z])vcan\d|__import__|"
-    r"(?<![a-z0-9_])(eval|exec)(?![a-z0-9_])",
+    r"(?<![a-z0-9_])(eval|exec)(?![a-z0-9_])|"
+    # Resolución de nombres desde texto, también en anotaciones de cadena (verif. 5, a4).
+    r"importstring|get_type_hints|forwardref",
     re.IGNORECASE,
 )
 # Librerías que escriben en CAN/J1939 o mandan comandos a equipos de campo.
@@ -336,7 +339,10 @@ def test_src_trees_contain_only_inspected_files() -> None:
                     # Solo la caché de un ``.py`` hermano (verificación 4, n10b): un
                     # ``.pyc`` sin fuente se importaría como espacio de nombres.
                     stem = path.name.split(".")[0]
-                    if path.suffix == ".pyc" and (path.parent.parent / f"{stem}.py").is_file():
+                    source = path.parent.parent / f"{stem}.py"
+                    # Exactamente la caché de ese ``.py`` para este intérprete (verificación
+                    # 5, n10c: ``__pycache__/simulated.pyc`` sin etiqueta se importaba).
+                    if source.is_file() and Path(importlib.util.cache_from_source(source)) == path:
                         continue
                     offenders.append(str(path.relative_to(ROOT)))
                     continue
@@ -455,6 +461,7 @@ def test_detector_catches_known_bad_names() -> None:
         "/dev//ttyS0",
         "vcan0",
         "__import__",
+        "pydantic.ImportString",
         "eval",
         "exec",
     ):
