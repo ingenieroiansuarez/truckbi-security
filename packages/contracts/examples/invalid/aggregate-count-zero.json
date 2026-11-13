@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.1",
+  "event_id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "sequence": 71,
+  "occurred_at": "2026-11-12T20:01:00Z",
+  "clock_uncertainty_ms": 100,
+  "source": "edge",
+  "event_type": "identity.failed",
+  "payload": {
+    "method": "nfc_pin",
+    "reason": "locked_out",
+    "attempt_count": 5,
+    "aggregate": {
+      "count": 0,
+      "first_occurred_at": "2026-11-12T20:01:00Z",
+      "last_occurred_at": "2026-11-12T20:09:58Z",
+      "window_started_at": "2026-11-12T20:00:10Z",
+      "window_s": 600
+    }
+  }
+}

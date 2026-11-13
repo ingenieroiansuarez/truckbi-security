@@ -39,9 +39,9 @@ Formato de `id`: `^[a-z0-9][a-z0-9-]{0,62}$`. Los `id` los asigna el aprovisiona
 |---|---|---|---|
 | `door.opened`, `door.closed` | `door`, `sensor_id` | sensor_board, simulation | Entrada |
 | `identity.authenticated` | `driver_ref` (seudónimo), `method: nfc_pin`, `session_id` | edge | Entrada (resultado del verificador) |
-| `identity.failed` | `method: nfc_pin`, `reason`, `attempt_count` | edge | Entrada |
+| `identity.failed` | `method: nfc_pin`, `reason`, `attempt_count`; desde 1.1, `aggregate` opcional (resumen de ventana, ADR-0012) | edge | Entrada |
 | `panic.pressed` | `input_id`, `mode` | sensor_board, simulation | Entrada |
-| `tamper.detected` | `sensor_id`, `kind` | sensor_board, simulation, camera | Entrada |
+| `tamper.detected` | `sensor_id`, `kind`; desde 1.1, `aggregate` opcional (resumen de ventana, ADR-0012) | sensor_board, simulation, camera | Entrada |
 | `power.main_lost`, `power.main_restored` | `main_voltage_mv`, `backup_soc_pct` | sensor_board, simulation, teltonika | Entrada |
 | `power.low_battery` | igual | sensor_board, simulation | Entrada |
 | `connectivity.cellular_lost`, `connectivity.gnss_lost`, `connectivity.restored` | `link`, `signal_dbm` | edge, teltonika, simulation | Entrada |

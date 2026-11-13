@@ -29,3 +29,22 @@ Cada valor del enum `event_type` tiene una prioridad en esta tabla. Un test del 
 ## Cómo se verifica
 
 Tests de disco lleno en el harness de fallas; P3 (72 h offline); prueba de 30 días simulados (criterio F1-05); un test de inundación **por cada motivo** de `identity.failed` (`unknown_credential`, `challenge_failed`, `replay_detected`, `locked_out`, `bad_pin`) y por cada `kind` de `tamper.detected`, que verifica que las dos sub-reservas quedan intactas, que `panic.pressed`, `incident.*`, `config.applied` y `maintenance.*` se siguen guardando, que el número de `security.state_changed` no crece con la inundación, y que el resumen cuenta exactamente los eventos agregados; y un test L4 que mata el proceso a mitad de una ventana desbordada y comprueba que el resumen emitido al arrancar tiene el conteo completo.
+
+## Implementación del Sprint 2 (PR B)
+
+La API está en [SPRINT-02-PLAN §5.4](../../sprints/SPRINT-02-PLAN.md) y el diseño en [ADR-0014 §11](0014-journal-sqlite.md).
+
+- **Contrato del resumen.** Es el campo opcional `payload.aggregate` de `identity.failed` y `tamper.detected`, con `count`, `first_occurred_at`, `last_occurred_at`, `window_started_at` y `window_s`. Existe desde el schema 1.1 y no es válido en 1.0 (ADR-0008).
+- **Reglas.**
+  - N va de 1 a 1000 (por defecto 20) y la ventana de 60 a 86 400 s (por defecto 600).
+  - La clave es `(tipo, motivo)` para todo el edge.
+  - La ventana se mide con el reloj del store.
+  - Los agregados reciben `AGGREGATED`, que es un ACK.
+  - Un evento que no cabe en su clase recibe `REFUSED`: no se confirma y la fuente lo conserva. Nunca se descarta en silencio.
+- **Anomalías.** Solo usan el espacio general. Un pánico en conflicto sin espacio general se cuenta en `anomaly_overflow` y no se guarda completo. Así una inundación de conflictos no llena la sub-reserva exclusiva. Esto lo decide ian (ambigüedad R-04 del especificador).
+- **Latidos.** Se compactan como lápidas, sin borrar filas del journal, así que la marca de agua de ADR-0014 §10 sigue valiendo.
+- **Fuera de este PR.**
+  - Los clips llegan en el Sprint 6.
+  - El reducer lee `budget().degraded` en el Sprint 3.
+  - La nube anuncia la versión 1.1 en el Sprint 4. Hasta entonces el outbox no existe y nada sale del edge.
+  - El tamaño del SSD queda pendiente de U-11 y del BOM.

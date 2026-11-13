@@ -156,13 +156,15 @@ class _Run:
     crash: _CrashSwitch
     delivered: list[GuardianEvent] = field(default_factory=list)
     acked: set[UUID] = field(default_factory=set)
+    # ACK de un evento contado en su ventana (ADR-0012): no está en el journal uno a uno.
+    aggregated: set[UUID] = field(default_factory=set)
     conflicts: int = 0
     applied: list[str] = field(default_factory=list)
 
     def reboot(self) -> None:
         """Arranque nuevo del edge tras un crash, con ``boot_id`` nuevo."""
         self.store = SqliteEventStore.open(
-            self.db, boot_id=self.ids.next_uuid(), fault_hook=self.crash
+            self.db, boot_id=self.ids.next_uuid(), fault_hook=self.crash, clock=self.clock
         )
 
     def resume_source(self) -> None:
@@ -189,7 +191,9 @@ class _Run:
         self.store.process_inbox()
         if receipt.status is ReceiptStatus.CONFLICT:
             self.conflicts += 1
-        else:
+        elif receipt.status is ReceiptStatus.AGGREGATED:
+            self.aggregated.add(receipt.event_id)
+        elif receipt.status is not ReceiptStatus.REFUSED:
             self.acked.add(receipt.event_id)
         return True
 
@@ -263,7 +267,7 @@ def _checks(run: _Run, journal: tuple[GuardianEvent, ...], integrity_ok: bool) -
     ids = [e.event_id for e in journal]
     keys = [(e.device_id, e.sequence) for e in journal]
     return JournalChecks(
-        lost=len(run.acked - set(ids)),
+        lost=len(run.acked - run.aggregated - set(ids)),
         duplicated=len(ids) - len(set(ids)),
         in_sequence_order=keys == sorted(keys) and len(keys) == len(set(keys)),
         integrity_ok=integrity_ok,
@@ -296,7 +300,7 @@ def _replay(
     sensors = SimulatedSensorSource(SIMULATION_IDENTITY, clock, ids)
     db = workdir / _DB_NAME
     crash = _CrashSwitch()
-    store = SqliteEventStore.open(db, boot_id=sensors.boot_id, fault_hook=crash)
+    store = SqliteEventStore.open(db, boot_id=sensors.boot_id, fault_hook=crash, clock=clock)
     run = _Run(scenario, clock, ids, db, sensors, SimulatedPortInputs(sensors), store, crash)
     try:
         _deliver_all(run)
@@ -305,7 +309,7 @@ def _replay(
     # Reabrir corre ``integrity_check`` y las migraciones: el journal que queda es el que
     # vería el edge al arrancar de nuevo.
     try:
-        with SqliteEventStore.open(db, boot_id=ids.next_uuid()) as reopened:
+        with SqliteEventStore.open(db, boot_id=ids.next_uuid(), clock=clock) as reopened:
             journal = tuple(reopened.replay())
             # Un evento con ACK que fue a cuarentena no está en el journal: no es íntegro.
             intact = not reopened.quarantined()

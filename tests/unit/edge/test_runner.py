@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -289,6 +290,7 @@ def test_checks_report_lost_duplicated_and_disorder(s06: dict[str, Any]) -> None
 
     class FakeRun:
         acked = frozenset({a.event_id, b.event_id})
+        aggregated: frozenset[object] = frozenset()
         conflicts = 0
 
     lost = runner._checks(FakeRun(), (a,), True)  # type: ignore[arg-type]
@@ -396,3 +398,43 @@ def test_quarantined_rows_make_the_journal_not_intact(
     report = run_scenario(validate_scenario(s06), replays=1)
     assert report.journal_checks.integrity_ok is False
     assert not report.journal_checks.ok
+
+
+@pytest.mark.parametrize(
+    ("status", "acked", "aggregated"),
+    [
+        (ReceiptStatus.ACCEPTED, True, False),
+        (ReceiptStatus.DUPLICATE, True, False),
+        (ReceiptStatus.AGGREGATED, False, True),
+        (ReceiptStatus.REFUSED, False, False),
+    ],
+)
+def test_send_tracks_acks_by_status(
+    s06: dict[str, Any], status: ReceiptStatus, acked: bool, aggregated: bool
+) -> None:
+    event = run_scenario(validate_scenario(s06), replays=1).journal[0]
+
+    class FakeStore:
+        def receive(self, e: object) -> Receipt:
+            return Receipt(event.event_id, status)
+
+        def process_inbox(self) -> int:
+            return 0
+
+    run = SimpleNamespace(
+        delivered=[], store=FakeStore(), acked=set(), aggregated=set(), conflicts=0
+    )
+    assert runner._Run.send(run, event) is True  # type: ignore[arg-type]
+    assert (event.event_id in run.acked, event.event_id in run.aggregated) == (acked, aggregated)
+    assert run.conflicts == 0
+
+
+def test_aggregated_acks_are_not_lost(s06: dict[str, Any]) -> None:
+    a, b = run_scenario(validate_scenario(s06), replays=1).journal
+
+    class FakeRun:
+        acked = frozenset({a.event_id, b.event_id})
+        aggregated = frozenset({b.event_id})
+        conflicts = 0
+
+    assert runner._checks(FakeRun(), (a,), True).lost == 0  # type: ignore[arg-type]

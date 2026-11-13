@@ -211,6 +211,28 @@
               "edge"
             ]
           }
+        },
+        "if": {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": [
+                "aggregate"
+              ]
+            }
+          },
+          "required": [
+            "payload"
+          ]
+        },
+        "then": {
+          "properties": {
+            "schema_version": {
+              "not": {
+                "const": "1.0"
+              }
+            }
+          }
         }
       }
     },
@@ -261,6 +283,28 @@
               "simulation",
               "camera"
             ]
+          }
+        },
+        "if": {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": [
+                "aggregate"
+              ]
+            }
+          },
+          "required": [
+            "payload"
+          ]
+        },
+        "then": {
+          "properties": {
+            "schema_version": {
+              "not": {
+                "const": "1.0"
+              }
+            }
           }
         }
       }
@@ -910,6 +954,9 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000000
+        },
+        "aggregate": {
+          "$ref": "#/$defs/aggregate"
         }
       }
     },
@@ -951,6 +998,9 @@
             "device_moved",
             "other"
           ]
+        },
+        "aggregate": {
+          "$ref": "#/$defs/aggregate"
         }
       }
     },
@@ -1678,6 +1728,39 @@
         "outbox_backlog": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "aggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Resumen sin pérdida de una ventana desbordada (ADR-0012, T25). Desde schema 1.1. Lo emite el edge al cerrar la ventana o al arrancar; first_occurred_at <= last_occurred_at lo garantiza el emisor.",
+      "required": [
+        "count",
+        "first_occurred_at",
+        "last_occurred_at",
+        "window_started_at",
+        "window_s"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "first_occurred_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "last_occurred_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "window_started_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "window_s": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
         }
       }
     }
