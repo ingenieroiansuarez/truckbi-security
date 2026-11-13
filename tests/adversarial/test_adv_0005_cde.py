@@ -225,24 +225,62 @@ def test_adv0005_59_occupying_every_summary_id_suppresses_the_summary(db: Path) 
 # ---------------------------------------------------------------- ADV-0005-51
 
 
-def test_adv0005_51_forged_tombstone_hides_a_panic_without_trace(db: Path) -> None:
-    """Dos sentencias SQL sin calcular ningún hash sacan un pánico del medio del journal:
-    marcarlo como lápida de latido y subir en 1 un resumen de latidos. La cadena, la
-    cuenta de filas, los recibidos y la marca de agua (ADR-0014 §10) no cambian."""
-    clock = Clock()
-    store = SqliteEventStore.open(db, boot_id=BOOT, clock=clock)
-    store.receive_many([heartbeat(0), panic(1), heartbeat(2)])
-    store.process_inbox()
-    assert store.compact_heartbeats() == 2
-    assert [e.event_type for e in store.replay()] == ["panic.pressed"]
-    store.close()  # cierre limpio: la marca de agua queda con el pánico adentro
+def _door(seq: int) -> Any:
+    payload = {"door": "cargo", "sensor_id": "door-cargo-1"}
+    return make_event(seq, event_type="door.opened", payload=payload)
 
-    conn = sqlite3.connect(db)
+
+def _hide_panic_as_tombstone(conn: sqlite3.Connection) -> None:
+    # Diseño de lápidas (commits c88b6e0 y 8c70c1c): dos sentencias, sin hashes.
     conn.execute(
         "UPDATE journal SET compacted = 1, raw = X'', event_type = 'device.heartbeat', "
         "priority = 'P2' WHERE event_type = 'panic.pressed'"
     )
     conn.execute("UPDATE heartbeat_summaries SET count = count + 1")
+
+
+def _hide_panic_as_gap(conn: sqlite3.Connection) -> None:
+    # Diseño de tramos (journal_gaps, ADV-0005-09): se copia el eslabón guardado de la fila
+    # del pánico, sin calcular ningún hash, y se declara un tramo de un "latido" en su
+    # posición. Las filas siguientes encadenan desde ese eslabón y las cuentas cierran.
+    position, chain = conn.execute(
+        "SELECT position, chain FROM journal WHERE event_type = 'panic.pressed'"
+    ).fetchone()
+    conn.execute("DELETE FROM journal WHERE position = ?", (position,))
+    conn.execute(
+        "INSERT INTO journal_gaps (first_position, last_position, heartbeats, chain) "
+        "VALUES (?, ?, 1, ?)",
+        (position, position, chain),
+    )
+    conn.execute("UPDATE heartbeat_summaries SET count = count + 1")
+    conn.execute("UPDATE compactions SET heartbeats = heartbeats + 1")
+
+
+def test_adv0005_51_forged_compaction_hides_a_panic_without_trace(db: Path) -> None:
+    """Sin calcular ningún hash, un pánico del medio del journal (rodeado de eventos que no
+    son latidos) desaparece del replay sin ``JournalCorrupted`` y sin ``rolled_back``.
+
+    Ronda 3: la compactación pasó de lápidas a borrar la fila y dejar un tramo en
+    ``journal_gaps`` (ADV-0005-09). El test aplica la manipulación que corresponde al
+    esquema que encuentra: con lápidas, marcar la fila como lápida de latido; con tramos,
+    copiar el eslabón guardado del pánico a un tramo nuevo en su posición. En los dos casos
+    la cadena, la cabeza, los recibidos y la marca de agua (ADR-0014 §10) siguen cerrando.
+    Antes del PR, borrar una fila del medio obligaba a recalcular la cadena de todas las
+    siguientes."""
+    clock = Clock()
+    store = SqliteEventStore.open(db, boot_id=BOOT, clock=clock)
+    store.receive_many([heartbeat(0), _door(1), panic(2), _door(3)])
+    store.process_inbox()
+    assert store.compact_heartbeats() == 1
+    assert [e.event_type for e in store.replay()] == ["door.opened", "panic.pressed", "door.opened"]
+    store.close()  # cierre limpio: la marca de agua queda con el pánico adentro
+
+    conn = sqlite3.connect(db)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "journal_gaps" in tables:
+        _hide_panic_as_gap(conn)
+    else:
+        _hide_panic_as_tombstone(conn)
     conn.commit()
     conn.close()
 
