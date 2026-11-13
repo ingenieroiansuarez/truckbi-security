@@ -1,0 +1,6 @@
+{
+  "name": "@guardian/simulator",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Simulador web (React + TS + Vite). Vacío hasta el Sprint 5 (ROADMAP)."
+}

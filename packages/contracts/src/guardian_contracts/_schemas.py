@@ -70,9 +70,18 @@ def _ecma_pattern(
         yield ValidationError(f"no coincide con el patrón {pattern!r}")
 
 
+def _is_strict_integer(_checker: object, instance: object) -> bool:
+    # JSON Schema 2020-12 cuenta ``1.0`` como ``integer``; aquí no (ADV-0002-55). Los
+    # eventos llegan ya normalizados (``normalize_integral_floats``); en un escenario,
+    # ``"seed": 1.0`` es un error del autor y se rechaza.
+    return isinstance(instance, int) and not isinstance(instance, bool)
+
+
 # ``validators.extend`` no tiene anotaciones de tipo en jsonschema 4.25.
 _Validator = validators.extend(  # type: ignore[no-untyped-call]
-    Draft202012Validator, {"pattern": _ecma_pattern}
+    Draft202012Validator,
+    {"pattern": _ecma_pattern},
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine("integer", _is_strict_integer),
 )
 
 

@@ -24,6 +24,7 @@ from guardian_contracts._json import (
     check_json_value,
     decode_strict,
     freeze_json,
+    normalize_integral_floats,
     to_plain_json,
 )
 from guardian_contracts._schemas import (
@@ -101,6 +102,7 @@ def _validate_schema(value: object) -> None:
 def validate_event(obj: object) -> GuardianEvent:
     """Valida un objeto ya decodificado y devuelve el evento inmutable."""
     check_json_value(obj)
+    obj = normalize_integral_floats(obj)
     _validate_schema(obj)
     if len(canonical_bytes(obj)) > MAX_EVENT_BYTES:
         raise ContractViolation.single("$", f"el evento supera {MAX_EVENT_BYTES} bytes")

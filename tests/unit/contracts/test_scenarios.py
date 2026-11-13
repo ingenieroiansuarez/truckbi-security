@@ -109,3 +109,27 @@ def test_event_ints_stay_within_safe_range(s06: dict[str, Any]) -> None:
     s06["events"][0]["payload"]["signal_dbm"] = -(2**60)
     with pytest.raises(ContractViolation):
         validate_scenario(s06)
+
+
+@pytest.mark.parametrize("at", [1e-7, 0.0000015, 12.0000001])
+def test_sub_microsecond_at_seconds_is_rejected(s06: dict[str, Any], at: float) -> None:
+    data = copy.deepcopy(s06)
+    data["events"][1]["at_seconds"] = at
+    with pytest.raises(ContractViolation, match="1 µs") as info:
+        validate_scenario(data)
+    assert info.value.issues[0].path == "$.events[1].at_seconds"
+
+
+@pytest.mark.parametrize("at", [0, 1e-6, 12.000001, 2**40])
+def test_microsecond_resolution_is_accepted(s06: dict[str, Any], at: float) -> None:
+    data = copy.deepcopy(s06)
+    data["events"][1]["at_seconds"] = at
+    validate_scenario(data)
+
+
+def test_integral_float_seed_is_rejected(s06: dict[str, Any]) -> None:
+    data = copy.deepcopy(s06)
+    data["seed"] = 1.0
+    with pytest.raises(ContractViolation) as info:
+        validate_scenario(data)
+    assert info.value.issues[0].path == "$.seed"

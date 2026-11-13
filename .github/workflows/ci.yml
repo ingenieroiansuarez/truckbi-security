@@ -94,8 +94,8 @@ jobs:
           for f in scenarios/S[0-9][0-9]_*.json; do uv run guardian scenario run "$f"; done
       - name: L3 E2E de la CLI
         run: uv run pytest tests/e2e
-      - name: G13 invariantes vigentes (INV-01 a, INV-06 arquitectura, INV-07 schema)
-        run: uv run pytest tests/invariants
+      - name: G13 invariantes vigentes (INV-01 a, INV-06, INV-07 schema) y reproducciones adversariales
+        run: uv run pytest tests/invariants tests/adversarial
 
   security:
     name: G15 G16 G17 seguridad y fuzzing
@@ -113,21 +113,29 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
+      - name: Instalar herramientas de seguridad con hashes de toda la cadena (T26)
+        run: |
+          set -euo pipefail
+          for tool in bandit semgrep pip-audit; do
+            uv venv --quiet --python "$PYTHON_VERSION" "$RUNNER_TEMP/$tool"
+            uv pip install --quiet --python "$RUNNER_TEMP/$tool" --require-hashes \
+              -r "tools/ci/requirements-$tool.txt"
+          done
       - name: G15 bandit (falla con severidad media o mayor)
-        run: uvx bandit==1.9.4 -r packages apps tools --severity-level medium
+        run: '"$RUNNER_TEMP/bandit/bin/bandit" -r packages apps tools --severity-level medium'
       - name: G15 semgrep (reglas fijadas por commit)
         run: |
           set -euo pipefail
           git clone --quiet https://github.com/semgrep/semgrep-rules.git "$RUNNER_TEMP/rules"
           git -C "$RUNNER_TEMP/rules" checkout --quiet "$SEMGREP_RULES_SHA"
-          uvx semgrep==1.185.0 scan --metrics=off --error \
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --metrics=off --error \
             --config "$RUNNER_TEMP/rules/python/lang" \
             --config "$RUNNER_TEMP/rules/generic/secrets" \
             packages apps tools
       - name: G16 pip-audit (todas las dependencias, incluidas las de desarrollo)
         run: |
           uv export --all-groups --no-emit-workspace --no-hashes > "$RUNNER_TEMP/req.txt"
-          uvx pip-audit==2.10.1 --strict -r "$RUNNER_TEMP/req.txt"
+          "$RUNNER_TEMP/pip-audit/bin/pip-audit" --strict -r "$RUNNER_TEMP/req.txt"
       - name: G16 osv-scanner sobre uv.lock
         run: |
           set -euo pipefail
@@ -166,6 +174,6 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: ${{ env.UV_VERSION }}
-      - name: Instalar bats 1.13.0 (sin permisos de root)
-        run: npm install --prefix "$RUNNER_TEMP/bats" --ignore-scripts bats@1.13.0
-      - run: '"$RUNNER_TEMP/bats/node_modules/.bin/bats" tests/tools'
+      - name: Instalar bats 1.13.0 desde lockfile con integridad (sin root, T26)
+        run: npm ci --prefix tools/ci/bats --ignore-scripts
+      - run: tools/ci/bats/node_modules/.bin/bats tests/tools

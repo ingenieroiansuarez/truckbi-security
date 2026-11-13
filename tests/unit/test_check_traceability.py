@@ -33,3 +33,18 @@ def test_missing_l2_and_missing_file_are_reported() -> None:
     assert any("guardian_domain.clock sin test L1 o L2" in e for e in errors)
     assert any("no existe tests/no/existe.py" in e for e in errors)
     assert any("columnas" in e for e in errors)
+
+
+def test_placeholder_text_is_not_a_test() -> None:
+    # ADV-0002-62: `pendiente` o una ruta que no es un test .py no cuentan como L1/L2.
+    text = (ROOT / "docs/trazabilidad/MATRIZ.md").read_text("utf-8")
+    line = next(r for r in text.splitlines() if "`guardian_edge.cli`" in r)
+    cells = line.strip("|").split("|")
+    for l1, l2 in (
+        ("`pendiente`", "`ninguno`"),
+        ("`tests/unit/edge/test_cli.py`", "`docs/trazabilidad/MATRIZ.md`"),
+        ("`tests/unit/edge`", "`tests/integration/test_runner_loads_from_disk.py`"),
+    ):
+        patched = "|" + "|".join([cells[0], cells[1], f" {l1} ", f" {l2} ", *cells[4:]]) + "|"
+        errors = tool.check(text.replace(line, patched))
+        assert "guardian_edge.cli sin test L1 o L2" in errors, (l1, l2)

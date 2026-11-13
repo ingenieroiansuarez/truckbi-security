@@ -10,7 +10,14 @@ import pytest
 
 from guardian_contracts import ContractViolation, validate_scenario
 from guardian_edge import runner
-from guardian_edge.runner import EPOCH, PENDING_EXPECT, run_scenario, sequence_hash
+from guardian_edge.runner import (
+    EPOCH,
+    PENDING_CONTEXT,
+    PENDING_EXPECT,
+    PENDING_INITIAL,
+    run_scenario,
+    sequence_hash,
+)
 
 
 def test_epoch() -> None:
@@ -28,7 +35,7 @@ def test_s06_runs_deterministically(s06: dict[str, Any]) -> None:
         "2026-01-01T00:00:10Z",
         "2026-01-01T00:00:12Z",
     ]
-    assert report.pending == (PENDING_EXPECT,)
+    assert report.pending == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
     assert report.sequence_hashes[0] == sequence_hash(report.delivered)
 
 
@@ -82,9 +89,26 @@ def test_faults_are_reported_pending_not_applied(s06: dict[str, Any]) -> None:
     data["events"][1]["fault"] = "duplicate"
     report = run_scenario(validate_scenario(data), replays=1)
     assert len(report.delivered) == 2
-    assert report.pending[0] == PENDING_EXPECT
-    assert "fault `duplicate` en events[1]" in report.pending[1]
-    assert "Sprint 2" in report.pending[1]
+    assert report.pending[:3] == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
+    assert "fault `duplicate` en events[1]" in report.pending[3]
+    assert "Sprint 2" in report.pending[3]
+
+
+def test_port_inputs_go_through_the_port_double_and_share_sequence(
+    s06: dict[str, Any],
+) -> None:
+    data = copy.deepcopy(s06)
+    data["events"].append(
+        {
+            "at_seconds": 20,
+            "event_type": "config.applied",
+            "payload": {"config_version": 1, "sha256": "a" * 64, "signed_by": "key-sim"},
+        }
+    )
+    report = run_scenario(validate_scenario(data), replays=1)
+    assert [e.event_type for e in report.delivered][-1] == "config.applied"
+    assert report.delivered[-1].source == "edge"
+    assert [e.sequence for e in report.delivered] == [0, 1, 2]
 
 
 @pytest.mark.parametrize("replays", [0, -1, True, 1.5, "3"])

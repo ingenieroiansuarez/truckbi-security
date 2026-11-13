@@ -3,6 +3,8 @@
 - Todo módulo público (sin ``_`` inicial) de ``packages/*/src`` y ``apps/*/src`` aparece en
   la columna *Componente*, con al menos un test L1 y uno L2.
 - Toda ruta citada entre comillas invertidas en las columnas de tests existe.
+- Las celdas L1 y L2 de un módulo solo cuentan si citan un archivo ``tests/...py`` que
+  existe: un texto cualquiera entre comillas invertidas no es un test (ADV-0002-62).
 """
 
 from __future__ import annotations
@@ -33,6 +35,10 @@ def rows(text: str) -> list[list[str]]:
     return out[1:]  # sin encabezado
 
 
+def _is_test_file(ref: str, root: Path) -> bool:
+    return ref.startswith("tests/") and ref.endswith(".py") and (root / ref).is_file()
+
+
 def check(text: str, root: Path = ROOT) -> list[str]:
     errors = []
     by_component: dict[str, list[str]] = {}
@@ -50,7 +56,9 @@ def check(text: str, root: Path = ROOT) -> list[str]:
         cells = by_component.get(module)
         if cells is None:
             errors.append(f"módulo sin fila en la matriz: {module}")
-        elif not PATH.findall(cells[2]) or not PATH.findall(cells[3]):
+        elif not any(_is_test_file(r, root) for r in PATH.findall(cells[2])) or not any(
+            _is_test_file(r, root) for r in PATH.findall(cells[3])
+        ):
             errors.append(f"{module} sin test L1 o L2")
     return errors
 

@@ -30,9 +30,13 @@ def test_render_path_hides_unsafe_keys() -> None:
     assert render_path([]) == "$"
     assert render_path(["payload", "link"]) == "$.payload.link"
     assert render_path(["events", 3, "payload"]) == "$.events[3].payload"
-    assert render_path(["pin=" + "1" * 4, "ok"]) == "$[?].ok"
+    assert render_path(["pin=" + "1" * 4, "link"]) == "$[?].link"
     assert render_path(["A"]) == "$[?]"
     assert render_path(["x" * 65]) == "$[?]"
+    # Solo nombres de campo de los schemas: una clave con forma de PIN, UID o cédula,
+    # o cualquier otra desconocida, nunca se copia (ADV-0002-56).
+    for key in ("1" * 4, "04a2b3c4d5e6f7", "1" * 10, "cc" + "1" * 10, "vals", "x"):
+        assert render_path(["payload", key]) == "$.payload[?]"
 
 
 @pytest.mark.parametrize(
@@ -62,6 +66,8 @@ def test_check_json_value_accepts_plain_json(value: object) -> None:
         (-(MAX_SAFE_INT + 1), "entero"),
         (float("nan"), "no finito"),
         (float("inf"), "no finito"),
+        (1e300, "rango"),
+        (-float(2**53), "rango"),
         ("\ud800", "UTF-8"),
         ({"\udfff": 1}, "UTF-8"),
         ({1: "a"}, "no es cadena"),
@@ -80,8 +86,8 @@ def test_check_json_value_rejects(value: object, fragment: str) -> None:
 
 def test_check_json_value_reports_path() -> None:
     with pytest.raises(ContractViolation) as info:
-        check_json_value({"payload": {"vals": [1, float("nan")]}})
-    assert info.value.issues[0].path == "$.payload.vals[1]"
+        check_json_value({"payload": {"bbox": [1, float("nan")]}})
+    assert info.value.issues[0].path == "$.payload.bbox[1]"
 
 
 def test_depth_limit_is_exact() -> None:
@@ -146,6 +152,14 @@ def test_decode_strict_recursion_error_is_contract_violation(
     monkeypatch.setattr("guardian_contracts._json.json.loads", boom)
     with pytest.raises(ContractViolation, match="anidamiento"):
         decode_strict(b"[]", 10)
+
+
+def test_normalize_integral_floats() -> None:
+    from guardian_contracts._json import normalize_integral_floats
+
+    out = normalize_integral_floats({"a": [3.0, 0.5, -0.0, True, None, "3.0"], "b": 1})
+    assert out == {"a": [3, 0.5, 0, True, None, "3.0"], "b": 1}
+    assert [type(v) for v in out["a"][:3]] == [int, float, int]
 
 
 def test_canonical_bytes() -> None:

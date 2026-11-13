@@ -1,12 +1,14 @@
 """Runner mínimo de escenarios (Sprint 1).
 
 Carga un escenario validado, agenda sus eventos en un ``VirtualClock`` y los entrega
-por la ``SimulatedSensorSource``, que completa el sobre (IDs por semilla, secuencia,
-``boot_id``, ``occurred_at``). Repite el recorrido ``replays`` veces con estado nuevo y
-compara el hash de la secuencia entregada (G10, Sprints 1 y 2).
+por la ``SimulatedSensorSource`` (acciones, configuración, mantenimiento e identidad,
+por ``SimulatedPortInputs``, que comparte su sobre). La fuente completa el sobre (IDs
+por semilla, secuencia, ``boot_id``, ``occurred_at``). Repite el recorrido ``replays``
+veces con estado nuevo y compara el hash de la secuencia entregada (G10, Sprints 1 y 2).
 
-Todavía no hay reducer: las expectativas (``expect``) y las fallas inyectadas
-(``fault``) se informan como pendientes y **nunca** se dan por cumplidas.
+Todavía no hay reducer: las expectativas (``expect``), el estado inicial (``initial``),
+el contexto (``context``) y las fallas inyectadas (``fault``) se informan como pendientes
+y **nunca** se dan por cumplidas.
 """
 
 from __future__ import annotations
@@ -16,15 +18,30 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from guardian_adapters.simulated import SIMULATION_IDENTITY, SimulatedSensorSource
+from guardian_adapters.simulated import (
+    PORT_EVENT_TYPES,
+    SIMULATION_IDENTITY,
+    SimulatedPortInputs,
+    SimulatedSensorSource,
+)
 from guardian_contracts import ContractViolation, GuardianEvent, Scenario, serialize_event
 from guardian_domain.clock import VirtualClock
 from guardian_domain.ids import DeterministicIdGenerator
 
-__all__ = ["EPOCH", "PENDING_EXPECT", "RunReport", "run_scenario", "sequence_hash"]
+__all__ = [
+    "EPOCH",
+    "PENDING_CONTEXT",
+    "PENDING_EXPECT",
+    "PENDING_INITIAL",
+    "RunReport",
+    "run_scenario",
+    "sequence_hash",
+]
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 PENDING_EXPECT = "expect: aserciones de estado pendientes (Sprint 3, reducer)"
+PENDING_INITIAL = "initial: estado inicial no aplicado, pendiente (Sprint 3, reducer)"
+PENDING_CONTEXT = "context: contexto no aplicado, pendiente (Sprint 3, reducer)"
 _FAULT_PENDING = "pendiente (Sprint 2, harness de fallas)"
 _MICROS = Decimal(1_000_000)
 
@@ -64,14 +81,16 @@ def _replay(scenario: Scenario, start: datetime) -> tuple[GuardianEvent, ...]:
             raise ContractViolation.single(
                 f"$.events[{event.index}].at_seconds", "fuera del rango de fechas soportado"
             ) from None
-    source = SimulatedSensorSource(
+    sensors = SimulatedSensorSource(
         SIMULATION_IDENTITY, clock, DeterministicIdGenerator(scenario.seed)
     )
+    ports = SimulatedPortInputs(sensors)
     delivered: list[GuardianEvent] = []
     while (due := clock.step()) is not None:
         spec = scenario.events[due.item]
+        port = ports if spec.event_type in PORT_EVENT_TYPES else sensors
         try:
-            delivered.append(source.emit(spec.event_type, spec.payload, spec.source))
+            delivered.append(port.emit(spec.event_type, spec.payload, spec.source))
         except ContractViolation as exc:
             raise ContractViolation.single(
                 f"$.events[{spec.index}]",
@@ -87,7 +106,8 @@ def _pending(scenario: Scenario) -> tuple[str, ...]:
         for e in scenario.events
         if e.fault is not None
     )
-    return (PENDING_EXPECT, *faults)
+    # ``initial`` y ``context`` son obligatorios en el schema: siempre se informan.
+    return (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT, *faults)
 
 
 def run_scenario(scenario: Scenario, replays: int = 3, start: datetime = EPOCH) -> RunReport:

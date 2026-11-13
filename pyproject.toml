@@ -109,5 +109,19 @@ forbidden_modules = ["guardian_domain", "guardian_adapters", "guardian_edge"]
 name = "INV-01 (a): ningún módulo importa librerías de escritura CAN/J1939 o de comandos"
 type = "forbidden"
 source_modules = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
-forbidden_modules = ["can", "cantools", "canmatrix", "j1939", "udsoncan", "isotp", "pymodbus"]
+forbidden_modules = [
+    "can",
+    "cantools",
+    "canmatrix",
+    "j1939",
+    "udsoncan",
+    "isotp",
+    "pymodbus",
+    "socket",
+    "serial",
+    "scapy",
+    "canopen",
+    "pyvit",
+    "caringcaribou",
+]
 allow_indirect_imports = true

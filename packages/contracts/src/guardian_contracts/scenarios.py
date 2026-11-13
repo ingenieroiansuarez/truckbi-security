@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -18,6 +19,7 @@ __all__ = ["MAX_SCENARIO_BYTES", "Scenario", "ScenarioEvent", "load_scenario", "
 
 # Un escenario describe eventos a mano; 4 MiB sobra y acota lo que lee el runner.
 MAX_SCENARIO_BYTES = 4 * 1024 * 1024
+_MICROS = Decimal(1_000_000)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,14 @@ def validate_scenario(obj: object) -> Scenario:
         raise ContractViolation.single(
             "$.expect.incidents", "count es menor que la cantidad de kinds declarados"
         )
+    for i, e in enumerate(data["events"]):
+        # El reloj tiene resolución de 1 µs: con menos, dos eventos distintos caerían en
+        # el mismo instante y saldrían en orden de archivo, no de tiempo (ADV-0002-57).
+        micros = Decimal(repr(e["at_seconds"])) * _MICROS
+        if micros != micros.to_integral_value():
+            raise ContractViolation.single(
+                f"$.events[{i}].at_seconds", "resolución menor que 1 µs (el reloj es de 1 µs)"
+            )
     events = tuple(
         ScenarioEvent(
             index=i,

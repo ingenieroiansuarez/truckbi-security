@@ -8,11 +8,14 @@ from uuid import UUID
 import pytest
 
 from guardian_adapters.simulated import (
+    PORT_EVENT_TYPES,
+    SENSOR_EVENT_TYPES,
     SIMULATION_IDENTITY,
     DeviceIdentity,
+    SimulatedPortInputs,
     SimulatedSensorSource,
 )
-from guardian_contracts import ContractViolation
+from guardian_contracts import INPUT_EVENT_TYPES, ContractViolation
 from guardian_domain.clock import VirtualClock
 from guardian_domain.ids import DeterministicIdGenerator
 
@@ -69,12 +72,49 @@ def test_sequence_increments_by_one() -> None:
     assert seqs == [0, 1, 2, 3, 4]
 
 
-def test_default_source_edge_for_edge_only_types() -> None:
+def test_port_and_sensor_types_partition_the_inputs() -> None:
+    assert PORT_EVENT_TYPES | SENSOR_EVENT_TYPES == INPUT_EVENT_TYPES
+    assert not PORT_EVENT_TYPES & SENSOR_EVENT_TYPES
+    assert {
+        "config.applied",
+        "identity.authenticated",
+        "identity.failed",
+        "incident.action",
+        "maintenance.window_closed",
+        "maintenance.window_opened",
+    } == PORT_EVENT_TYPES
+
+
+@pytest.mark.parametrize("event_type", sorted(PORT_EVENT_TYPES))
+def test_sensor_source_rejects_port_types_without_consuming_sequence(event_type: str) -> None:
+    from _support.payloads import PAYLOADS
+
     source, _ = make()
-    event = source.emit(
+    with pytest.raises(ContractViolation, match="puerto de sensores"):
+        source.emit(event_type, PAYLOADS[event_type])
+    assert source.emit("connectivity.gnss_lost", GNSS).sequence == 0
+
+
+def test_port_inputs_default_to_edge_and_share_sequence_with_sensors() -> None:
+    source, _ = make()
+    ports = SimulatedPortInputs(source)
+    first = source.emit("connectivity.gnss_lost", GNSS)
+    event = ports.emit(
         "config.applied", {"config_version": 1, "sha256": "a" * 64, "signed_by": "key-sim"}
     )
     assert event.source == "edge"
+    assert event.boot_id == first.boot_id
+    assert event.sequence == 1
+
+
+def test_port_inputs_reject_sensor_and_derived_types() -> None:
+    source, _ = make()
+    ports = SimulatedPortInputs(source)
+    with pytest.raises(ContractViolation, match="puerto autenticado"):
+        ports.emit("connectivity.gnss_lost", GNSS)
+    with pytest.raises(ContractViolation, match="derivado"):
+        ports.emit("incident.created", {})
+    assert source.emit("connectivity.gnss_lost", GNSS).sequence == 0
 
 
 def test_explicit_source_and_correlation() -> None:

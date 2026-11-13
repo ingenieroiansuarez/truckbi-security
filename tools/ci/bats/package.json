@@ -1,0 +1,8 @@
+{
+  "name": "guardian-ci-bats",
+  "private": true,
+  "description": "bats fijado con lockfile e integridad para el job de CI (T26, ADV-0002-60)",
+  "dependencies": {
+    "bats": "1.13.0"
+  }
+}

@@ -7,7 +7,8 @@ puede expresar o que haría fallar después a la serialización:
 - claves duplicadas, ``NaN``/``Infinity``, UTF-8 inválido, sustitutos sueltos;
 - anidamiento de más de ``MAX_DEPTH`` niveles;
 - enteros fuera del rango admitido (±(2^53 - 1) en eventos, que no sobreviven a un
-  cliente JavaScript; ``MAX_SCENARIO_INT`` en escenarios);
+  cliente JavaScript; ``MAX_SCENARIO_INT`` en escenarios), también si vienen escritos
+  como número con decimales (``1e300``, ADV-0002-54);
 - tipos de Python que no son JSON (``tuple``, ``set``, ``bytes``, objetos, claves no ``str``).
 """
 
@@ -29,6 +30,7 @@ __all__ = [
     "check_json_value",
     "decode_strict",
     "freeze_json",
+    "normalize_integral_floats",
     "to_plain_json",
 ]
 
@@ -61,6 +63,8 @@ def _check_scalar(value: object, path: list[str | int], max_int: int) -> bool:
     if isinstance(value, float):
         if not math.isfinite(value):
             _reject(path, "número no finito")
+        if value.is_integer() and abs(value) > max_int:
+            _reject(path, "entero fuera del rango admitido")
         return True
     if isinstance(value, str):
         _check_str(value, path)
@@ -132,6 +136,23 @@ def decode_strict(raw: bytes | str, max_bytes: int, max_int: int = MAX_SAFE_INT)
         # json.JSONDecodeError y el límite de dígitos de enteros heredan de ValueError.
         raise ContractViolation.single("$", "JSON inválido") from None
     check_json_value(value, max_int)
+    return value
+
+
+def normalize_integral_floats(value: Any) -> Any:
+    """Copia de ``value`` con cada ``float`` entero (``3.0``) convertido a ``int``.
+
+    JSON no distingue ``3`` de ``3.0``; sin esto un mismo evento lógico tendría dos
+    formas canónicas y dos ``sequence_hash`` (ADV-0002-54), y ``JSON.stringify``
+    escribiría ``3``. Se llama después de ``check_json_value``, que ya acotó el rango y
+    la profundidad (la recursión está limitada a ``MAX_DEPTH``).
+    """
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {k: normalize_integral_floats(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [normalize_integral_floats(v) for v in value]
     return value
 
 

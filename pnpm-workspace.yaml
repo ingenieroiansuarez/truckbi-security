@@ -1,0 +1,3 @@
+# Workspace TypeScript (ADR-0006). Sprint 1: solo estructura, sin dependencias.
+packages:
+  - "apps/simulator"

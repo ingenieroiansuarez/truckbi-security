@@ -20,3 +20,4 @@ Cada incógnita tiene dueño, lo que bloquea y cómo se resuelve. Se revisa al c
 | U-14 | Revisor externo de seguridad para F1-13 | Cierre de Fase 1 | ian identifica a la persona o empresa | ian | Abierta |
 | U-15 | Persona calificada para la revisión eléctrica (F2-07) e instalador (Fase 3) | H0, H6, C0 | ian identifica a la persona o empresa | ian | Abierta |
 | U-16 | Canal formal y privado para reportar vulnerabilidades (correo de seguridad o GitHub Private Vulnerability Reporting si el repo se hace público) | SECURITY.md completo; requisito antes de Fase 3 | ian define el canal | ian | Abierta |
+| U-17 | Forma canónica común entre Python y TypeScript (RFC 8785/JCS o una propia) para hashes de secuencia, auditoría y firmas (ADV-0002-58) | Simulador TS (Sprint 5), firmas de acciones y configuración (Sprint 4) | ADR antes del Sprint 4; hasta entonces solo Python calcula hashes | ian + autor | Abierta |

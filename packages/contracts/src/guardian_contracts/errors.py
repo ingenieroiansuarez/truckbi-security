@@ -10,10 +10,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cache
+from typing import Any
 
 __all__ = ["ContractViolation", "Issue", "render_path"]
 
-_SAFE_KEY = re.compile(r"^[a-z0-9_]{1,64}$")
+_SAFE_KEY = re.compile(r"^[a-z][a-z0-9_]{0,63}\Z")
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -40,17 +42,46 @@ class ContractViolation(Exception):  # noqa: N818  (nombre fijado por la API pú
         return cls((Issue(path, message),))
 
 
+def _property_names(node: Any, out: set[str]) -> None:
+    if isinstance(node, dict):
+        props = node.get("properties")
+        if isinstance(props, dict):
+            out.update(props)
+        for child in node.values():
+            _property_names(child, out)
+    elif isinstance(node, list):
+        for child in node:
+            _property_names(child, out)
+
+
+@cache
+def _schema_keys() -> frozenset[str]:
+    # Import diferido: ``_schemas`` no depende de este módulo, pero así ``errors`` se
+    # puede importar sin leer los schemas.
+    from guardian_contracts._schemas import (  # noqa: PLC0415
+        EVENT_SCHEMA_FILE,
+        SCENARIO_SCHEMA_FILE,
+        load_schema,
+    )
+
+    names: set[str] = set()
+    for name in (EVENT_SCHEMA_FILE, SCENARIO_SCHEMA_FILE):
+        _property_names(load_schema(name), names)
+    return frozenset(n for n in names if _SAFE_KEY.match(n))
+
+
 def render_path(parts: Iterable[str | int]) -> str:
     """Ruta JSON segura para logs.
 
-    Las claves que no parecen nombres de campo del schema se muestran como ``[?]``,
-    porque una clave arbitraria del atacante podría contener un dato sensible.
+    Solo se muestran las claves que son nombres de campo de los schemas; cualquier otra
+    se muestra como ``[?]``, porque una clave arbitraria podría ser un PIN, un UID o una
+    cédula (INV-07, T28, ADV-0002-56).
     """
     out = "$"
     for part in parts:
         if isinstance(part, int):
             out += f"[{part}]"
-        elif _SAFE_KEY.match(part):
+        elif part in _schema_keys():
             out += f".{part}"
         else:
             out += "[?]"

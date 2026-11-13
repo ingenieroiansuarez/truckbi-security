@@ -17,12 +17,12 @@ Sensores / Teltonika / video ─► adaptador ─► evento normalizado (schema 
 | Puerto | Implementación simulada (Fase 1) | Implementación física (Fase 2+) |
 |---|---|---|
 | `Clock` | `VirtualClock` | Reloj del sistema + RTC + hora GNSS |
-| `SensorSource` | `SimulatedSensorSource` | ESP32-S3 por serial autenticado |
+| `SensorSource` | `SimulatedSensorSource` (solo tipos de sensor; rechaza acciones, configuración, mantenimiento e identidad, ADV-0002-53) | ESP32-S3 por serial autenticado |
 | `VideoSource` | Archivo de video | Cámara |
 | `PowerStatusSource` | Simulada | Medición de energía |
 | `PositionSource` | Simulada (coordenadas marcadas) | GNSS / Teltonika |
 | `TelemetrySource` | Simulada | Teltonika / J1939 solo lectura |
-| `IdentityVerifier` | Reto-respuesta simulado | Lector NFC + elemento seguro |
+| `IdentityVerifier` | Reto-respuesta simulado (Sprint 1: `SimulatedPortInputs`, que también hace de doble de `ConfigurationProvider` y `OperatorActionSource`) | Lector NFC + elemento seguro |
 | `KeyStore` | En software (solo desarrollo) | Elemento seguro / TPM |
 | `EventStore` | SQLite WAL | SQLite WAL en SSD |
 | `EvidenceStore` | Disco local cifrado | SSD cifrado |
