@@ -517,3 +517,46 @@ def test_inbox_heartbeats_are_not_compacted_to_make_room(db: Path, spec: SimpleN
         assert store.receive(door).status == ReceiptStatus.REFUSED
         assert store.compactions() == []
         assert store.inbox_pending() == 3
+
+
+# ---------------------------------------------------------------------------
+# §5.5: re-entregas contra secuencias compactadas
+# ---------------------------------------------------------------------------
+
+
+def test_heartbeat_with_a_compacted_sequence_and_other_content_is_duplicate(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """§5.5: otra entrega de un latido con una secuencia compactada es `DUPLICATE`, aunque
+    el contenido cambie."""
+    feed = Feed(spec)
+    beat = feed.heartbeat(T0)
+    changed = spec.journal_event(
+        40_000,
+        sequence=beat.sequence,
+        event_type="device.heartbeat",
+        payload=heartbeat_payload(connectivity="OFFLINE"),
+        occurred_at=format_utc(T0 + timedelta(seconds=5)),
+    )
+    with _open(db, spec, 1) as store:
+        store.receive(beat)
+        store.process_inbox()
+        assert store.compact_heartbeats() == 1
+        assert store.receive(changed).status == ReceiptStatus.DUPLICATE
+        assert store.anomalies() == []
+        assert store.inbox_pending() == 0
+
+
+def test_other_type_with_a_compacted_sequence_is_sequence_reused(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    feed = Feed(spec)
+    beat = feed.heartbeat(T0)
+    door = spec.journal_event(40_001, sequence=beat.sequence, event_type="door.opened")
+    with _open(db, spec, 1) as store:
+        store.receive(beat)
+        store.process_inbox()
+        store.compact_heartbeats()
+        assert store.receive(door).status == ReceiptStatus.CONFLICT
+        assert [a.kind for a in store.anomalies()] == ["sequence_reused"]
+        assert list(store.replay()) == []

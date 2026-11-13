@@ -2,6 +2,9 @@
 
 Fuente: SPRINT-02-PLAN §5.4 (`guardian_edge.runner`: pasa su reloj virtual al store;
 `JournalChecks.lost` cuenta los ACK `ACCEPTED`; un `AGGREGATED` se cuenta en el resumen),
+§5.5 (una re-entrega `DUPLICATE` de un agregado sigue contando como agregada; `lost` suma
+`max(0, |AGGREGATED| - Σ count)`; al reabrir para el replay el runner corre
+`process_inbox()`),
 §4.5 (runner del PR A) y METODOLOGIA §9 (INV-04: replay x3 con hashes de journal iguales).
 
 Cubre: un escenario con más de N `identity.failed` del mismo motivo dentro de una ventana
@@ -32,7 +35,13 @@ pytestmark = pytest.mark.spec
 FLOOD = 25  # N por defecto es 20
 
 
-def _scenario(spec: SimpleNamespace, reason: str = "bad_pin", *, expire: bool = True) -> Scenario:
+def _scenario(
+    spec: SimpleNamespace,
+    reason: str = "bad_pin",
+    *,
+    expire: bool = True,
+    faults: dict[int, str] | None = None,
+) -> Scenario:
     data: dict[str, Any] = spec.load_json(spec.s06_path)
     data["id"] = "S91"
     data["name"] = "spec_runner_flood_window"
@@ -50,6 +59,8 @@ def _scenario(spec: SimpleNamespace, reason: str = "bad_pin", *, expire: bool = 
         events.append(
             {"at_seconds": 700, "event_type": "ignition.changed", "payload": {"ignition_on": True}}
         )
+    for index, fault in (faults or {}).items():
+        events[index]["fault"] = fault
     data["events"] = events
     return _validate(data)
 
@@ -94,15 +105,47 @@ def test_runner_with_aggregation_is_deterministic(spec: SimpleNamespace) -> None
     assert len(set(report.journal_hashes)) == 1
 
 
-def test_runner_without_expiry_leaves_no_summary_in_the_journal(
+def test_runner_without_expiry_gets_the_summary_from_the_reopen(
     spec: SimpleNamespace, tmp_path: Path
 ) -> None:
-    """AMBIGÜEDAD R-09: si el escenario termina con la ventana abierta, el journal del
-    recorrido (`report.journal`) no tiene resumen: el runner no fuerza el cierre y el
-    resumen saldría al próximo `open()`. Los agregados tampoco cuentan como perdidos."""
-    trimmed = _scenario(spec, expire=False)
-    report = run_scenario(trimmed, replays=1, data_dir=tmp_path)
+    """§5.5: al reabrir para el replay, el runner corre `process_inbox()` antes de leer; el
+    resumen que deja el arranque (que cierra la ventana abierta) llega al journal."""
+    report = run_scenario(_scenario(spec, expire=False), replays=1, data_dir=tmp_path)
     failed = [e for e in report.journal if e.event_type == "identity.failed"]
-    assert len(failed) == 20
-    assert all("aggregate" not in e.payload for e in failed)
+    summaries = [e for e in failed if "aggregate" in e.payload]
+    assert len(failed) == 21
+    assert [s.payload["aggregate"]["count"] for s in summaries] == [FLOOD - 20]
     assert report.journal_checks.lost == 0
+    assert report.journal_checks.duplicated == 0
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "crash_after_commit"])
+def test_redelivered_aggregate_still_counts_as_aggregated(
+    spec: SimpleNamespace, tmp_path: Path, fault: str
+) -> None:
+    """ADV-0005-58: la segunda entrega de un agregado es `DUPLICATE` pero sigue contando
+    como agregada; ni `lost` ni el conteo cambian."""
+    report = run_scenario(_scenario(spec, faults={22: fault}), replays=3, data_dir=tmp_path)
+    checks = report.journal_checks
+    assert checks.lost == 0
+    assert checks.duplicated == 0
+    assert checks.integrity_ok is True
+    summaries = [e for e in report.journal if "aggregate" in e.payload]
+    assert sum(s.payload["aggregate"]["count"] for s in summaries) == FLOOD - 20
+    assert report.deterministic is True
+
+
+def test_crash_before_commit_of_an_aggregate_loses_nothing(
+    spec: SimpleNamespace, tmp_path: Path
+) -> None:
+    """La fuente re-entrega el agregado que no se confirmó; al arrancar la cuota sigue
+    (§5.5), así que vuelve a ser agregado y el total sigue siendo exacto."""
+    report = run_scenario(
+        _scenario(spec, faults={22: "crash_before_commit"}), replays=3, data_dir=tmp_path
+    )
+    assert report.journal_checks.lost == 0
+    assert report.journal_checks.duplicated == 0
+    failed = [e for e in report.journal if e.event_type == "identity.failed"]
+    assert sum("aggregate" not in e.payload for e in failed) == 20
+    summaries = [e for e in failed if "aggregate" in e.payload]
+    assert sum(s.payload["aggregate"]["count"] for s in summaries) == FLOOD - 20

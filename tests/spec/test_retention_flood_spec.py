@@ -204,19 +204,30 @@ def assert_summary(
     first = json.loads(serialize_event(aggregated[0]))
     assert got["schema_version"] == "1.1"
     assert spec.matches_uuid(got["event_id"])
+    assert UUID(got["event_id"]).version == 5  # §5.5: uuid5 determinista
     assert UUID(got["event_id"]) not in {e.event_id for e in aggregated}
     agg = got["payload"].pop("aggregate")
     assert got["payload"] == first["payload"]
     envelope = set(got) | set(first)
     for key in envelope - {"event_id", "schema_version", "payload"}:
         assert got.get(key) == first.get(key), key
-    assert set(agg) == {
-        "count",
-        "first_occurred_at",
-        "last_occurred_at",
-        "window_started_at",
-        "window_s",
-    }
+    five = {"count", "first_occurred_at", "last_occurred_at", "window_started_at", "window_s"}
+    if summary.event_type == "tamper.detected":
+        # §5.5: sensores distintos y ordenados de los agregados (hasta 32) y cuántos
+        # agregados vinieron de otros sensores.
+        assert set(agg) == five | {"sensor_ids", "other_sensor_events"}
+        sensors = agg["sensor_ids"]
+        seen = {e.payload["sensor_id"] for e in aggregated}
+        assert sensors == sorted(set(sensors))
+        assert 1 <= len(sensors) <= 32
+        assert set(sensors) <= seen
+        if len(seen) <= 32:
+            assert set(sensors) == seen
+            assert agg["other_sensor_events"] == 0
+        listed = sum(e.payload["sensor_id"] in sensors for e in aggregated)
+        assert agg["other_sensor_events"] == len(aggregated) - listed
+    else:
+        assert set(agg) == five
     assert agg["count"] == len(aggregated)
     instants = [_dt(e.occurred_at) for e in aggregated]
     assert _dt(agg["first_occurred_at"]) == min(instants)
@@ -518,6 +529,281 @@ def test_backward_clock_jump_closes_the_window(db: Path, spec: SimpleNamespace) 
 
 
 # ---------------------------------------------------------------------------
+# §5.5: la cuota de una ventana vigente sobrevive al arranque
+# ---------------------------------------------------------------------------
+
+
+def test_restart_does_not_give_another_n(db: Path, spec: SimpleNamespace) -> None:
+    """ADV-0005-52: al arrancar, la ventana vigente se cierra con su resumen y deja su cuota
+    (inicio y guardados uno a uno); la ventana nueva de la misma clave la retoma.
+
+    AMBIGÜEDAD R-15: se lee que la cuota no aparece en `open_flood_windows()` hasta que
+    llega otro evento de la clave (la ventana "nueva" nace con ese evento)."""
+    feed = Feed(spec)
+    events = feed.flood(22)
+    more = feed.flood(3)
+    with _open(db, spec, 1) as store:
+        assert _statuses(store.receive_many(events)) == [ACCEPTED] * 20 + [_aggregated()] * 2
+    clock = VirtualClock(T0 + 10 * SEC)
+    with _open(db, spec, 2, clock=clock) as store:
+        assert store.open_flood_windows() == []
+        assert store.receive(more[0]).status == _aggregated()  # no regala otros N
+        assert _windows(store) == [("identity.failed", "bad_pin", T0, 20, 1)]
+        clock.advance_to(T0 + 600 * SEC)  # vence según el inicio retomado
+        assert store.receive(more[1]).status == ACCEPTED
+        assert _windows(store) == [("identity.failed", "bad_pin", T0 + 600 * SEC, 1, 0)]
+        _drain(store)
+        counts = [e.payload["aggregate"]["count"] for e in _summaries(store)]
+        assert counts == [2, 1]
+
+
+def test_summary_event_id_depends_on_the_first_boot(tmp_path: Path, spec: SimpleNamespace) -> None:
+    """§5.5: `uuid5(NS, "{primer boot_id}:{event_id del primer agregado}:{k}")`. El mismo
+    primer arranque da el mismo id aunque el resumen salga al reabrir; otro primer
+    arranque da otro id."""
+
+    def summary_id(path: Path, first_boot: int, *, reopen: bool) -> UUID:
+        feed = Feed(spec)
+        clock = VirtualClock(T0)
+        events = feed.flood(21)
+        with _open(path, spec, first_boot, clock=clock) as store:
+            store.receive_many(events)
+            if not reopen:
+                clock.advance(timedelta(seconds=600))
+                store.process_inbox()
+                _drain(store)
+                return _summaries(store)[0].event_id
+        with _open(path, spec, first_boot + 100, clock=clock) as store:
+            _drain(store)
+            return _summaries(store)[0].event_id
+
+    direct = summary_id(tmp_path / "a" / "j.db", 1, reopen=False)
+    reopened = summary_id(tmp_path / "b" / "j.db", 1, reopen=True)
+    other_boot = summary_id(tmp_path / "c" / "j.db", 7, reopen=False)
+    assert direct.version == 5
+    assert direct == reopened
+    assert direct != other_boot
+
+
+def test_is_aggregated(db: Path, spec: SimpleNamespace) -> None:
+    """§5.5: `store.is_aggregated(event_id)` (lo usa el runner, ADV-0005-58)."""
+    feed = Feed(spec)
+    events = feed.flood(21)
+    with _open(db, spec, 1) as store:
+        store.receive_many(events)
+        assert store.is_aggregated(events[20].event_id) is True
+        assert store.is_aggregated(events[0].event_id) is False
+        assert store.is_aggregated(UUID(spec.synth_uuid(0xDEAD))) is False
+
+
+# ---------------------------------------------------------------------------
+# §5.5: `tamper.detected` por sensor
+# ---------------------------------------------------------------------------
+
+
+def _tamper(feed: Feed, sensor: str, kind: str = "enclosure_open") -> GuardianEvent:
+    return feed.make("tamper.detected", {"sensor_id": sensor, "kind": kind})
+
+
+def test_first_tamper_of_a_new_sensor_is_accepted_after_n(db: Path, spec: SimpleNamespace) -> None:
+    feed = Feed(spec)
+    plan = ["sensor-a", "sensor-a", "sensor-a", "sensor-b", "sensor-b", "sensor-c"]
+    events = [_tamper(feed, sensor) for sensor in plan]
+    with _open(db, spec, 1, policy=RetentionPolicy(flood_individual_limit=2)) as store:
+        assert _statuses(store.receive(e) for e in events) == [
+            ACCEPTED,
+            ACCEPTED,
+            _aggregated(),
+            ACCEPTED,  # sensor nuevo: entra aunque N ya se llenó
+            _aggregated(),
+            ACCEPTED,
+        ]
+        assert _windows(store) == [("tamper.detected", "enclosure_open", T0, 4, 2)]
+
+
+def test_new_sensors_are_capped_at_32_stored_per_window(db: Path, spec: SimpleNamespace) -> None:
+    """AMBIGÜEDAD R-14: "hasta 32 sensores guardados por ventana" se lee contando también
+    los sensores guardados dentro de N."""
+    feed = Feed(spec)
+    events = [_tamper(feed, f"sensor-{i:02d}") for i in range(34)]
+    with _open(db, spec, 1, policy=RetentionPolicy(flood_individual_limit=1)) as store:
+        statuses = _statuses(store.receive(e) for e in events)
+        assert statuses == [ACCEPTED] * 32 + [_aggregated()] * 2
+        assert _windows(store) == [("tamper.detected", "enclosure_open", T0, 32, 2)]
+
+
+def test_tamper_summary_lists_the_aggregated_sensors(db: Path, spec: SimpleNamespace) -> None:
+    clock = VirtualClock(T0)
+    feed = Feed(spec)
+    stored = [_tamper(feed, s, "camera_occluded") for s in ("cam-c", "cam-a", "cam-b")]
+    aggregated = [_tamper(feed, s, "camera_occluded") for s in ("cam-b", "cam-a", "cam-b", "cam-c")]
+    policy = RetentionPolicy(flood_individual_limit=1)
+    with _open(db, spec, 1, policy=policy, clock=clock) as store:
+        assert _statuses(store.receive_many(stored)) == [ACCEPTED] * 3
+        assert _statuses(store.receive_many(aggregated)) == [_aggregated()] * 4
+        clock.advance(timedelta(seconds=600))
+        store.process_inbox()
+        _drain(store)
+        (summary,) = _summaries(store)
+    assert_summary(spec, summary, aggregated, window_started=T0, window_s=600)
+    assert list(summary.payload["aggregate"]["sensor_ids"]) == ["cam-a", "cam-b", "cam-c"]
+    assert summary.payload["aggregate"]["other_sensor_events"] == 0
+
+
+def test_tamper_summary_with_more_than_32_sensors(db: Path, spec: SimpleNamespace) -> None:
+    """Con más de 32 sensores agregados, `sensor_ids` lleva 32 y `other_sensor_events`
+    cuenta los demás; nada se pierde.
+
+    AMBIGÜEDAD R-16: §5.5 no dice cuáles 32 sensores se listan (los primeros en llegar o
+    los menores al ordenar). Se exige solo lo que no depende de esa elección."""
+    clock = VirtualClock(T0)
+    feed = Feed(spec)
+    stored = [_tamper(feed, f"sensor-{i:02d}", "device_moved") for i in range(32)]
+    aggregated = [_tamper(feed, f"sensor-{i:02d}", "device_moved") for i in range(40)]
+    policy = RetentionPolicy(flood_individual_limit=1)
+    with _open(db, spec, 1, policy=policy, clock=clock) as store:
+        assert _statuses(store.receive_many(stored)) == [ACCEPTED] * 32
+        assert _statuses(store.receive_many(aggregated)) == [_aggregated()] * 40
+        clock.advance(timedelta(seconds=600))
+        store.process_inbox()
+        _drain(store)
+        (summary,) = _summaries(store)
+    assert_summary(spec, summary, aggregated, window_started=T0, window_s=600)
+    agg = summary.payload["aggregate"]
+    assert len(agg["sensor_ids"]) == 32
+    assert agg["other_sensor_events"] == 8
+
+
+# ---------------------------------------------------------------------------
+# §5.5: un resumen falsificado por la fuente
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("event_type", ["identity.failed", "tamper.detected"])
+def test_forged_summary_from_a_source_is_conflict(
+    db: Path, spec: SimpleNamespace, event_type: str
+) -> None:
+    """ADV-0005-57 y 04: no se guarda, se cuenta en `anomaly_overflow()` y no avanza la
+    secuencia."""
+    aggregate: dict[str, Any] = {
+        "count": 1_000,
+        "first_occurred_at": "2026-01-01T00:00:00Z",
+        "last_occurred_at": "2026-01-01T00:09:00Z",
+        "window_started_at": "2026-01-01T00:00:00Z",
+        "window_s": 600,
+    }
+    if event_type == "tamper.detected":
+        aggregate |= {"sensor_ids": ["enclosure-1"], "other_sensor_events": 0}
+    feed = Feed(spec)
+    reason = "other" if event_type == "tamper.detected" else "bad_pin"
+    first = feed.flood(1, event_type, reason)[0]
+    forged = spec.journal_event(
+        77_000,
+        sequence=5,
+        event_type=event_type,
+        payload={**first.payload, "aggregate": aggregate},
+        schema_version="1.1",
+    )
+    with _open(db, spec, 1) as store:
+        store.receive(first)
+        before = (store.inbox_pending(), store.anomalies(), store.budget().used_bytes)
+        overflow = store.anomaly_overflow()
+        assert store.receive(forged).status == CONFLICT
+        assert store.anomaly_overflow() == overflow + 1
+        assert (store.inbox_pending(), store.anomalies(), store.budget().used_bytes) == before
+        assert store.next_sequence(DEVICE) == 1
+        assert store.budget().aggregated == 0
+        _drain(store)
+        assert _summaries(store) == []
+
+
+# ---------------------------------------------------------------------------
+# §5.5: lo que cobra un agregado y el tope de rangos
+# ---------------------------------------------------------------------------
+
+
+def test_aggregate_charges_the_rows_it_creates(db: Path, spec: SimpleNamespace) -> None:
+    """ADV-0005-53 y 07: 64 B por la fila de un dispositivo nuevo y 64 B por cada rango más
+    allá del primero; un rango que une otros dos libera los suyos."""
+    feed = Feed(spec)
+    opener = feed.flood(1)[0]
+    newcomer = Feed(spec, "sim-device-09", first_n=90_000)
+    seq0, seq1, seq2 = newcomer.flood(3)
+    policy = RetentionPolicy(flood_individual_limit=1)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(opener)
+        flood_bucket = [store.budget().by_class["flood"]]
+        for event in (seq0, seq2, seq1):  # dispositivo nuevo, rango aparte, rango que une
+            assert store.receive(event).status == _aggregated()
+            flood_bucket.append(store.budget().by_class["flood"])
+    base = size(opener)
+    assert flood_bucket == [base, base + 64, base + 128, base + 64]
+
+
+def test_aggregate_whose_rows_do_not_fit_is_refused(db: Path, spec: SimpleNamespace) -> None:
+    feed = Feed(spec)
+    fill = [feed.make("door.opened") for _ in range(2)]
+    same_device = feed.flood(1)[0]  # dispositivo conocido, primer rango: no cobra nada
+    newcomer = Feed(spec, "sim-device-09", first_n=90_000).flood(1)[0]
+    policy = RetentionPolicy(
+        total_bytes=sum(size(e) for e in fill) + 10_000, p0_reserve_bytes=10_000
+    )
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive_many(fill)
+        assert store.receive(same_device).status == _aggregated()
+        before = store.budget()
+        assert store.receive(newcomer).status == _refused()
+        after = store.budget()
+        assert after.refused == before.refused + 1
+        assert after.aggregated == before.aggregated
+        assert after.used_bytes == before.used_bytes
+        assert store.next_sequence("sim-device-09") == 0
+        assert store.is_aggregated(newcomer.event_id) is False
+
+
+def _ranges_dropped(store: Any) -> int:
+    """AMBIGÜEDAD R-17: §5.5 nombra el total `ranges_dropped` pero no dice dónde se lee.
+    Se acepta `budget().ranges_dropped` o un método `store.ranges_dropped()`."""
+    state = store.budget()
+    if hasattr(state, "ranges_dropped"):
+        return int(state.ranges_dropped)
+    return int(store.ranges_dropped())
+
+
+def test_ranges_are_capped_at_256_per_device(db: Path, spec: SimpleNamespace) -> None:
+    """§5.5 (ADV-0005-14 y 15): al pasar de 256 rangos se descarta el más viejo (el de
+    `low` más bajo) y se suma 1 a `ranges_dropped`. El agregado sigue `AGGREGATED`, nunca
+    se funden rangos (un hueco puede ser un evento atrasado) y nunca se rechaza."""
+    feed = Feed(spec)
+    opener = feed.flood(1)[0]  # secuencia 0
+    odd = [
+        spec.journal_event(
+            1 + i,
+            sequence=2 * i + 1,
+            event_type="identity.failed",
+            payload=flood_payload("identity.failed", "bad_pin"),
+        )
+        for i in range(258)
+    ]
+    policy = RetentionPolicy(flood_individual_limit=1, flood_window_s=86_400)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(opener)
+        assert _statuses(store.receive_many(odd[:256])) == [_aggregated()] * 256
+        assert _ranges_dropped(store) == 0
+        assert store.receive(odd[256]).status == _aggregated()  # rango 257
+        assert _ranges_dropped(store) == 1
+        assert store.receive(odd[257]).status == _aggregated()
+        assert _ranges_dropped(store) == 2
+        assert store.budget().aggregated == 258
+        overflow = store.anomaly_overflow()
+        # Los huecos no se funden: un evento atrasado con una secuencia del hueco entra.
+        for n, sequence in ((60_000, 2), (60_001, 4), (60_002, 300)):
+            late = spec.journal_event(n, sequence=sequence, event_type="panic.pressed")
+            assert store.receive(late).status == ACCEPTED, sequence
+        assert store.anomaly_overflow() == overflow
+
+
+# ---------------------------------------------------------------------------
 # Deduplicación y conflictos de agregados
 # ---------------------------------------------------------------------------
 
@@ -644,7 +930,7 @@ def test_flood_type_anomalies_have_the_non_p0_cap(db: Path, spec: SimpleNamespac
 
 
 # ---------------------------------------------------------------------------
-# El resumen entra con el límite PROTECTED; si no cabe, la ventana sigue abierta
+# §5.5: el resumen entra con el límite del espacio general; si no cabe, `blocked`
 # ---------------------------------------------------------------------------
 
 
@@ -659,15 +945,18 @@ def _expected_summary_size(spec: SimpleNamespace, first: GuardianEvent, count: i
         "window_started_at": "2026-01-01T00:00:00.000000Z",
         "window_s": 600,
     }
+    if first.event_type == "tamper.detected":
+        data["payload"]["aggregate"] |= {
+            "sensor_ids": [first.payload["sensor_id"]],
+            "other_sensor_events": count,
+        }
     return size(validate_event(data))
 
 
 def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleNamespace) -> None:
-    """El resumen entra con el límite PROTECTED. Si no cabe, la ventana sigue abierta y
-    sigue contando, y `degraded` es `True` aunque el espacio general no esté agotado.
-
-    AMBIGÜEDAD R-08: se lee que los agregados que llegan después del vencimiento, mientras
-    el resumen no cabe, siguen en la misma ventana (no abren otra)."""
+    """§5.5 (ADV-0005-01 y 52): el resumen entra con el límite del espacio general y se
+    cobra en `flood`. Si no cabe, la ventana queda `blocked`, sigue contando y `degraded`
+    es `True` aunque el espacio general no esté agotado."""
     clock = VirtualClock(T0)
     feed = Feed(spec)
     general = [feed.make("door.opened") for _ in range(2)]
@@ -675,10 +964,10 @@ def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleN
     late = feed.flood(2, "identity.failed", "unknown_credential")
     headroom = 100  # menos que un resumen: el espacio general no se agota
     g = sum(size(e) for e in [*general, flood[0]]) + headroom
-    # Reserva P0 = reserva crítica: la protegida no tiene más espacio que el general.
+    # Mucha reserva P0: el resumen igual no puede usarla.
     tight = RetentionPolicy(
-        total_bytes=g + 5_000,
-        p0_reserve_bytes=5_000,
+        total_bytes=g + 20_000,
+        p0_reserve_bytes=20_000,
         critical_reserve_bytes=5_000,
         flood_individual_limit=1,
     )
@@ -687,11 +976,15 @@ def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleN
         assert _statuses(store.receive_many(flood)) == [ACCEPTED] + [_aggregated()] * 5
         assert store.budget().degraded is False
         clock.advance(timedelta(seconds=600))
+        # Vencida pero todavía sin cerrar: no degrada (ADV-0005-03).
+        assert store.budget().degraded is False
         store.process_inbox()
         assert _windows(store) == [("identity.failed", "unknown_credential", T0, 1, 5)]
         state = store.budget()
         assert state.used_bytes == g - headroom
         assert state.used_bytes < tight.limit(RetentionClass.CONTEXT)
+        assert state.by_class["protected"] == 0
+        assert state.by_class["critical"] == 0
         assert state.degraded is True
         # Sigue contando en la misma ventana: no se pierde nada.
         assert _statuses(store.receive_many(late)) == [_aggregated()] * 2
@@ -700,8 +993,8 @@ def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleN
         assert _summaries(store) == []
     room = _expected_summary_size(spec, flood[1], 7) + 64
     roomy = RetentionPolicy(
-        total_bytes=g + 5_000 + room,
-        p0_reserve_bytes=5_000 + room,
+        total_bytes=g + 20_000 + room,
+        p0_reserve_bytes=20_000,
         critical_reserve_bytes=5_000,
         flood_individual_limit=1,
     )
@@ -711,13 +1004,32 @@ def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleN
         summaries = _summaries(store)
         assert len(summaries) == 1
         assert_summary(spec, summaries[0], flood[1:] + late, window_started=T0, window_s=600)
-        assert store.budget().aggregated == 7
-        # El resumen se cobra del total como cualquier evento: lo usado pasa del espacio
-        # general y, por la fórmula de §5.4 (`used_bytes ≥ limit(CONTEXT)`), sigue degradado.
         state = store.budget()
+        assert state.aggregated == 7
         assert state.used_bytes == g - headroom + size(summaries[0])
-        assert state.used_bytes >= roomy.limit(RetentionClass.CONTEXT)
-        assert state.degraded is True
+        assert state.by_class["flood"] == size(flood[0]) + size(summaries[0])
+        assert state.by_class["protected"] == 0
+        # Cupo y lo usado sigue por debajo del límite general: ya no degrada.
+        assert state.used_bytes < roomy.limit(RetentionClass.CONTEXT)
+        assert state.degraded is False
+
+
+def test_expired_window_nobody_closed_does_not_degrade(db: Path, spec: SimpleNamespace) -> None:
+    """§5.5 (ADV-0005-03): solo degrada un resumen que se intentó y no cupo."""
+    clock = VirtualClock(T0)
+    feed = Feed(spec)
+    flood = feed.flood(4, "tamper.detected", "wire_cut")
+    policy = RetentionPolicy(
+        total_bytes=size(flood[0]) + 50 + 10_000,
+        p0_reserve_bytes=10_000,
+        flood_individual_limit=1,
+    )
+    with _open(db, spec, 1, policy=policy, clock=clock) as store:
+        assert _statuses(store.receive_many(flood)) == [ACCEPTED] + [_aggregated()] * 3
+        clock.advance(timedelta(hours=5))
+        assert store.budget().degraded is False
+        store.process_inbox()  # ahora se intenta y no cabe
+        assert store.budget().degraded is True
 
 
 # ---------------------------------------------------------------------------
@@ -726,35 +1038,39 @@ def test_summary_that_does_not_fit_keeps_the_window_open(db: Path, spec: SimpleN
 
 
 @pytest.mark.parametrize(("event_type", "reason"), FLOOD_CASES, ids=FLOOD_IDS)
-def test_flood_by_reason_keeps_both_sub_reserves_intact(
+def test_flood_by_reason_keeps_both_sub_reserves_intact(  # noqa: PLR0915 - un recorrido T25
     db: Path, spec: SimpleNamespace, event_type: str, reason: str
 ) -> None:
+    """T25 con el espacio general agotado por la inundación.
+
+    Los P0 llegan desde otro dispositivo para que no corten el rango de secuencias
+    agregadas del atacante (§5.5: un rango nuevo cobra 64 B en `flood`; eso se prueba
+    aparte). Con §5.5 el resumen va al espacio general: mientras está agotado la ventana
+    queda `blocked`, sigue contando, y el resumen sale con el conteo completo cuando hay
+    espacio (aquí, al reabrir con más espacio general)."""
     clock = VirtualClock(T0)
     feed = Feed(spec)
+    others = Feed(spec, "sim-device-02", first_n=50_000)
     first_wave = feed.flood(150, event_type, reason)
     protected = [
-        feed.make(t)
+        others.make(t)
         for t in ("config.applied", "maintenance.window_opened", "maintenance.window_closed")
     ]
     critical = [
-        feed.make(t)
+        others.make(t)
         for t in ("panic.pressed", "incident.created", "incident.updated", "incident.action")
     ]
-    context = feed.make("door.opened")
+    context = others.make("door.opened")
     second_wave = feed.flood(100, event_type, reason)
-    late_critical = feed.make("panic.pressed")
+    late_critical = others.make("panic.pressed")
 
     stored_individually = first_wave[:3]
     aggregated = first_wave[3:] + second_wave
     g = sum(size(e) for e in stored_individually)
     p = sum(size(e) for e in protected)
     c = sum(size(e) for e in [*critical, late_critical])
-    s = _expected_summary_size(spec, aggregated[0], len(aggregated)) + 64
-    # Protegida: P0 + resumen + lo que ocupen los críticos (las reservas son anidadas).
     policy = RetentionPolicy(
-        total_bytes=g + p + s + 2 * c,
-        p0_reserve_bytes=p + s + 2 * c,
-        critical_reserve_bytes=c,
+        total_bytes=g + p + c, p0_reserve_bytes=p + c, critical_reserve_bytes=c
     )
     with _open(db, spec, 1, policy=policy, clock=clock) as store:
         statuses = _statuses(store.receive_many(first_wave[:50]))
@@ -776,17 +1092,40 @@ def test_flood_by_reason_keeps_both_sub_reserves_intact(
         assert store.receive(context).status == _refused()
         assert _statuses(store.receive_many(second_wave)) == [_aggregated()] * 100
         assert store.receive(late_critical).status == ACCEPTED
+        state = store.budget()
+        assert state.by_class["protected"] == p
+        assert state.by_class["critical"] == c
+        assert state.by_class["flood"] == g
+        assert state.used_bytes == policy.total_bytes
 
         assert _windows(store) == [(event_type, reason, T0, 3, 247)]
-        assert store.budget().aggregated == 247
+        assert state.aggregated == 247
 
+        # Vence: el resumen no cabe en el espacio general y la ventana queda abierta.
         clock.advance(timedelta(seconds=600))
         store.process_inbox()
+        _drain(store)
+        assert _summaries(store) == []
+        assert _windows(store) == [(event_type, reason, T0, 3, 247)]
+        assert store.budget().by_class["protected"] == p
+        assert store.budget().degraded is True
+
+    room = _expected_summary_size(spec, aggregated[0], len(aggregated)) + 64
+    # "Usado" es todo lo guardado, P0 incluido: el límite general tiene que cubrir lo que
+    # ya hay más el resumen.
+    roomier = RetentionPolicy(
+        total_bytes=g + p + c + room + p + c, p0_reserve_bytes=p + c, critical_reserve_bytes=c
+    )
+    with _open(db, spec, 2, policy=roomier, clock=clock) as store:
         _drain(store)
         journal = list(store.replay())
         summaries = [e for e in journal if "aggregate" in e.payload]
         assert len(summaries) == 1
         assert_summary(spec, summaries[0], aggregated, window_started=T0, window_s=600)
+        state = store.budget()
+        assert state.by_class["flood"] == g + size(summaries[0])
+        assert state.by_class["protected"] == p
+        assert state.by_class["critical"] == c
 
         kept = {e.event_id for e in journal}
         for event in [*protected, *critical, late_critical, *stored_individually]:
@@ -942,8 +1281,9 @@ def test_kill_9_after_commit_counts_the_unacked_aggregate(
 def test_kill_9_before_commit_does_not_count_the_aggregate(
     tmp_path: Path, db: Path, spec: SimpleNamespace
 ) -> None:
-    """Muere antes del commit: ese evento no se confirmó ni se contó; la re-entrega cae en
-    una ventana nueva y se guarda uno a uno."""
+    """Muere antes del commit: ese evento no se confirmó ni se contó. Al arrancar, la
+    ventana vigente se cierra con su resumen y deja su cuota (§5.5, ADV-0005-52): la
+    re-entrega cae en la ventana nueva que la retoma y va `AGGREGATED`, no `ACCEPTED`."""
     feed = Feed(spec)
     events = feed.flood(40, "tamper.detected", "enclosure_open")
     kill_at = 30
@@ -951,7 +1291,8 @@ def test_kill_9_before_commit_does_not_count_the_aggregate(
     assert acks == ["accepted"] * 20 + ["aggregated"] * 10
     with _open(db, spec, 2, clock=VirtualClock(T0 + 31 * SEC)) as store:
         assert store.next_sequence(DEVICE) == kill_at
-        assert store.receive(events[kill_at]).status == ACCEPTED
+        assert store.receive(events[kill_at]).status == _aggregated()
+        assert _windows(store) == [("tamper.detected", "enclosure_open", T0, 20, 1)]
         _drain(store)
         summaries = _summaries(store)
         assert len(summaries) == 1

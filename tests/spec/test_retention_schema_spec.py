@@ -1,13 +1,15 @@
 """Especificación del contrato del resumen de agregación (schema 1.1, ADR-0008).
 
-Fuente: SPRINT-02-PLAN §5.4 ("Contrato del resumen"), ADR-0008 (cambio aditivo sube la
-menor; `schema_version` 1.0 a 1.999), ADR-0012 (agregación de `identity.failed` y
-`tamper.detected`), PROTOCOLO_EVENTOS §1 y el schema
+Fuente: SPRINT-02-PLAN §5.4 ("Contrato del resumen") con los cambios de §5.5 (en
+`tamper.detected` el resumen exige además `sensor_ids` y `other_sensor_events`),
+ADR-0008 (cambio aditivo sube la menor; `schema_version` 1.0 a 1.999), ADR-0012
+(agregación de `identity.failed` y `tamper.detected`), PROTOCOLO_EVENTOS §1 y el schema
 `packages/contracts/schemas/guardian-event.v1.schema.json`.
 
 Cubre: `payload.aggregate` opcional en `payload_identity_failed` y `payload_tamper`,
 objeto cerrado con cinco campos obligatorios (`count` 1..1e9, tres `utc`, `window_s`
-60..86400); inválido con `schema_version` "1.0" y válido sin él en 1.0; no admitido en
+60..86400), más `sensor_ids` (1 a 32 `id` distintos) y `other_sensor_events` (0..1e9)
+en `tamper.detected`; inválido con `schema_version` "1.0" y válido sin él en 1.0; no admitido en
 otros tipos; bordes exactos; ejemplos nuevos del repo con su `.expect`. Cada caso se
 contrasta con la API (`validate_event`) y con un oráculo independiente (jsonschema con
 aserción de `format`) cuando el caso es expresable en el schema.
@@ -45,6 +47,16 @@ AGGREGATE_FIELDS = (
     "window_started_at",
     "window_s",
 )
+# §5.5 (ADV-0005-55 y ADV-0005-10): en `tamper.detected` el resumen lleva además los
+# sensores de los agregados (de 1 a 32, distintos) y cuántos vinieron de otros sensores.
+TAMPER_EXTRA: dict[str, Any] = {"sensor_ids": ["enclosure-1"], "other_sensor_events": 0}
+TAMPER_FIELDS = (*AGGREGATE_FIELDS, *TAMPER_EXTRA)
+
+
+def _base_aggregate(event_type: str) -> dict[str, Any]:
+    if event_type == "tamper.detected":
+        return {**AGGREGATE, **TAMPER_EXTRA}
+    return dict(AGGREGATE)
 
 
 _UNSET: Any = object()
@@ -58,7 +70,7 @@ def _summary(
     aggregate: Any = _UNSET,
     **changes: Any,
 ) -> dict[str, Any]:
-    agg = dict(AGGREGATE) if aggregate is _UNSET else aggregate
+    agg = _base_aggregate(event_type) if aggregate is _UNSET else aggregate
     agg = {**agg, **changes} if isinstance(agg, dict) else agg
     return spec.make_event(
         event_type,
@@ -124,7 +136,7 @@ def test_aggregate_for_every_identity_reason(spec: SimpleNamespace, reason: str)
 def test_aggregate_for_every_tamper_kind(spec: SimpleNamespace, kind: str) -> None:
     data = spec.make_event(
         "tamper.detected",
-        payload_overrides={"kind": kind, "aggregate": dict(AGGREGATE)},
+        payload_overrides={"kind": kind, "aggregate": _base_aggregate("tamper.detected")},
         schema_version="1.1",
     )
     _assert_valid(spec, data)
@@ -160,7 +172,7 @@ def test_aggregate_in_newer_minor_versions(spec: SimpleNamespace, flood_type: st
 def test_every_aggregate_field_is_required(
     spec: SimpleNamespace, flood_type: str, missing: str
 ) -> None:
-    agg = {k: v for k, v in AGGREGATE.items() if k != missing}
+    agg = {k: v for k, v in _base_aggregate(flood_type).items() if k != missing}
     _assert_invalid(spec, _summary(spec, flood_type, aggregate=agg))
 
 
@@ -268,6 +280,77 @@ def test_schema_does_not_order_first_and_last(spec: SimpleNamespace, flood_type:
 
 
 # ---------------------------------------------------------------------------
+# §5.5: campos propios del resumen de `tamper.detected`
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("missing", list(TAMPER_EXTRA))
+def test_tamper_aggregate_requires_sensor_fields(spec: SimpleNamespace, missing: str) -> None:
+    agg = {k: v for k, v in _base_aggregate("tamper.detected").items() if k != missing}
+    _assert_invalid(spec, _summary(spec, "tamper.detected", aggregate=agg))
+
+
+def test_tamper_aggregate_without_extras_is_invalid(spec: SimpleNamespace) -> None:
+    """Los cinco campos de §5.4 ya no bastan en `tamper.detected`."""
+    _assert_invalid(spec, _summary(spec, "tamper.detected", aggregate=dict(AGGREGATE)))
+
+
+@pytest.mark.parametrize("key", list(TAMPER_EXTRA))
+def test_identity_aggregate_keeps_only_the_five_fields(spec: SimpleNamespace, key: str) -> None:
+    """§5.5: en `identity.failed` el objeto sigue con los cinco campos de §5.4."""
+    _assert_invalid(spec, _summary(spec, "identity.failed", **{key: TAMPER_EXTRA[key]}))
+
+
+@pytest.mark.parametrize(
+    "sensor_ids",
+    [
+        ["enclosure-1"],
+        ["cam-cabin", "enclosure-1"],
+        [f"sensor-{i:02d}" for i in range(32)],
+    ],
+    ids=["one", "two", "thirty-two"],
+)
+def test_sensor_ids_inside_bounds(spec: SimpleNamespace, sensor_ids: list[str]) -> None:
+    _assert_valid(spec, _summary(spec, "tamper.detected", sensor_ids=sensor_ids))
+
+
+@pytest.mark.parametrize(
+    "sensor_ids",
+    [
+        [],
+        [f"sensor-{i:02d}" for i in range(33)],
+        ["enclosure-1", "enclosure-1"],
+        ["Enclosure-1"],
+        ["-bad"],
+        [""],
+        [1],
+        "enclosure-1",
+        None,
+    ],
+    ids=["empty", "thirty-three", "repeated", "upper", "dash", "blank", "int", "str", "none"],
+)
+def test_sensor_ids_outside_bounds(spec: SimpleNamespace, sensor_ids: Any) -> None:
+    _assert_invalid(spec, _summary(spec, "tamper.detected", sensor_ids=sensor_ids))
+
+
+@pytest.mark.parametrize("other", [0, 1, 1_000_000_000])
+def test_other_sensor_events_inside_bounds(spec: SimpleNamespace, other: int) -> None:
+    _assert_valid(spec, _summary(spec, "tamper.detected", other_sensor_events=other))
+
+
+@pytest.mark.parametrize("other", [-1, 1_000_000_001, True, "0", 0.5, None])
+def test_other_sensor_events_outside_bounds(spec: SimpleNamespace, other: Any) -> None:
+    _assert_invalid(spec, _summary(spec, "tamper.detected", other_sensor_events=other))
+
+
+def test_schema_cannot_order_sensor_ids(spec: SimpleNamespace) -> None:
+    """§5.5 dice "ordenados"; el schema no puede expresarlo (lo garantiza el store, ver
+    `test_retention_flood_spec.py`). Aquí solo se fija que el schema no lo intenta."""
+    data = _summary(spec, "tamper.detected", sensor_ids=["zz-sensor", "aa-sensor"])
+    assert spec.oracle_event_valid(data)
+
+
+# ---------------------------------------------------------------------------
 # Solo en los dos tipos de inundación
 # ---------------------------------------------------------------------------
 
@@ -291,7 +374,7 @@ def test_aggregate_is_not_allowed_in_other_payloads(spec: SimpleNamespace, event
 
 def test_aggregate_is_not_allowed_in_the_envelope(spec: SimpleNamespace, flood_type: str) -> None:
     data = spec.make_event(flood_type, FLOOD_PAYLOADS[flood_type], schema_version="1.1")
-    data["aggregate"] = dict(AGGREGATE)
+    data["aggregate"] = _base_aggregate(flood_type)
     _assert_invalid(spec, data)
 
 

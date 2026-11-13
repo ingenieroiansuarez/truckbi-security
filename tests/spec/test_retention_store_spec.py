@@ -35,6 +35,7 @@ from guardian_adapters import sqlite_store
 from guardian_contracts import GuardianEvent, serialize_event
 from guardian_domain import retention
 from guardian_domain.clock import VirtualClock
+from guardian_edge import ingest
 
 pytestmark = pytest.mark.spec
 
@@ -573,3 +574,29 @@ def test_reopen_with_a_smaller_budget_deletes_nothing(db: Path, spec: SimpleName
         assert store.receive(feed.make()).status == _refused()
         assert store.process_inbox() == 5
         assert [e.event_id for e in store.replay()] == [e.event_id for e in events]
+
+
+# ---------------------------------------------------------------------------
+# §5.5: `IngestPipeline.persisted` no cuenta los REFUSED
+# ---------------------------------------------------------------------------
+
+
+def test_ingest_counts_refused_apart_from_persisted(db: Path, spec: SimpleNamespace) -> None:
+    """ADV-0005-08: `persisted` no cuenta los `REFUSED`; el contador nuevo `refused` sí."""
+    feed = Feed(spec)
+    fill = feed.many(2, "door.opened")
+    late = feed.many(3, "door.opened")
+    policy = _general_policy(sum(size(e) for e in fill))
+    with _open(db, spec, 1, policy=policy) as store:
+        pipeline = ingest.IngestPipeline(store, capacity=10, batch_size=1)
+        pipeline.start()
+        try:
+            for event in [*fill, *late]:
+                assert pipeline.offer(event) is True
+        finally:
+            pipeline.stop()
+        assert pipeline.persisted == 2
+        assert pipeline.refused == 3
+        assert store.budget().refused == 3
+        # El pipeline no fija si pasa lo persistido al journal: se cuentan los dos.
+        assert store.inbox_pending() + store.journal_count() == 2
