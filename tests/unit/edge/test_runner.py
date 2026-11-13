@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -289,6 +290,7 @@ def test_checks_report_lost_duplicated_and_disorder(s06: dict[str, Any]) -> None
 
     class FakeRun:
         acked = frozenset({a.event_id, b.event_id})
+        aggregated: frozenset[object] = frozenset()
         conflicts = 0
 
     lost = runner._checks(FakeRun(), (a,), True)  # type: ignore[arg-type]
@@ -356,6 +358,9 @@ def test_conflicting_delivery_is_counted(s06: dict[str, Any]) -> None:
         def process_inbox(self) -> int:
             return 0
 
+        def is_aggregated(self, event_id: object) -> bool:
+            return False
+
     run_state.store = Store()  # type: ignore[assignment]
     assert run_state.send(first) is True
     assert (run_state.conflicts, run_state.acked) == (1, set())
@@ -396,3 +401,85 @@ def test_quarantined_rows_make_the_journal_not_intact(
     report = run_scenario(validate_scenario(s06), replays=1)
     assert report.journal_checks.integrity_ok is False
     assert not report.journal_checks.ok
+
+
+@pytest.mark.parametrize(
+    ("status", "acked", "aggregated"),
+    [
+        (ReceiptStatus.ACCEPTED, True, False),
+        (ReceiptStatus.DUPLICATE, True, False),
+        (ReceiptStatus.AGGREGATED, False, True),
+        (ReceiptStatus.REFUSED, False, False),
+    ],
+)
+def test_send_tracks_acks_by_status(
+    s06: dict[str, Any], status: ReceiptStatus, acked: bool, aggregated: bool
+) -> None:
+    event = run_scenario(validate_scenario(s06), replays=1).journal[0]
+
+    class FakeStore:
+        def receive(self, e: object) -> Receipt:
+            return Receipt(event.event_id, status)
+
+        def process_inbox(self) -> int:
+            return 0
+
+        def is_aggregated(self, event_id: object) -> bool:
+            return False
+
+    run = SimpleNamespace(
+        delivered=[], store=FakeStore(), acked=set(), aggregated=set(), conflicts=0
+    )
+    assert runner._Run.send(run, event) is True  # type: ignore[arg-type]
+    assert (event.event_id in run.acked, event.event_id in run.aggregated) == (acked, aggregated)
+    assert run.conflicts == 0
+
+
+def test_aggregated_acks_count_through_their_summary(s06: dict[str, Any]) -> None:
+    a, b = run_scenario(validate_scenario(s06), replays=1).journal
+
+    class FakeRun:
+        acked = frozenset({a.event_id, b.event_id})
+        aggregated = frozenset({b.event_id})
+        conflicts = 0
+
+    # Sin resumen que lo cuente, el agregado es un ACK perdido (ADV-0005-54).
+    assert runner._checks(FakeRun(), (a,), True).lost == 1  # type: ignore[arg-type]
+    payload = {"method": "nfc_pin", "reason": "bad_pin", "attempt_count": 1}
+    aggregate = {
+        "count": 1,
+        "first_occurred_at": a.occurred_at,
+        "last_occurred_at": a.occurred_at,
+        "window_started_at": a.occurred_at,
+        "window_s": 600,
+    }
+    summary = a.model_copy(
+        update={
+            "schema_version": "1.1",
+            "event_type": "identity.failed",
+            "source": "edge",
+            "payload": {**payload, "aggregate": aggregate},
+        }
+    )
+    assert runner._checks(FakeRun(), (summary,), True).lost == 0  # type: ignore[arg-type]
+    assert runner._summary_count(a) == 0
+
+
+def test_duplicate_of_an_aggregate_counts_as_aggregated(s06: dict[str, Any]) -> None:
+    event = run_scenario(validate_scenario(s06), replays=1).journal[0]
+
+    class FakeStore:
+        def receive(self, e: object) -> Receipt:
+            return Receipt(event.event_id, ReceiptStatus.DUPLICATE)
+
+        def process_inbox(self) -> int:
+            return 0
+
+        def is_aggregated(self, event_id: object) -> bool:
+            return event_id == event.event_id
+
+    run = SimpleNamespace(
+        delivered=[], store=FakeStore(), acked=set(), aggregated=set(), conflicts=0
+    )
+    assert runner._Run.send(run, event) is True  # type: ignore[arg-type]
+    assert (run.acked, run.aggregated) == (set(), {event.event_id})

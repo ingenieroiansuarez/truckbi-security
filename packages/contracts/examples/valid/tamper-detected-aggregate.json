@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.1",
+  "event_id": "d3e4f5a6-b7c8-4d9e-8f1a-2b3c4d5e6f70",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "sequence": 90,
+  "occurred_at": "2026-11-12T21:00:05Z",
+  "clock_uncertainty_ms": 100,
+  "source": "sensor_board",
+  "event_type": "tamper.detected",
+  "payload": {
+    "sensor_id": "enclosure-1",
+    "kind": "enclosure_open",
+    "aggregate": {
+      "count": 37,
+      "first_occurred_at": "2026-11-12T21:00:05Z",
+      "last_occurred_at": "2026-11-12T21:06:40Z",
+      "window_started_at": "2026-11-12T21:00:00Z",
+      "window_s": 600,
+      "sensor_ids": [
+        "enclosure-1"
+      ],
+      "other_sensor_events": 0
+    }
+  }
+}

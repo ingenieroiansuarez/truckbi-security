@@ -39,9 +39,9 @@ Formato de `id`: `^[a-z0-9][a-z0-9-]{0,62}$`. Los `id` los asigna el aprovisiona
 |---|---|---|---|
 | `door.opened`, `door.closed` | `door`, `sensor_id` | sensor_board, simulation | Entrada |
 | `identity.authenticated` | `driver_ref` (seudónimo), `method: nfc_pin`, `session_id` | edge | Entrada (resultado del verificador) |
-| `identity.failed` | `method: nfc_pin`, `reason`, `attempt_count` | edge | Entrada |
+| `identity.failed` | `method: nfc_pin`, `reason`, `attempt_count`; desde 1.1, `aggregate` opcional (resumen de ventana, ADR-0012) | edge | Entrada |
 | `panic.pressed` | `input_id`, `mode` | sensor_board, simulation | Entrada |
-| `tamper.detected` | `sensor_id`, `kind` | sensor_board, simulation, camera | Entrada |
+| `tamper.detected` | `sensor_id`, `kind`; desde 1.1, `aggregate` opcional (resumen de ventana, ADR-0012) | sensor_board, simulation, camera | Entrada |
 | `power.main_lost`, `power.main_restored` | `main_voltage_mv`, `backup_soc_pct` | sensor_board, simulation, teltonika | Entrada |
 | `power.low_battery` | igual | sensor_board, simulation | Entrada |
 | `connectivity.cellular_lost`, `connectivity.gnss_lost`, `connectivity.restored` | `link`, `signal_dbm` | edge, teltonika, simulation | Entrada |
@@ -69,7 +69,16 @@ Reglas del contrato:
 
 ## 3. Persistencia y sincronización
 
-1. El adaptador valida el evento, lo escribe en el inbox y responde ACK a la fuente **solo después del commit**.
+1. El adaptador valida el evento, lo escribe en el inbox y responde ACK a la fuente **solo después del commit**. El recibo tiene uno de cinco estados (ADR-0012), y la fuente actúa así:
+
+   | Estado | ¿Es ACK? | Qué hace la fuente |
+   |---|---|---|
+   | `accepted` | Sí | Lo descarta: quedó en el inbox con commit. |
+   | `duplicate` | Sí | Lo descarta: ya estaba (guardado, agregado o un latido compactado). |
+   | `aggregated` | Sí | Lo descarta: quedó contado en la ventana de su inundación, sin fila propia, y llega al journal dentro del resumen (`payload.aggregate`). |
+   | `conflict` | Sí, sin reintento | Lo descarta: reusa un `event_id` o una secuencia, o trae un `payload.aggregate` que solo el store emite. Queda como anomalía o en su contador. |
+   | `refused` | **No** | Lo conserva y lo vuelve a ofrecer más tarde con la misma secuencia: no hubo espacio para su clase. `next_sequence` no avanza. |
+
 2. En una sola transacción: append al journal, actualización de proyecciones y escritura en el outbox.
 3. El cliente de sincronización envía lotes desde el outbox con backoff exponencial con jitter y cola acotada.
 4. La nube acepta `event_id` de forma idempotente y responde un ACK por evento (`accepted`, `duplicate`, `rejected` con razón).

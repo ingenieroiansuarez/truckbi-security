@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ import pytest
 from guardian_adapters import sqlite_store
 from guardian_adapters.simulated import SIMULATION_IDENTITY, SimulatedSensorSource
 from guardian_adapters.sqlite_store import MIGRATIONS, ReceiptStatus, SqliteEventStore
+from guardian_contracts import GuardianEvent, serialize_event
 from guardian_domain.clock import VirtualClock
 from guardian_domain.ids import DeterministicIdGenerator
 from guardian_edge.ingest import IngestPipeline
@@ -49,6 +51,20 @@ def test_source_pipeline_journal_and_restart_continue_the_sequence(tmp_path: Pat
     assert journal[-1].boot_id != journal[0].boot_id
 
 
+def _receive_as_v1(store: SqliteEventStore, event: GuardianEvent) -> None:
+    raw = serialize_event(event)
+    conn = store._live()
+    conn.execute(
+        "INSERT INTO inbox (event_id, device_id, device_epoch, sequence, raw, raw_sha256) "
+        "VALUES (?, ?, 0, ?, ?, ?)",
+        (str(event.event_id), event.device_id, event.sequence, raw, sha256(raw).hexdigest()),
+    )
+    conn.execute(
+        "INSERT INTO devices (device_id, device_epoch, next_sequence) VALUES (?, 0, ?)",
+        (event.device_id, event.sequence + 1),
+    )
+
+
 def test_migration_from_n_to_n_plus_one_on_a_real_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -58,8 +74,9 @@ def test_migration_from_n_to_n_plus_one_on_a_real_file(
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS[:1])
     with SqliteEventStore.open(db, boot_id=source.boot_id) as store:
         # Con la versión 1 solo existen inbox, journal, devices y boots: el evento queda
-        # en el inbox (mover al journal usa tablas de la migración 3).
-        store.receive(source.emit("connectivity.gnss_lost", {"link": "gnss"}))
+        # en el inbox (mover al journal usa tablas de la migración 3). Se escribe como lo
+        # hacía ``receive`` con esa versión: el ``receive`` de hoy usa tablas de la 4.
+        _receive_as_v1(store, source.emit("connectivity.gnss_lost", {"link": "gnss"}))
         assert store.schema_version() == 1
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS)
     with SqliteEventStore.open(db, boot_id=ids.next_uuid()) as store:

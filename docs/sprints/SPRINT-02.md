@@ -1,6 +1,6 @@
 # Informe de Sprint 2: Journal SQLite, inbox y replay (zona crítica)
 
-- Estado: **en curso.** El PR A (#3) se fusionó el 2026-11-13 con ADV-0003-58 en rojo. ian pidió "toma la mejor decisión" y el PR #4 (rama `fix/sprint-02-adv58-r21`) cierra ADV-0003-58 (evidencia para el reducer) y R21 (`flock` por inodo y marca de agua de la última apertura o cierre), con su propia revisión adversarial ([PR-0004](../revisiones/PR-0004.md)). Las ambigüedades del especificador y la excepción de tamaño del PR #3 quedan aprobadas como se implementaron (fusión más esa respuesta). El PR B (presupuesto de disco y retención de ADR-0012) está pendiente.
+- Estado: **PR B abierto (#5), a la espera de ian.** El PR A (#3) y el PR #4 están fusionados: el #4 cerró ADV-0003-58 (evidencia para el reducer) y R21 (`flock` por inodo y marca de agua), con su revisión [PR-0004](../revisiones/PR-0004.md). El PR B (#5, rama `feat/sprint-02-retention-budget`) entrega el presupuesto de disco y la retención de ADR-0012 y cierra el sprint cuando ian lo fusione. Queda un test rojo, ADV-0005-51, que depende de la decisión de ian sobre la compactación.
 - Objetivo (ROADMAP): journal local SQLite WAL con un solo escritor, inbox con deduplicación, replay ordenado, migraciones, `integrity_check` y harness de fallas; S11 y S12 a nivel journal.
 - Plan: [SPRINT-02-PLAN.md](SPRINT-02-PLAN.md).
 
@@ -37,7 +37,22 @@ La carga sigue siendo orientativa sin máquina de referencia (U-11): ver [perf/R
 
 Ver [PR-0003.md](../revisiones/PR-0003.md). Hubo un especificador independiente, dos adversarios (A+B y C+D+E) y dos rondas de verificador. Se encontraron 26 hallazgos (3 altos, 12 medios, 11 bajos): 24 están corregidos y 22 de ellos verificados. Quedan abiertos para ian ADV-0003-58 (un pánico con una secuencia ya usada) y N2 (enlace duro más copia del WAL, riesgo R21).
 
+## Entregado en el PR B (#5)
+
+- `guardian_domain.retention`: `RetentionClass` (crítica, protegida, inundación, contexto, telemetría) y `RetentionPolicy` con reservas anidadas y límites duros.
+- Schema 1.1: `payload.aggregate` opcional en `identity.failed` y `tamper.detected`.
+- `guardian_adapters.sqlite_store` (migración 4) y `_retention`:
+  - Presupuesto lógico por clase, con una reserva P0 que contiene a la crítica. Lo que no cabe es `REFUSED` y la fuente reintenta.
+  - Inundación por `(tipo, motivo)`: `N` eventos uno a uno por ventana, luego `AGGREGATED` y un resumen al vencer o al reabrir. El primer evento de un sensor nuevo siempre entra uno a uno. La cuota sobrevive a un reinicio.
+  - El resumen se cobra en el espacio general; una fuente no puede inyectar uno (`CONFLICT`, `forged_summary`).
+  - Compactación de latidos: la fila se borra y queda un tramo en `journal_gaps`; la cadena y la marca de agua se verifican a través de los tramos.
+  - `budget()` con `degraded`, `ranges_dropped` y el uso por clase; `open_flood_windows()` para el reducer.
+- Ingest y runner: contador `refused` aparte, `AGGREGATED` no cuenta como perdido y `JournalChecks` cuenta los agregados a través de sus resúmenes.
+- Documentación: ADR-0012 (implementación y decisión de ian sobre ADV-0005-06), ADR-0014 §10 y §11, PROTOCOLO_EVENTOS §3.1, SPRINT-02-PLAN §5.5, T25, T31, R23 y `perf/REFERENCIA.md`.
+
+Pruebas del PR B, revisión ([PR-0005](../revisiones/PR-0005.md)) y mutación: ver la descripción del PR #5. Hubo 28 hallazgos (6 altos, 18 medios, 4 bajos); 27 están corregidos y verificados y ADV-0005-51 queda abierto para ian.
+
 ## Pendiente
 
-- PR B: presupuesto de disco y sub-reservas, compactación de latidos, agregación de `identity.failed` y `tamper.detected`, schema 1.1 e inundación por motivo, incluida la de P0 en conflicto. La retención tendrá que mover la marca de agua en la misma operación (ADR-0014 §10).
-- Sprint 3: el reducer debe leer `quarantined()` y `p0_conflicts()` (eventos, `damaged` y `rolled_back`) para fijar la salud (`DEGRADED`), según ROADMAP.
+- Decisiones de ian en el PR #5: diseño de la compactación (tramos, implementado y recomendado, o lápidas con huella; ADV-0005-51) y R-04 (pánico en conflicto con el disco lleno).
+- Sprint 3: el reducer debe leer `quarantined()`, `p0_conflicts()`, `budget().degraded` y `open_flood_windows()` para fijar la salud (`DEGRADED`) y ver los sabotajes agregados, según ROADMAP.

@@ -15,7 +15,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from guardian_adapters.sqlite_store import Receipt, SqliteEventStore
+from guardian_adapters.sqlite_store import Receipt, ReceiptStatus, SqliteEventStore
 from guardian_contracts import GuardianEvent
 
 __all__ = ["IngestPipeline", "OnPersisted"]
@@ -50,6 +50,7 @@ class IngestPipeline:
         self._callback_errors = 0
         self._abandoned = 0
         self._persisted = 0
+        self._refused = 0
         self._error: BaseException | None = None
 
     @property
@@ -82,6 +83,13 @@ class IngestPipeline:
         """Eventos con commit y ACK entregado."""
         with self._counters:
             return self._persisted
+
+    @property
+    def refused(self) -> int:
+        """Eventos que el store respondió ``REFUSED`` (sin espacio): no tienen ACK y la fuente
+        los conserva y los vuelve a ofrecer (ADR-0012)."""
+        with self._counters:
+            return self._refused
 
     @property
     def error(self) -> BaseException | None:
@@ -196,7 +204,10 @@ class IngestPipeline:
             self._error = exc
             return False
         with self._counters:
-            self._persisted += len(receipts)
+            # Un ``REFUSED`` no es un ACK: no cuenta como persistido (ADV-0005-08).
+            refused = sum(r.status is ReceiptStatus.REFUSED for r in receipts)
+            self._refused += refused
+            self._persisted += len(receipts) - refused
         for item, receipt in zip(batch, receipts, strict=True):
             if item.on_persisted is not None:
                 self._notify(item.on_persisted, receipt)

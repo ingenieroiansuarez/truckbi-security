@@ -29,6 +29,7 @@ from guardian_adapters.sqlite_store import (
     StoreLocked,
     UnsafePath,
 )
+from guardian_contracts import serialize_event
 
 OTHER_BOOT = UUID("00000000-0000-4000-8000-0000000000b2")
 PANIC = {"input_id": "panic-1", "mode": "silent"}
@@ -189,15 +190,27 @@ def test_backfill_chains_rows_of_a_database_from_before_migration_3(
 ) -> None:
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS[:2])
     with SqliteEventStore.open(db, boot_id=BOOT) as s:
-        s.receive_many([make_event(0), make_event(1)])
         conn = s._live()
-        # Lo que hacía ``process_inbox`` antes de la cadena (versión 2 del esquema).
+        # Lo que hacían ``receive`` y ``process_inbox`` antes de la cadena (versión 2 del
+        # esquema); el ``receive`` de hoy usa tablas de la migración 4.
+        for event in (make_event(0), make_event(1)):
+            raw = serialize_event(event)
+            conn.execute(
+                "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
+                "priority, raw, raw_sha256) VALUES (?, ?, 0, ?, 'connectivity.gnss_lost', "
+                "'P1', ?, ?)",
+                (
+                    str(event.event_id),
+                    event.device_id,
+                    event.sequence,
+                    raw,
+                    sqlite_store._sha256(raw),
+                ),
+            )
         conn.execute(
-            "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
-            "priority, raw, raw_sha256) SELECT event_id, device_id, device_epoch, sequence, "
-            "'connectivity.gnss_lost', 'P1', raw, raw_sha256 FROM inbox ORDER BY arrival"
+            "INSERT INTO devices (device_id, device_epoch, next_sequence) VALUES (?, 0, 2)",
+            (make_event(0).device_id,),
         )
-        conn.execute("DELETE FROM inbox")
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS)
     with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as s:
         assert [e.sequence for e in s.replay()] == [0, 1]

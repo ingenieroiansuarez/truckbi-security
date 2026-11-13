@@ -110,3 +110,167 @@ Migraciones:
   - `clock_jump`: no se inyecta; se informa como pendiente (Sprint 8).
 - `RunReport` agrega: `journal: tuple[GuardianEvent, ...]` (replay del journal del primer recorrido), `journal_hashes: tuple[str, ...]`, `faults_applied: tuple[str, ...]` y `journal_checks: JournalChecks` con `lost: int` (eventos con ACK que no están en el journal), `duplicated: int` (eventos repetidos en el journal), `in_sequence_order: bool`, `integrity_ok: bool`. `deterministic` exige además hashes de journal iguales.
 - CLI: `guardian scenario run` sale con 1 si `lost`, `duplicated`, `in_sequence_order` o `integrity_ok` fallan.
+
+## 5. PR B: presupuesto de disco y retención (rama `feat/sprint-02-retention-budget`)
+
+Fuente: [ADR-0012](../arquitectura/adr/0012-presupuesto-disco-y-retencion.md), T25 de [MODELO_AMENAZAS](../seguridad/MODELO_AMENAZAS.md), [ADR-0008](../arquitectura/adr/0008-versionado-eventos.md) y ADR-0014 §10 (marca de agua).
+
+### 5.1 Alcance
+
+1. Clases de retención y política de presupuesto en el dominio (puras, con límites duros).
+2. Presupuesto en el store, con dos sub-reservas P0 anidadas. `identity.failed`, `tamper.detected`, P1, P2 y las anomalías solo usan el espacio general.
+3. Agregación sin pérdida de `identity.failed` y `tamper.detected` en la entrada. Contador en la misma transacción y un evento de resumen (schema 1.1) al cerrar la ventana o al arrancar.
+4. Compactación de latidos (P2) en resúmenes por ventana, con registro. La cadena de hash y la marca de agua siguen valiendo.
+5. Tests de disco lleno, de inundación por cada motivo y cada `kind`, y L4 de kill -9 a mitad de una ventana desbordada.
+
+Fuera del PR:
+
+- Clips: no hay clips hasta el Sprint 6, así que "deja de grabar clips" queda para ese sprint.
+- Lectura de `budget()` por el reducer: Sprint 3.
+- Anuncio de la versión 1.1 a la nube (ADR-0008): Sprint 4.
+- Dimensionar el porcentaje del SSD: no hay hardware (U-11), y el presupuesto se configura en bytes.
+
+### 5.2 Riesgos
+
+- **~~Una fila compactada sigue en el journal como lápida.~~** Reemplazado en §5.5: la lápida no liberaba disco (ADV-0005-09), así que la fila del latido se borra y queda un tramo en `journal_gaps`. La marca de agua cuenta los latidos de los tramos. El residual (sin clave, un tramo forjado borra cualquier fila, ADV-0005-51) queda para el MAC del Sprint 7 (R22, R23) y lo decide ian.
+- **La clave de agregación es `(event_type, motivo)` para todos los dispositivos.** Si fuera por dispositivo, un `device_id` inventado abriría ventanas sin límite. El resumen lleva la identidad del primer evento agregado. Que haya varios dispositivos solo pasa si la fuente está comprometida, y eso lo acota la autenticación del canal (Sprint 7).
+- **Re-entregas de eventos agregados.** Los últimos 4096 recibos agregados se guardan para deduplicar. Una re-entrega más vieja que eso recibe `CONFLICT` y se cuenta en el desborde de anomalías. Nunca infla el conteo ni se pierde en silencio.
+- **El presupuesto es lógico:** bytes de JSON canónico de lo guardado. La relación entre bytes lógicos y bytes en disco se mide en el test de carga y se documenta. El disco lleno real sigue siendo `StorageFull`.
+- **La ventana usa el reloj del store, no `occurred_at`.** Así quien emite no puede abrir ventanas eligiendo timestamps. Un salto del reloj hacia atrás cierra la ventana y abre otra (`clock_jump` es del Sprint 8).
+- **Tamaño:** se esperan más de 400 líneas de producción. Si pasa, se pide la excepción en el PR, como en el PR A.
+
+### 5.3 Incógnitas
+
+Ninguna bloquea. El tamaño del SSD y la tasa real dependen de U-11 y del BOM.
+
+### 5.4 API pública (contrato para el especificador)
+
+#### `guardian_domain.retention` (adiciones)
+
+- `class RetentionClass(StrEnum)`:
+  - `CRITICAL = "critical"`: `panic.pressed`, `incident.created`, `incident.updated`, `incident.action`.
+  - `PROTECTED = "protected"`: el resto de los P0, salvo los dos de abajo.
+  - `FLOOD = "flood"`: `identity.failed`, `tamper.detected`.
+  - `CONTEXT = "context"`: todos los P1.
+  - `TELEMETRY = "telemetry"`: todos los P2.
+- `RETENTION_CLASS: Mapping[str, RetentionClass]` tiene exactamente un valor por cada `event_type` del schema. `retention_class_of(event_type)` da `KeyError` si el tipo es desconocido.
+- `FLOOD_REASON_FIELD: Mapping[str, str] = {"identity.failed": "reason", "tamper.detected": "kind"}`.
+- `FLOOD_LIMIT_BOUNDS = (1, 1000)` y `WINDOW_BOUNDS_S = (60, 86400)` son los límites duros.
+- `@dataclass(frozen=True) class RetentionPolicy`:
+  - Campos:
+    - `total_bytes: int | None = None`: `None` significa sin presupuesto.
+    - `p0_reserve_bytes: int = 0`.
+    - `critical_reserve_bytes: int = 0`.
+    - `flood_individual_limit: int = 20`: es N.
+    - `flood_window_s: int = 600`.
+    - `heartbeat_window_s: int = 3600`.
+  - Validación:
+    - `TypeError` si un campo no es `int` (un `bool` no vale).
+    - `ValueError` si `total_bytes` no es `None` ni ≥ 1, o si no se cumple `0 ≤ critical_reserve_bytes ≤ p0_reserve_bytes ≤ total_bytes`. Con `total_bytes=None`, las dos reservas tienen que ser 0.
+    - `ValueError` si N o una ventana caen fuera de su límite duro.
+  - `limit(cls: RetentionClass) -> int | None` devuelve `None` sin presupuesto. Si no:
+    - `CRITICAL`: `total_bytes`.
+    - `PROTECTED`: `total_bytes - critical_reserve_bytes`.
+    - El resto: `total_bytes - p0_reserve_bytes`, que es el espacio general.
+
+#### Contrato del resumen (schema 1.1, ADR-0008)
+
+- `payload_identity_failed` y `payload_tamper` admiten el campo opcional `aggregate`. Es un objeto cerrado y sus cinco campos son obligatorios:
+  - `count`: entero de 1 a 1 000 000 000.
+  - `first_occurred_at`: `utc`.
+  - `last_occurred_at`: `utc`.
+  - `window_started_at`: `utc`.
+  - `window_s`: entero de 60 a 86 400.
+- Un evento con `payload.aggregate` y `schema_version` igual a `"1.0"` no es válido. Un evento 1.0 sin `aggregate` sigue siendo válido.
+- El store garantiza `first_occurred_at ≤ last_occurred_at`, aunque el schema no pueda expresarlo.
+- Ejemplos nuevos:
+  - Uno válido por cada tipo con `aggregate`.
+  - Un inválido con `aggregate` en 1.0.
+  - Un inválido con `count: 0`, cada uno con su `.expect`.
+
+#### `guardian_adapters.sqlite_store` (cambios)
+
+- **Apertura:** `SqliteEventStore.open(path, *, boot_id, fault_hook=None, policy: RetentionPolicy | None = None, clock: Clock | None = None)`.
+  - `policy=None` equivale a `RetentionPolicy()`.
+  - `clock=None` usa la hora UTC del sistema. El runner pasa su reloj virtual.
+- **`ReceiptStatus` agrega dos estados:**
+  - `AGGREGATED = "aggregated"`: confirmado. Es un ACK, contado en su ventana y no guardado uno a uno.
+  - `REFUSED = "refused"`: no confirmado por falta de espacio en la clase del evento. No cambia nada salvo el contador `refused`, y la fuente lo conserva y lo reintenta.
+- **Agregación**, para `identity.failed` y `tamper.detected`:
+  - La clave es `(event_type, payload[FLOOD_REASON_FIELD[event_type]])`.
+  - La ventana de una clave empieza a la hora del reloj del store en que llega su primer evento. Un evento pertenece a la ventana abierta si `ahora < inicio + flood_window_s` y `ahora ≥ inicio`.
+  - En cada evento de esos tipos, después de la deduplicación y los conflictos:
+    - Si la ventana guardó menos de N uno a uno y el evento cabe en el espacio general, va `ACCEPTED` y se guarda.
+    - Si no, va `AGGREGATED`: el contador de la ventana sube en la misma transacción y `next_sequence` avanza igual.
+  - Deduplicación de agregados, sobre los últimos `AGGREGATED_RECEIPTS = 4096`:
+    - Mismo `event_id` con el mismo JSON: `DUPLICATE`.
+    - Mismo `event_id` con otro contenido: `CONFLICT` (`event_id_reused`).
+    - `(device_id, sequence)` de un agregado: `CONFLICT` (`sequence_reused`).
+    - Una secuencia agregada más vieja que esos recibos: `CONFLICT`, contada en `anomaly_overflow()`.
+  - Las anomalías de estos dos tipos tienen el mismo tope (`ANOMALY_FULL_LIMIT`) que las de eventos no P0.
+- **Cierre de ventana:**
+  - Cada transacción de `receive`, `receive_many` y `process_inbox` cierra las ventanas vencidas según `clock.now()`. `open()` cierra todas las abiertas.
+  - Una ventana con al menos un agregado deja **un** evento de resumen en el inbox, que llega al journal con `process_inbox`. El resumen es el primer evento agregado de la ventana con estos cambios:
+    - `event_id` nuevo y determinista.
+    - `schema_version` `"1.1"`.
+    - `payload.aggregate` con `count` igual al número exacto de recibos `AGGREGATED` de la ventana. `first_occurred_at` y `last_occurred_at` son el mínimo y el máximo de `occurred_at` de los agregados, y van además `window_started_at` y `window_s`.
+  - El resumen conserva `device_id`, `sequence` (la del primer agregado), `boot_id`, `source` y el resto del sobre.
+  - El resumen entra con el límite `PROTECTED`. Si no cabe, la ventana sigue abierta y sigue contando: no se pierde nada, y `budget().degraded` es `True`.
+- **Presupuesto:**
+  - Lo usado son los bytes de JSON canónico de lo guardado: inbox, journal sin compactar, cuarentena y anomalías.
+  - Un evento de clase `c` y tamaño `s` entra si `usado + s ≤ policy.limit(c)`. Si no entra, primero se compactan los latidos y se vuelve a comprobar.
+  - Si sigue sin entrar:
+    - `FLOOD` va `AGGREGATED`.
+    - Una anomalía se cuenta en `anomaly_overflow()`, con el límite del espacio general.
+    - Cualquier otro evento va `REFUSED`.
+- **Compactación:**
+  - `compact_heartbeats() -> int` compacta todos los `device.heartbeat` del journal, no los del inbox, y devuelve cuántos.
+  - Cada latido entra en un `HeartbeatSummary` con estos campos:
+    - `device_id`.
+    - `window_start`: `occurred_at` truncado a `heartbeat_window_s` desde la época Unix.
+    - `count`, `first_sequence` y `last_sequence`.
+    - `first_occurred_at` y `last_occurred_at`.
+    - `states`: un `Mapping[str, tuple[str, ...]]` con los valores distintos y ordenados de `security_state`, `connectivity_state`, `power_state` y `health_state`.
+  - Un latido compactado sale de `replay()` y de `journal_count()`. `next_sequence`, la cadena y la marca de agua no cambian.
+  - Cada llamada que compacta algo deja un registro: `compactions() -> list[Compaction(boot_id: UUID, heartbeats: int, freed_bytes: int)]`.
+  - `heartbeat_summaries()` los devuelve ordenados por `(device_id, window_start)`.
+- **Lectura:**
+  - `budget() -> BudgetState` con estos campos:
+    - `policy`.
+    - `used_bytes`.
+    - `by_class: Mapping[str, int]`, con los valores de `RetentionClass` más `"anomalies"`.
+    - `refused`: total de `REFUSED`.
+    - `aggregated`: total de `AGGREGATED`.
+    - `degraded`: `True` si el espacio general está agotado (`used_bytes ≥ limit(CONTEXT)`) o si hay un resumen que no cupo.
+  - `open_flood_windows() -> list[FloodWindow(event_type, reason, started_at: datetime, stored: int, aggregated: int)]`.
+- **Integridad:** (reemplazado en §5.5: tramos en lugar de lápidas) un tramo que tapa una fila viva, o resúmenes cuyos conteos no suman los latidos de los tramos, hacen que `replay()` dé `JournalCorrupted`. El total de agregados entra en `received` de la marca de agua, así que un WAL viejo repuesto que pierde un `AGGREGATED` es una vuelta atrás.
+
+#### `guardian_edge.runner` (cambio)
+
+- Pasa su reloj virtual al store.
+- `JournalChecks.lost` cuenta los ACK `ACCEPTED`. Un `AGGREGATED` se cuenta en el resumen, no en el journal uno a uno.
+
+### 5.5 Cambios de contrato por la revisión adversarial del PR #5
+
+Estos cambios reemplazan lo que §5.4 dice en contrario. Vienen de los hallazgos de `docs/revisiones/PR-0005/` y el especificador los usa para actualizar sus tests.
+
+- **Resumen de inundación:**
+  - Entra con el límite del espacio general (como lo que no es P0) y se cobra en el bucket `flood`, nunca en las sub-reservas (ADV-0005-01 y ADV-0005-52, T25). Si no cabe, la ventana se marca `blocked`, sigue contando y `budget().degraded` es `True`.
+  - `event_id` determinista: `uuid5(NS, f"{primer boot_id del store}:{event_id del primer agregado}:{k}")` con el primer `k ≥ 0` que no esté ocupado en inbox, journal ni recibos de agregados. El bucle siempre termina; una colisión nunca hace fallar `receive`, `process_inbox` ni `open` (ADV-0005-02, 50 y 59).
+  - En `tamper.detected`, `payload.aggregate` agrega dos campos obligatorios: `sensor_ids` (de 1 a 32 `sensor_id` distintos de los agregados, ordenados) y `other_sensor_events` (agregados de sensores fuera de esos 32). En `identity.failed` el objeto sigue con los cinco campos de §5.4 (ADV-0005-55 y ADV-0005-10).
+- **Admisión de inundaciones:**
+  - El primer `tamper.detected` de un `sensor_id` que la ventana no guardó uno a uno entra `ACCEPTED` aunque N ya se haya llenado, hasta 32 sensores guardados por ventana, si cabe en el espacio general (ADV-0005-55).
+  - Un `payload.aggregate` que llega de una fuente es `CONFLICT`: no se guarda, se cuenta en `anomaly_overflow()` con `kind="forged_summary"` y alcance `"*"` (el `device_id` lo elige quien envía), y no avanza `next_sequence` (ADV-0005-57, 04 y 13).
+  - Un agregado cobra en el bucket `flood` las filas que crea: 64 B por la fila de `devices` de un dispositivo nuevo y 64 B por cada rango de secuencias más allá del primero del dispositivo; un rango que une otros dos libera los suyos. Si eso no cabe en el espacio general, el evento es `REFUSED` (ADV-0005-53 y ADV-0005-07).
+  - Hay como mucho 256 rangos de secuencias agregadas por dispositivo. Al pasarse, se descarta el rango más viejo (con su `low` más bajo) y se suma 1 a `budget().ranges_dropped` (campo nuevo de `BudgetState`, 0 por defecto); el rango descartado no libera bytes, porque el que se abre ocupa su lugar; el agregado sigue siendo `AGGREGATED`. Nunca se funden rangos: un hueco puede ser un evento que todavía no llegó, como un pánico atrasado o un `REFUSED` que se reintenta (ADV-0005-14). Tampoco se rechaza: un tope lleno apagaría la agregación del dispositivo para siempre (ADV-0005-15). El costo: una re-entrega muy tardía de un agregado de ese rango, ya sin recibo, se vuelve a contar; infla el conteo, nunca esconde un evento.
+- **Ventanas y arranque:** al arrancar, una ventana vigente se cierra con su resumen y deja su cuota (inicio y guardados uno a uno): la ventana nueva de la misma clave la retoma, así reiniciar no regala otros N (ADV-0005-52).
+- **`budget().degraded`:** `True` si el espacio general está agotado o si una ventana tiene un resumen que se intentó y no cupo. Una ventana vencida que todavía nadie cerró no degrada (ADV-0005-03).
+- **Compactación** (decisión pendiente de ian; se implementó la opción recomendada): la fila del latido se borra del journal. Por cada tramo de posiciones borradas queda una fila en `journal_gaps` con la cadena al final del tramo, y por dispositivo un rango de secuencias compactadas. La cadena del journal, `journal_head` y la marca de agua siguen valiendo; las dos tablas crecen con los tramos, no con los latidos (ADV-0005-09).
+  - Otra entrega de un latido con una secuencia compactada es `DUPLICATE`, aunque el contenido cambie. Un evento de otro tipo con esa secuencia es `CONFLICT` (`sequence_reused`).
+  - `replay()` da `JournalCorrupted` si un tramo tapa una fila que sigue en el journal, si la cadena no cierra con los tramos, o si los latidos de los tramos no suman lo mismo que `heartbeat_summaries()` y `compactions()`.
+  - Límite (ADV-0005-51, decide ian): la cadena no tiene clave y lo borrado no se puede recalcular, así que quien puede escribir la base puede borrar **cualquier** fila, meterla en un tramo copiando su eslabón y ajustar las cuentas, sin calcular hashes. Esa garantía llega con la firma del journal (MAC del Sprint 7, R23).
+- **`guardian_edge.ingest`:** `persisted` no cuenta los `REFUSED`; el contador nuevo `refused` sí (ADV-0005-08).
+- **`guardian_edge.runner`:**
+  - Una re-entrega `DUPLICATE` de un evento agregado (`store.is_aggregated(event_id)`) sigue contando como agregada (ADV-0005-58).
+  - `JournalChecks.lost` suma, además, `max(0, |AGGREGATED| - Σ payload.aggregate.count)` del journal (ADV-0005-54 y ADV-0005-05).
+  - Al reabrir para el replay, el runner corre `process_inbox()` antes de leer: los resúmenes que el arranque deja en el inbox llegan al journal, como en el edge.
