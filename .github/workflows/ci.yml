@@ -166,6 +166,6 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: ${{ env.UV_VERSION }}
-      - name: Instalar bats 1.13.0
-        run: npm install --global --ignore-scripts bats@1.13.0
-      - run: bats tests/tools
+      - name: Instalar bats 1.13.0 (sin permisos de root)
+        run: npm install --prefix "$RUNNER_TEMP/bats" --ignore-scripts bats@1.13.0
+      - run: '"$RUNNER_TEMP/bats/node_modules/.bin/bats" tests/tools'

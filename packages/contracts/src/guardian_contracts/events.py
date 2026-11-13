@@ -49,11 +49,16 @@ __all__ = [
 
 MAX_EVENT_BYTES = 16384
 
+
 # El payload queda congelado en profundidad (mapeos de solo lectura y tuplas): un evento
 # validado no se puede alterar por ninguna vía (INV-03/INV-04 dependen de eso).
+def _freeze_payload(value: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
+    return cast(Mapping[str, JsonValue], freeze_json(dict(value)))
+
+
 FrozenPayload = Annotated[
     Mapping[str, JsonValue],
-    AfterValidator(lambda value: cast(Mapping[str, JsonValue], freeze_json(dict(value)))),
+    AfterValidator(_freeze_payload),
     PlainSerializer(to_plain_json, return_type=dict[str, Any]),
 ]
 

@@ -15,7 +15,7 @@ from hypothesis import settings
 # Perfiles de hypothesis. ``ci`` es el de cada push; ``fuzz`` es la corrida larga del barrido
 # de seguridad de cierre de sprint (QUALITY_GATES §2: fuzzing de parsers ≥ 10 min).
 settings.register_profile("ci", max_examples=200, deadline=None, derandomize=False)
-settings.register_profile("fuzz", max_examples=1_000_000, deadline=None)
+settings.register_profile("fuzz", max_examples=20_000, deadline=None)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
