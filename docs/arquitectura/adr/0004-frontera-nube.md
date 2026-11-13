@@ -3,6 +3,7 @@
 - Estado: Propuesto
 - Fecha: 2026-11-13
 - Decisores: ian
+- Revisión adversarial: [PR-0001](../../revisiones/PR-0001.md)
 
 ## Contexto
 
@@ -11,10 +12,10 @@ Existe una plataforma TruckBI cuyo repositorio todavía no se ha auditado (U-01)
 ## Decisión
 
 - Guardian define **puertos** hacia la nube (`IncidentPublisher`, `ConfigurationProvider`, carga de evidencia).
-- Hasta la auditoría T1 solo existe el adaptador `apps/mock-cloud`.
+- Hasta la auditoría TB-1 solo existe el adaptador `apps/mock-cloud`.
 - Transporte: HTTPS por lotes primero. MQTT/TLS solo después de una evaluación operativa con ADR.
 - El `tenant_id` lo determina la credencial del dispositivo en el servidor, nunca el payload.
-- Después de T1, una ADR de integración define el mapeo a entidades reales de TruckBI, prefiriendo migraciones aditivas y sin duplicar usuarios, vehículos ni viajes.
+- Después de TB-1, una ADR de integración define el mapeo a entidades reales de TruckBI, prefiriendo migraciones aditivas y sin duplicar usuarios, vehículos ni viajes.
 - Guardian **no** llama endpoints de inmovilización existentes de TruckBI (ver ADR-0007).
 
 ## Consecuencias

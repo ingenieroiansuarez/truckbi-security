@@ -1,6 +1,6 @@
 # Prompt estándar para agentes adversariales
 
-Este es el prompt que se le da a cada agente adversario. Se copia tal cual y se rellenan los campos entre `<>`. **No se agrega la opinión del autor, su resumen ni sus hipótesis.**
+Este es el prompt que se le da a cada agente adversario. Se copia tal cual y se rellenan los campos entre `<>`. **No se agrega la opinión del autor, su resumen ni sus hipótesis.** La zona y el enfoque salen del sprint en el roadmap y de los archivos del diff (PRUEBAS_ADVERSARIALES §2), no de la elección del autor. La respuesta del agente se guarda literal en `docs/revisiones/PR-NNNN/`.
 
 ---
 
@@ -22,6 +22,7 @@ Cambio a revisar:
 - Rama / PR: <rama o número>
 - Zona: <paquete o documento>
 - Enfoque asignado: <A–H, ver PRUEBAS_ADVERSARIALES.md §3>
+- Puedes ampliar la zona si encuentras algo relacionado fuera de ella.
 
 Lo que debes hacer:
 1. Lee el diff completo y el código o documentos que lo rodean.

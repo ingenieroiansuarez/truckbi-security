@@ -27,7 +27,7 @@ Demostrar, con evidencia reproducible, que la lógica de detección de incidente
 - **Incidentes y evidencia:** servicio de incidentes, clips de incidente desde video de archivo, cifrado de evidencia en reposo con almacén de llaves abstracto, retención configurable.
 - **Nube mock:** API de ingesta idempotente por lotes, autenticación por dispositivo, aislamiento de tenants, carga de evidencia con URL de corta duración.
 - **API local de diagnóstico** (FastAPI) y **simulador web** (React + TS + Vite): panel de estado, controles de eventos, línea de tiempo, inyección de fallas, cola de incidentes, panel de evidencia, replay y exportación.
-- **Biblioteca de 20 escenarios** S01–S20 ejecutables en CI.
+- **Biblioteca de 21 escenarios** S01–S21 ejecutables en CI.
 - **Builds linux/amd64 y linux/arm64.**
 - **Experimento de visión** (detector de personas ONNX evaluado en PC con informe), **sin** ser requisito de salida.
 
@@ -45,12 +45,12 @@ Demostrar, con evidencia reproducible, que la lógica de detección de incidente
 
 | ID | Criterio | Cómo se demuestra |
 |---|---|---|
-| F1-01 | Los 20 escenarios pasan y son deterministas | CI: cada escenario × 3 replays con hash de estado final idéntico; 200 secuencias aleatorias por propiedad sin divergencias |
-| F1-02 | Pérdida de señal nunca confirma robo | INV-02 en verde; S04, S05, S06, S15, S20 en verde |
-| F1-03 | Cero rutas de actuación | INV-01 en verde (test de arquitectura y conteo de comandos = 0 en todos los escenarios) |
+| F1-01 | Los 21 escenarios pasan y son deterministas | CI: cada escenario × 3 replays con hash de estado final idéntico; 200 secuencias aleatorias por propiedad sin divergencias |
+| F1-02 | Pérdida de señal nunca produce alerta ni robo | INV-02 en verde en edge y nube; S04, S05, S06, S15, S20 en verde |
+| F1-03 | Cero rutas de actuación | INV-01 (a), (b) y (c) en verde |
 | F1-04 | Sin pérdida de eventos ante crash | 1 000 iteraciones de kill -9 en puntos aleatorios del camino de escritura: 0 eventos confirmados perdidos, journal íntegro (`PRAGMA integrity_check` = ok) |
-| F1-05 | 72 h offline sin pérdidas ni duplicados | Perfil P3 en verde |
-| F1-06 | Rendimiento | Perfiles P1, P2, P4 y P5 en verde en la máquina de referencia |
+| F1-05 | Offline prolongado sin pérdidas ni duplicados | Perfil P3 (72 h) en verde y prueba de 30 días simulados al ritmo nominal (ADR-0012): 0 eventos P0/P1 perdidos, presupuesto de disco respetado |
+| F1-06 | Rendimiento | Perfiles P1, P2, P4 y P5 en verde en la máquina de referencia definida en QUALITY_GATES §0 |
 | F1-07 | Calidad de pruebas | G06–G08 en verde sobre todo el repo |
 | F1-08 | Seguridad | 0 hallazgos altos o críticos abiertos (SAST, dependencias, contenedores, DAST, fuzzing, tests de abuso); modelo de amenazas y registro de riesgos actualizados |
 | F1-09 | Aislamiento de tenants | Suite de tests de cruce de tenant: 0 lecturas o escrituras cruzadas |
@@ -72,8 +72,8 @@ Correr el **mismo software** de la Fase 1 en el computador de borde con sensores
 ### Requisitos para entrar
 
 - Fase 1 cerrada y firmada.
-- BOM de banco aprobada por ian (ver [HARDWARE.md](../hardware/HARDWARE.md)) y hardware comprado.
-- Modelo exacto del Teltonika identificado (U-02), o decisión explícita de ian de avanzar sin él.
+
+La compra de hardware es el Sprint H0 (puede adelantarse en paralelo al Sprint 11 si ian lo decide). El modelo del Teltonika (U-02) es requisito del Sprint H5, no de la fase.
 
 ### Alcance (dentro)
 
@@ -97,9 +97,9 @@ Correr el **mismo software** de la Fase 1 en el computador de borde con sensores
 | ID | Criterio | Cómo se demuestra |
 |---|---|---|
 | F2-01 | Paridad simulación ↔ hardware | Los escenarios aplicables corren en el banco HIL y producen las mismas transiciones de estado que en simulación |
-| F2-02 | Rendimiento en la Pi | Perfiles P1–P3 en verde con los umbrales de Pi definidos en el Sprint H1 |
+| F2-02 | Rendimiento en la Pi | Perfil P6 en verde con los umbrales de Pi fijados en el Sprint H0 a partir de los NFR, **antes** de medir |
 | F2-03 | Robustez de energía | 500 ciclos de corte abrupto de alimentación: 0 eventos confirmados perdidos, 0 journals corruptos, arranque automático en ≤ 60 s *(provisional)* |
-| F2-04 | Térmica | 8 h a temperatura de cabina caliente simulada (objetivo 60 °C ambiente *(provisional, se confirma con medición en el camión, U-05)*) sin throttling que rompa los umbrales de P1 |
+| F2-04 | Térmica | 8 h a temperatura de cabina caliente simulada (objetivo 60 °C ambiente *(provisional, se confirma con medición en el camión, U-05)*) sin throttling que rompa los umbrales de P6 |
 | F2-05 | Periféricos | 1 000 disparos de clip con ≥ 99 % de captura exitosa; 1 000 lecturas NFC sin aceptación de credencial clonada o repetida |
 | F2-06 | Consumo medido | Informe de consumo real (W en reposo, en alerta, grabando) y autonomía calculada de la batería propuesta |
 | F2-07 | Seguridad física del equipo | Revisión eléctrica por persona calificada: ninguna señal de vehículo conectada directo a GPIO de 3,3 V, protecciones contra transitorios previstas para 12/24 V |
@@ -120,6 +120,9 @@ Instalar el sistema en camiones reales, operarlo de forma segura y medir su dese
 ### Requisitos para entrar
 
 - Fase 2 cerrada y firmada.
+
+### Requisitos para instalar en un camión (criterios de salida del Sprint C0)
+
 - Revisión legal de protección de datos (Ley 1581 de 2012 y normas relacionadas) y de grabación de conductores hecha por un abogado (U-06).
 - Consentimiento informado firmado por cada conductor participante.
 - Procedimiento de instalación, desinstalación y recuperación escrito y probado en banco.
@@ -158,9 +161,10 @@ Instalar el sistema en camiones reales, operarlo de forma segura y medir su dese
 
 ## Reglas de seguridad que aplican a las tres fases
 
-1. Sin corte de motor, sin inhibición de arranque, sin bloqueo de puertas, sin interferencia RF, sin escrituras CAN (INV-01).
-2. La pérdida de señal nunca confirma un robo; se reporta como conectividad degradada y se correlaciona con otras fuentes (INV-02).
+1. Sin corte de motor, sin inhibición de arranque, sin bloqueo de puertas, sin interferencia RF, sin escrituras CAN, sin órdenes al Teltonika ni llamadas a la inmovilización de TruckBI (INV-01).
+2. La pérdida de señal, por sí sola, nunca produce una alerta ni confirma un robo; se reporta como conectividad degradada y se correlaciona con evidencia independiente (INV-02).
 3. Reglas deterministas antes que ML; el ML solo aporta evidencia, nunca decide ni actúa (INV-06).
-4. La nube nunca es una dependencia para la seguridad (INV-06).
-5. Ninguna puerta queda bloqueada contra la salida; nada detiene un vehículo en movimiento.
-6. No se afirma precisión real sin datos de campo.
+4. Ninguna detección depende de la nube (INV-06). Un incidente solo lo cierra un operador; sin nube, sigue abierto.
+5. El conductor nunca cierra un incidente: así una persona que lo coaccione no puede obligarlo a borrar la alerta (ADR-0010).
+6. Ninguna puerta queda bloqueada contra la salida; nada detiene un vehículo en movimiento.
+7. No se afirma precisión real sin datos de campo.

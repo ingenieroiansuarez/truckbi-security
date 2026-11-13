@@ -3,6 +3,7 @@
 - Estado: Propuesto
 - Fecha: 2026-11-13
 - Decisores: ian
+- Revisión adversarial: [PR-0001](../../revisiones/PR-0001.md)
 
 ## Contexto
 
@@ -12,16 +13,18 @@ El handoff pide dos cosas que chocan cuando el disco se llena: "nunca borrar eve
 
 Los datos se clasifican por prioridad:
 
-| Prioridad | Ejemplos | Política al llegar al presupuesto |
+| Prioridad | Tipos de evento | Política al llegar al presupuesto |
 |---|---|---|
-| P0 Crítico | `panic.pressed`, `incident.*`, `tamper.detected`, `identity.*`, cambios de estado de seguridad, auditoría | **Nunca se borra sin sincronizar.** Tiene espacio reservado. |
-| P1 Contexto | `door.*`, `power.*`, `connectivity.*`, `motion.changed` | Nunca se borra sin sincronizar mientras haya espacio fuera de la reserva P0. |
-| P2 Telemetría | `device.heartbeat`, muestras periódicas | Se compacta (resumen por ventana) cuando hace falta espacio. La compactación queda registrada. |
+| P0 Crítico | `panic.pressed`, `incident.created`, `incident.updated`, `incident.action`, `evidence.ready`, `tamper.detected`, `identity.authenticated`, `identity.failed`, `security.state_changed`, `maintenance.window_opened`, `maintenance.window_closed`, `config.applied`, y el registro de auditoría | **Nunca se borra sin sincronizar.** Tiene espacio reservado, con una **sub-reserva exclusiva para `panic.pressed` e `incident.*`** que ningún otro tipo puede usar. Los `identity.failed` repetidos se agregan (conteo por ventana) cuando superan un umbral, para que nadie pueda llenar la reserva desde el teclado. |
+| P1 Contexto | `door.opened`, `door.closed`, `power.main_lost`, `power.main_restored`, `power.low_battery`, `connectivity.cellular_lost`, `connectivity.gnss_lost`, `connectivity.restored`, `motion.changed`, `ignition.changed`, `device.sensor_fault`, `camera.person_detected` | Nunca se borra sin sincronizar mientras haya espacio fuera de la reserva P0. |
+| P2 Telemetría | `device.heartbeat` | Se compacta en un resumen por ventana (conteo, primer y último latido, estados) cuando hace falta espacio. El resumen conserva lo necesario para medir disponibilidad (F3-02). La compactación queda registrada. |
 | Evidencia | Clips | Se borra por retención configurada solo si ya se sincronizó o si venció su retención legal; los clips de incidentes abiertos no se borran. |
 
-- El presupuesto (por ejemplo, 70 % del SSD para datos, 10 % reservado para P0) se configura y se dimensiona con la tasa medida en S2: debe cubrir al menos 30 días offline de P0+P1 al ritmo nominal.
+Cada valor del enum `event_type` tiene una prioridad en esta tabla. Un test del Sprint 2 verifica que no haya tipos sin prioridad.
+
+- El presupuesto (por ejemplo, 70 % del SSD para datos, 10 % reservado para P0) se configura y se dimensiona con la tasa medida en Sprint 2: debe cubrir al menos 30 días offline de P0+P1 al ritmo nominal.
 - Si aun así se agota el espacio, el sistema sigue aceptando P0 en la reserva, deja de grabar clips nuevos, cambia la salud del dispositivo a `DEGRADED` y lo reporta. Nunca descarta P0 en silencio.
 
 ## Cómo se verifica
 
-Tests de disco lleno en el harness de fallas; P3 (72 h offline) y un test de 30 días simulados al cierre de Fase 1.
+Tests de disco lleno en el harness de fallas; P3 (72 h offline); prueba de 30 días simulados (criterio F1-05); test de inundación de `identity.failed` que no afecta la sub-reserva de pánico.

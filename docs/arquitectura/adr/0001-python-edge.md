@@ -3,6 +3,7 @@
 - Estado: Propuesto
 - Fecha: 2026-11-13
 - Decisores: ian
+- Revisión adversarial: [PR-0001](../../revisiones/PR-0001.md)
 
 ## Contexto
 
@@ -19,9 +20,9 @@ Python 3.12 con tipado estricto (`mypy --strict`). Pydantic v2 solo en las front
 
 ## Consecuencias
 
-- Rendimiento suficiente para la tasa esperada (≤ 1 evento/s por camión, cargas de prueba de 50 eventos/s). Se confirma en S2 y H1.
+- Rendimiento suficiente para la tasa esperada (≤ 1 evento/s por camión, cargas de prueba de 50 eventos/s). Se confirma en Sprint 2 y H1.
 - El GIL obliga a cuidar el trabajo pesado (video, cifrado) en procesos o hilos supervisados.
 
 ## Cómo se verifica
 
-G01, G02, G06–G08; P1 en S2 y en la Pi en H1.
+G01, G02, G06–G08; P1 en Sprint 2 y en la Pi en H1.

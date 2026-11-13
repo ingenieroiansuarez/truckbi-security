@@ -26,10 +26,12 @@ Sensores / Teltonika / video ─► adaptador ─► evento normalizado (schema 
 | `KeyStore` | En software (solo desarrollo) | Elemento seguro / TPM |
 | `EventStore` | SQLite WAL | SQLite WAL en SSD |
 | `EvidenceStore` | Disco local cifrado | SSD cifrado |
-| `IncidentPublisher` | mock-cloud | TruckBI (tras T2) |
-| `ConfigurationProvider` | Archivo / mock-cloud | Nube |
+| `IncidentPublisher` | mock-cloud | TruckBI (tras TB-2) |
+| `ConfigurationProvider` | Archivo / mock-cloud (firmada) | Nube (firmada, con límites duros en el edge) |
+| `OperatorActionSource` | mock-cloud (`/actions` firmadas) | Nube (canal definido por ADR en el Sprint 4) |
+| `OutboundPort` | Instrumentado: registra todo mensaje saliente para el test de INV-01 (b) | Mismo puerto; toda salida HTTP, serial o socket pasa por aquí |
 
-No existe ningún puerto de actuación (ADR-0007).
+No existe ningún puerto de actuación (ADR-0007). Toda salida del edge pasa por `OutboundPort`, que solo admite una lista cerrada de tipos de mensaje que no actúan.
 
 ## Decisiones
 

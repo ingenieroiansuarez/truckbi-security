@@ -6,8 +6,8 @@ Regla: las reglas deterministas deciden; los modelos solo aportan evidencia (ADR
 
 | Etapa | Contenido | Cuándo |
 |---|---|---|
-| 0 | Reglas temporales deterministas y calidad de señal, sin modelos entrenados | Fase 1 (S3) |
-| 1 | Detector compacto de personas (clase YOLO nano o equivalente ONNX con licencia comercial verificada). Salida: cajas, confianza y tiempos; **nunca** conclusiones de criminalidad o coacción | Experimento S10; decisión para Fase 2 |
+| 0 | Reglas temporales deterministas y calidad de señal, sin modelos entrenados | Fase 1 (Sprint 3) |
+| 1 | Detector compacto de personas (clase YOLO nano o equivalente ONNX con licencia comercial verificada). Salida: cajas, confianza y tiempos; **nunca** conclusiones de criminalidad o coacción | Experimento del Sprint 10; decisión para Fase 2 |
 | 2 | Detección de anomalías temporales, solo con datos etiquetados y línea base de falsas alarmas. Comparar reglas, isolation forest, gradient boosting y clasificador calibrado; no usar ML si no mejora | Después del piloto |
 
 ## Pipeline de inferencia

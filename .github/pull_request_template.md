@@ -28,14 +28,16 @@
 
 ## Invariantes de seguridad física
 
-- [ ] INV-01 a INV-07 en verde
+- [ ] Invariantes vigentes (METODOLOGIA §9, columna *Desde*) en verde
 - [ ] Este cambio no agrega ninguna ruta hacia actuación sobre el vehículo
 
 ## Revisión adversarial
 
-- Registro: `docs/revisiones/PR-NNNN.md`
-- Adversarios y enfoques:
-- Verificador:
+- Registro consolidado: `docs/revisiones/PR-NNNN.md`
+- Salidas literales sin editar (obligatorio): `docs/revisiones/PR-NNNN/`
+- Adversarios y enfoques (según el roadmap):
+- Verificador (distinto del autor y de los adversarios):
+- Hallazgos que el autor propone rechazar (solo ian decide):
 
 | Severidad | Encontrados | Verificados | Aceptados (ian) | Rechazados |
 |---|---|---|---|---|

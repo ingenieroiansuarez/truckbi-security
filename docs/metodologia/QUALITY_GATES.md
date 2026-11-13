@@ -2,7 +2,17 @@
 
 Todos los umbrales son **mínimos**. Subirlos es libre; bajarlos requiere PR propio con dos adversarios y aprobación de ian (ver METODOLOGIA §7).
 
-Los umbrales de rendimiento marcados *(provisional)* vienen del PRD y se confirman con la primera medición real del Sprint 2. Se miden en la **máquina de referencia de CI** (runner `ubuntu-latest` de GitHub, 4 vCPU); en Fase 2 se agregan umbrales propios para la Raspberry Pi.
+Los umbrales de rendimiento marcados *(provisional)* vienen del PRD. La primera medición real (Sprint 2) puede **endurecerlos**; si el umbral definitivo resultara más laxo que el provisional, eso cuenta como bajarlo y sigue el procedimiento de arriba.
+
+## 0. Máquina de referencia
+
+Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHub: en repos privados el runner estándar tiene 2 vCPU compartidas, los jobs se cortan a las 6 h y la variación entre corridas supera el 10 %.
+
+- **Máquina de referencia de Fase 1:** una máquina fija (la de ian o un runner propio) cuyas especificaciones (CPU, RAM, disco, SO, versión de Docker) se registran en `perf/REFERENCIA.md` en el Sprint 2. Se decide junto con U-11.
+- En PR, la carga de humo corre en el runner alojado con umbrales holgados (2× el umbral) solo para detectar regresiones gruesas.
+- **Regresión:** se compara la mediana de 5 repeticiones contra la línea base; falla si empeora más de 10 % y el intervalo de confianza del 95 % no se superpone con el de la línea base.
+- P5 (8 h) corre solo en la máquina de referencia.
+- En Fase 2 la referencia es la Raspberry Pi del banco, con umbrales P6 fijados en el Sprint H0 a partir de los NFR, antes de medir.
 
 ## 1. Compuertas por PR
 
@@ -20,13 +30,13 @@ Los umbrales de rendimiento marcados *(provisional)* vienen del PRD y se confirm
 | G10 | Escenarios (L3) | runner de escenarios | Todos los escenarios implementados pasan, **3 replays idénticos** (hash de estado final igual) | Sprint 1 |
 | G11 | Inyección de fallas (L4) | harness de fallas | 0 eventos confirmados perdidos, 0 duplicados | Sprint 2 |
 | G12 | E2E de sistema (L5) | Playwright + httpx sobre Docker Compose | 100 % pasan | Sprint 4 (API), Sprint 5 (UI) |
-| G13 | Invariantes INV-01..07 | tests dedicados | 100 % pasan | Sprint 1 |
-| G14 | Secretos | gitleaks | 0 hallazgos | Sprint 0 |
+| G13 | Invariantes INV-01..07 | tests dedicados | 100 % de las invariantes vigentes pasan | Según la columna *Desde* de METODOLOGIA §9 |
+| G14 | Secretos y datos personales | gitleaks con reglas propias (`.gitleaks.toml`: PIN, UID de NFC, cédula) | 0 hallazgos | Sprint 0 |
 | G15 | SAST | bandit, semgrep (reglas `p/python`, `p/typescript`, `p/secrets`) | 0 hallazgos altos/críticos | Sprint 1 |
 | G16 | Dependencias | pip-audit, osv-scanner, `npm audit` | 0 vulnerabilidades altas/críticas sin excepción aprobada | Sprint 1 |
 | G17 | Licencias de dependencias | pip-licenses, license-checker | Solo licencias de la lista permitida (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0); GPL/AGPL requieren ADR | Sprint 1 |
-| G18 | Contratos | check-jsonschema | Schemas válidos; ejemplos y fixtures validan contra su schema | Sprint 0 |
-| G19 | Carga de humo (L7) | pytest-benchmark / k6 | Umbrales de la §3 y sin regresión > 10 % en p95 frente a la línea base guardada | Sprint 2 |
+| G18 | Contratos | check-jsonschema + `tools/check-invalid-examples.sh` | Schemas válidos; ejemplos válidos y escenarios pasan; cada ejemplo inválido falla **con su error esperado** (archivo `.expect`) | Sprint 0 |
+| G19 | Carga de humo (L7) | pytest-benchmark / k6 | Umbrales de la §3 ×2 en runner alojado; regla de regresión de la §0 | Sprint 1 (línea base de validación), Sprint 2 (P1/P2) |
 | G20 | Build ARM64 | docker buildx (linux/arm64) | Imagen construye y la suite L1+L2 pasa en arm64 (QEMU) | Sprint 9 |
 | G21 | Contenedores | trivy | 0 vulnerabilidades críticas; altas con excepción aprobada | Sprint 4 |
 | G22 | SBOM | syft (CycloneDX) | SBOM generado y adjunto como artefacto | Sprint 4 |
@@ -34,10 +44,12 @@ Los umbrales de rendimiento marcados *(provisional)* vienen del PRD y se confirm
 
 ## 2. Compuertas de cierre de sprint
 
+Se ejecutan las que estén vigentes según su columna *Desde*; las no vigentes se reportan como "no aplica todavía".
+
 | Compuerta | Qué se ejecuta | Umbral |
 |---|---|---|
 | Mutación completa | mutmut / Stryker sobre todo el repo | Umbrales de G08 |
-| Carga completa | Perfiles P1–P4 de la §3 | Umbrales de la §3 |
+| Carga completa | Perfiles vigentes de la §3, en la máquina de referencia | Umbrales de la §3 |
 | Barrido de seguridad | G15–G17, G21, DAST con OWASP ZAP baseline contra la API local y mock-cloud (desde Sprint 4), fuzzing de parsers de eventos (hypothesis/atheris, ≥ 10 min) | 0 altos/críticos abiertos |
 | Modelo de amenazas | Revisión de `docs/seguridad/MODELO_AMENAZAS.md` y `REGISTRO_RIESGOS.md` | Actualizado y firmado en el informe de sprint |
 | Replay determinista ampliado | Cada escenario × 3 replays + 200 secuencias aleatorias por propiedad | 0 divergencias |
@@ -53,7 +65,7 @@ La tasa nominal esperada por camión es baja (latido cada 30 s más eventos de s
 | **P3. Backlog offline** | 72 h simuladas sin conectividad con reloj virtual acelerado, luego sincronización | 0 pérdidas, 0 duplicados en mock-cloud, backlog drenado en ≤ 15 min reales en la máquina de referencia | Sprint 4 |
 | **P4. Ingesta mock-cloud** | 250 dispositivos virtuales enviando lotes con 1 % de duplicados y 5 % de reintentos (k6) | p95 de `events:batch` ≤ 300 ms; 0 duplicados aplicados; 0 cruces de tenant; tasa de error < 0,1 % (excluyendo 429 intencionales) | Sprint 4 |
 | **P5. Soak** | P1 a 5 eventos/s durante 8 h (cierre de fase, no por sprint) | Sin fugas de memoria, uso de disco dentro del presupuesto | Cierre de Fase 1 |
-| **P6. Hardware** | P1–P3 sobre Raspberry Pi en banco, más ciclos de energía | Umbrales propios definidos en el Sprint H1 | Fase 2 |
+| **P6. Hardware** | P1–P3 sobre Raspberry Pi en banco, más ciclos de energía | Umbrales fijados en el Sprint H0 desde los NFR, antes de medir | Fase 2 |
 
 Cada medición guarda sus resultados en `perf/baselines/` (JSON) para detectar regresiones.
 
@@ -72,7 +84,7 @@ Además de las herramientas automáticas, cada sprint agrega **tests de abuso** 
 GitHub no permite reglas de protección de ramas en repositorios **privados** del plan gratuito (verificado el 2026-11-13: la API responde *"Upgrade to GitHub Pro or make this repository public"*). Hasta que eso cambie (ver incógnita U-11 en [INCOGNITAS.md](../roadmap/INCOGNITAS.md)):
 
 - La regla "todo por PR, solo ian fusiona" se cumple por proceso: ninguna sesión de Claude hace push a `main` ni fusiona PRs.
-- El workflow de CI corre en cada PR y en cada push a `main`; un push directo a `main` que no venga de un PR fusionado se reporta como hallazgo de proceso.
+- El job `main-via-pr` del CI falla en cualquier push a `main` cuyo commit no esté asociado a un PR fusionado por ian. Excepción única y registrada: el commit inicial `634f5ad` (repo vacío, necesario para poder abrir el primer PR).
 - Con GitHub Pro (o repo público) se activan: PR obligatorio, 1 aprobación, checks obligatorios G01–G23 vigentes, sin force-push, historial lineal.
 
 ## 6. Costo de CI
@@ -81,4 +93,4 @@ Los repos privados del plan gratuito tienen un cupo mensual de minutos de GitHub
 
 - En PR: mutación solo sobre archivos cambiados, carga de humo, ARM64 desde el Sprint 9.
 - En cierre de sprint: las versiones completas, lanzadas manualmente (`workflow_dispatch`).
-- Si el cupo se agota, las corridas largas se hacen en la máquina de ian o en la nube según la decisión que se tome (ver U-11).
+- Las corridas vinculantes de carga van en la máquina de referencia (§0). Si el cupo se agota, las demás corridas largas también.

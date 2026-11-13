@@ -1,6 +1,6 @@
 # Auditoría de integración con TruckBI
 
-Estado: **bloqueada hasta que ian comparta el repositorio** (U-01). Corresponde al paso T1 del roadmap.
+Estado: **bloqueada hasta que ian comparta el repositorio** (U-01). Corresponde al paso TB-1 del roadmap.
 
 ## Reglas de la auditoría
 
@@ -26,4 +26,4 @@ Topología del repo, lenguajes, autenticación y modelo de tenants, esquema de v
 
 ## Salida
 
-Informe de auditoría (T1) y ADR de integración (T2) con el mapeo a entidades reales, endpoints, autenticación, migraciones aditivas, alcances de tenant y fixtures de prueba. Se prefiere no duplicar usuarios, vehículos ni viajes.
+Informe de auditoría (TB-1) y ADR de integración (TB-2) con el mapeo a entidades reales, endpoints, autenticación, migraciones aditivas, alcances de tenant y fixtures de prueba. Se prefiere no duplicar usuarios, vehículos ni viajes.

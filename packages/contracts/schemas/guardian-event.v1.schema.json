@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "GuardianEvent",
-  "description": "Evento normalizado de TruckBI Guardian, versión mayor 1. Ver docs/contratos/PROTOCOLO_EVENTOS.md. En el Sprint 0 se mantiene a mano; en el Sprint 1 este archivo pasa a ser la fuente de verdad de los modelos Pydantic y de los tipos TypeScript.",
+  "description": "Evento normalizado de TruckBI Guardian, versión mayor 1. Ver docs/contratos/PROTOCOLO_EVENTOS.md. En el Sprint 0 se mantiene a mano; en el Sprint 1 este archivo pasa a ser la fuente de verdad de los modelos Pydantic y de los tipos TypeScript. Las referencias $ref de otros schemas son relativas a este archivo: se distribuyen juntos.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "pattern": "^1\\.[0-9]+$"
+      "pattern": "^1\\.(0|[1-9][0-9]{0,2})$"
     },
     "event_id": {
       "$ref": "#/$defs/uuid"
@@ -68,8 +68,13 @@
         "connectivity.restored",
         "motion.changed",
         "ignition.changed",
-        "device.sensor_fault",
         "camera.person_detected",
+        "incident.action",
+        "maintenance.window_opened",
+        "maintenance.window_closed",
+        "config.applied",
+        "device.sensor_fault",
+        "security.state_changed",
         "incident.created",
         "incident.updated",
         "evidence.ready",
@@ -83,7 +88,8 @@
         "sensor_board",
         "camera",
         "edge"
-      ]
+      ],
+      "description": "Coherencia, no autenticación: la autenticidad la da la credencial del canal."
     },
     "payload": {
       "type": "object"
@@ -125,6 +131,12 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_door"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation"
+            ]
           }
         }
       }
@@ -144,6 +156,12 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_door"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation"
+            ]
           }
         }
       }
@@ -163,6 +181,11 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_identity_authenticated"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -182,6 +205,11 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_identity_failed"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -201,6 +229,12 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_panic"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation"
+            ]
           }
         }
       }
@@ -220,6 +254,13 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_tamper"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation",
+              "camera"
+            ]
           }
         }
       }
@@ -239,6 +280,13 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_power"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation",
+              "teltonika"
+            ]
           }
         }
       }
@@ -258,6 +306,13 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_power"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation",
+              "teltonika"
+            ]
           }
         }
       }
@@ -277,6 +332,12 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_power"
+          },
+          "source": {
+            "enum": [
+              "sensor_board",
+              "simulation"
+            ]
           }
         }
       }
@@ -306,6 +367,13 @@
                   }
                 }
               }
+            ]
+          },
+          "source": {
+            "enum": [
+              "edge",
+              "teltonika",
+              "simulation"
             ]
           }
         }
@@ -337,6 +405,13 @@
                 }
               }
             ]
+          },
+          "source": {
+            "enum": [
+              "edge",
+              "teltonika",
+              "simulation"
+            ]
           }
         }
       }
@@ -356,6 +431,13 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_connectivity"
+          },
+          "source": {
+            "enum": [
+              "edge",
+              "teltonika",
+              "simulation"
+            ]
           }
         }
       }
@@ -375,6 +457,13 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_motion"
+          },
+          "source": {
+            "enum": [
+              "teltonika",
+              "sensor_board",
+              "simulation"
+            ]
           }
         }
       }
@@ -394,25 +483,13 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_ignition"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "event_type": {
-            "const": "device.sensor_fault"
-          }
-        },
-        "required": [
-          "event_type"
-        ]
-      },
-      "then": {
-        "properties": {
-          "payload": {
-            "$ref": "#/$defs/payload_sensor_fault"
+          },
+          "source": {
+            "enum": [
+              "teltonika",
+              "sensor_board",
+              "simulation"
+            ]
           }
         }
       }
@@ -432,6 +509,156 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_person_detected"
+          },
+          "source": {
+            "enum": [
+              "camera",
+              "simulation"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "incident.action"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_incident_action"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "maintenance.window_opened"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_maintenance_opened"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "maintenance.window_closed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_maintenance_closed"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "config.applied"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_config_applied"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "device.sensor_fault"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_sensor_fault"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "security.state_changed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_security_state_changed"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -450,7 +677,12 @@
       "then": {
         "properties": {
           "payload": {
-            "$ref": "#/$defs/payload_incident"
+            "$ref": "#/$defs/payload_incident_created"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -469,7 +701,12 @@
       "then": {
         "properties": {
           "payload": {
-            "$ref": "#/$defs/payload_incident"
+            "$ref": "#/$defs/payload_incident_updated"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -489,6 +726,11 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_evidence_ready"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -508,6 +750,11 @@
         "properties": {
           "payload": {
             "$ref": "#/$defs/payload_heartbeat"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
           }
         }
       }
@@ -516,17 +763,51 @@
   "$defs": {
     "uuid": {
       "type": "string",
-      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-      "format": "uuid"
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "format": "uuid",
+      "description": "UUID RFC 9562 versiones 1-8 en minúsculas; el UUID nil no es válido."
     },
     "id": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Identificador asignado por aprovisionamiento o configuración. Nunca datos personales (INV-07)."
     },
     "utc": {
       "type": "string",
       "format": "date-time",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,6})?Z$",
+      "description": "UTC con sufijo Z. Los validadores deben aplicar format (ver PROTOCOLO_EVENTOS §1)."
+    },
+    "driver_ref": {
+      "type": "string",
+      "pattern": "^drv-[0-9a-f]{32}$",
+      "description": "Seudónimo HMAC del conductor. Nunca UID de NFC, nombre ni documento."
+    },
+    "operator_ref": {
+      "type": "string",
+      "pattern": "^opr-[0-9a-f]{32}$",
+      "description": "Seudónimo del operador."
+    },
+    "model_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}@[0-9a-f]{12}$",
+      "description": "nombre@prefijo-hash del registro de modelos."
+    },
+    "rule_id": {
+      "type": "string",
+      "pattern": "^R-[0-9]{3}$"
+    },
+    "rule_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "key_ref": {
+      "type": "string",
+      "pattern": "^key-[a-z0-9-]{1,64}$"
     },
     "security_state": {
       "enum": [
@@ -590,14 +871,11 @@
       ],
       "properties": {
         "driver_ref": {
-          "$ref": "#/$defs/id",
-          "description": "Referencia seudónima del conductor. Nunca UID crudo de NFC, nombre ni documento."
+          "$ref": "#/$defs/driver_ref"
         },
         "method": {
           "enum": [
-            "nfc_pin",
-            "nfc",
-            "pin"
+            "nfc_pin"
           ]
         },
         "session_id": {
@@ -616,9 +894,7 @@
       "properties": {
         "method": {
           "enum": [
-            "nfc_pin",
-            "nfc",
-            "pin"
+            "nfc_pin"
           ]
         },
         "reason": {
@@ -632,7 +908,8 @@
         },
         "attempt_count": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 1000000
         }
       }
     },
@@ -806,16 +1083,75 @@
             "maximum": 1
           },
           "minItems": 4,
-          "maxItems": 4
+          "maxItems": 4,
+          "description": "[x1, y1, x2, y2] normalizados; x2>x1 y y2>y1 se validan en el adaptador."
         },
         "model_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "$ref": "#/$defs/model_id"
         }
       }
     },
-    "payload_incident": {
+    "payload_incident_created": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incident_id",
+        "kind",
+        "severity",
+        "source_event_ids",
+        "status",
+        "security_state",
+        "rule_id",
+        "rule_version"
+      ],
+      "properties": {
+        "incident_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "kind": {
+          "enum": [
+            "panic",
+            "unauthorized_entry",
+            "tamper",
+            "power_cut"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "source_event_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "description": "Eventos fuente. El ingest verifica además que existan, que no incluyan el propio event_id y que causation_id esté en la lista (no expresable en JSON Schema)."
+        },
+        "status": {
+          "const": "open"
+        },
+        "security_state": {
+          "enum": [
+            "ALERT",
+            "INCIDENT"
+          ]
+        },
+        "rule_id": {
+          "$ref": "#/$defs/rule_id"
+        },
+        "rule_version": {
+          "$ref": "#/$defs/rule_version"
+        }
+      }
+    },
+    "payload_incident_updated": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -824,8 +1160,6 @@
         "severity",
         "status",
         "security_state",
-        "rule_id",
-        "rule_version",
         "source_event_ids"
       ],
       "properties": {
@@ -837,8 +1171,7 @@
             "panic",
             "unauthorized_entry",
             "tamper",
-            "power_cut",
-            "other"
+            "power_cut"
           ]
         },
         "severity": {
@@ -848,6 +1181,16 @@
             "high",
             "critical"
           ]
+        },
+        "source_event_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "description": "Eventos fuente. El ingest verifica además que existan, que no incluyan el propio event_id y que causation_id esté en la lista (no expresable en JSON Schema)."
         },
         "status": {
           "enum": [
@@ -861,14 +1204,203 @@
           "$ref": "#/$defs/security_state"
         },
         "rule_id": {
-          "type": "string",
-          "pattern": "^R-[0-9]{3}$"
+          "$ref": "#/$defs/rule_id"
         },
         "rule_version": {
-          "type": "integer",
-          "minimum": 1
+          "$ref": "#/$defs/rule_version"
         },
-        "source_event_ids": {
+        "action_event_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "rule_id",
+            "rule_version"
+          ],
+          "not": {
+            "required": [
+              "action_event_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "action_event_id"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "rule_id"
+                ]
+              },
+              {
+                "required": [
+                  "rule_version"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "closed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "action_event_id"
+            ]
+          }
+        }
+      ],
+      "description": "Una actualización la causa una regla (rule_id + rule_version) o una acción humana (action_event_id), nunca ambas. Un cierre siempre viene de una acción humana."
+    },
+    "payload_incident_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incident_id",
+        "action",
+        "actor_kind",
+        "actor_ref",
+        "session_id",
+        "channel"
+      ],
+      "properties": {
+        "incident_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "action": {
+          "enum": [
+            "acknowledge",
+            "request_recovery",
+            "close"
+          ]
+        },
+        "actor_kind": {
+          "enum": [
+            "operator",
+            "driver"
+          ]
+        },
+        "actor_ref": {
+          "type": "string"
+        },
+        "session_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "channel": {
+          "enum": [
+            "local",
+            "remote_signed"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "actor_kind": {
+                "const": "driver"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "actor_ref": {
+                "$ref": "#/$defs/driver_ref"
+              },
+              "action": {
+                "enum": [
+                  "acknowledge",
+                  "request_recovery"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "actor_kind": {
+                "const": "operator"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "actor_ref": {
+                "$ref": "#/$defs/operator_ref"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "close"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "actor_kind": {
+                "const": "operator"
+              },
+              "channel": {
+                "const": "remote_signed"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Acción humana sobre un incidente (ADR-0010). El conductor nunca cierra un incidente; solo un operador por canal remoto firmado."
+    },
+    "payload_security_state_changed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dimension",
+        "from_state",
+        "to_state",
+        "rule_id",
+        "rule_version",
+        "cause_event_ids"
+      ],
+      "properties": {
+        "dimension": {
+          "enum": [
+            "security",
+            "connectivity",
+            "power",
+            "health"
+          ]
+        },
+        "from_state": {
+          "type": "string"
+        },
+        "to_state": {
+          "type": "string"
+        },
+        "rule_id": {
+          "$ref": "#/$defs/rule_id"
+        },
+        "rule_version": {
+          "$ref": "#/$defs/rule_version"
+        },
+        "cause_event_ids": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/uuid"
@@ -876,6 +1408,164 @@
           "minItems": 1,
           "maxItems": 256,
           "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "dimension": {
+                "const": "security"
+              }
+            },
+            "required": [
+              "dimension"
+            ]
+          },
+          "then": {
+            "properties": {
+              "from_state": {
+                "$ref": "#/$defs/security_state"
+              },
+              "to_state": {
+                "$ref": "#/$defs/security_state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "dimension": {
+                "const": "connectivity"
+              }
+            },
+            "required": [
+              "dimension"
+            ]
+          },
+          "then": {
+            "properties": {
+              "from_state": {
+                "$ref": "#/$defs/connectivity_state"
+              },
+              "to_state": {
+                "$ref": "#/$defs/connectivity_state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "dimension": {
+                "const": "power"
+              }
+            },
+            "required": [
+              "dimension"
+            ]
+          },
+          "then": {
+            "properties": {
+              "from_state": {
+                "$ref": "#/$defs/power_state"
+              },
+              "to_state": {
+                "$ref": "#/$defs/power_state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "dimension": {
+                "const": "health"
+              }
+            },
+            "required": [
+              "dimension"
+            ]
+          },
+          "then": {
+            "properties": {
+              "from_state": {
+                "$ref": "#/$defs/health_state"
+              },
+              "to_state": {
+                "$ref": "#/$defs/health_state"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "payload_maintenance_opened": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_id",
+        "authorized_by",
+        "expires_at",
+        "reason"
+      ],
+      "properties": {
+        "window_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "authorized_by": {
+          "$ref": "#/$defs/operator_ref"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "reason": {
+          "enum": [
+            "scheduled_service",
+            "repair",
+            "inspection"
+          ]
+        }
+      }
+    },
+    "payload_maintenance_closed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_id",
+        "reason"
+      ],
+      "properties": {
+        "window_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "reason": {
+          "enum": [
+            "expired",
+            "closed_by_operator"
+          ]
+        }
+      }
+    },
+    "payload_config_applied": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "config_version",
+        "sha256",
+        "signed_by"
+      ],
+      "properties": {
+        "config_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "signed_by": {
+          "$ref": "#/$defs/key_ref"
         }
       }
     },
@@ -906,18 +1596,17 @@
         },
         "size_bytes": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 2147483648
         },
         "sha256": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+          "$ref": "#/$defs/sha256"
         },
         "encrypted": {
           "const": true
         },
         "key_ref": {
-          "type": "string",
-          "pattern": "^key-[a-z0-9-]{1,64}$"
+          "$ref": "#/$defs/key_ref"
         }
       }
     },

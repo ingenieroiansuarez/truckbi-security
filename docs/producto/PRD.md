@@ -28,8 +28,8 @@ Conductor, despachador de flota, operador de seguridad, administrador de flota, 
 | NFR-02 | Evaluación de reglas ≤ 500 ms p95 para eventos sin video | P1 |
 | NFR-03 | Replay tras reinicio produce el mismo estado; duplicados en la nube sin doble efecto | INV-04, INV-05 |
 | NFR-04 | 72 h offline simuladas sin pérdida de eventos (la autonomía energética se mide aparte en hardware) | P3, F2-06 |
-| NFR-05 | 100 % de acciones de alta severidad auditables; 0 comandos inseguros al vehículo | S6, INV-01 |
-| NFR-06 | Cifrado en tránsito; clips cifrados en reposo con llaves gestionadas; retención configurable | S4, S7 |
+| NFR-05 | 100 % de acciones de alta severidad auditables; 0 comandos inseguros al vehículo | Sprint 6, INV-01 |
+| NFR-06 | Cifrado en tránsito; clips cifrados en reposo con llaves gestionadas; retención configurable | Sprint 4, Sprint 7 |
 
 ## Aceptación del MVP
 

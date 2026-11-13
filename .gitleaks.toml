@@ -1,0 +1,33 @@
+# Reglas de gitleaks para TruckBI Guardian (G14).
+# Además de las reglas por defecto (llaves, tokens), detecta datos que nunca deben
+# estar en el repo según INV-07 y CLAUDE.md: PIN, UID crudo de NFC y números de documento.
+# Las reglas son heurísticas: reducen el riesgo, no lo eliminan.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "guardian-pin-value"
+description = "Valor de PIN en JSON o texto (INV-07)"
+regex = '''(?i)"?\bpin\b"?\s*[:=]\s*"?[0-9]{4,8}\b'''
+keywords = ["pin"]
+
+[[rules]]
+id = "guardian-nfc-uid"
+description = "UID crudo de NFC (4, 7 o 10 bytes en hexadecimal) en un campo de identidad (INV-07)"
+regex = '''(?i)"?(nfc_uid|card_uid|uid|driver_ref)"?\s*[:=]\s*"(?:[0-9a-f]{8}|[0-9a-f]{14}|[0-9a-f]{20})"'''
+keywords = ["uid", "driver_ref"]
+
+[[rules]]
+id = "guardian-colombian-id"
+description = "Número de cédula de ciudadanía (INV-07)"
+regex = '''(?i)\b(cc|c\.c\.|c[eé]dula)[\s:#_-]*[0-9]{6,10}\b'''
+keywords = ["cc", "cedula", "cédula", "c.c."]
+
+[allowlist]
+description = "Ejemplos inválidos a propósito y registros literales de revisión adversarial que citan esos ejemplos"
+paths = [
+  '''^packages/contracts/examples/invalid/''',
+  '''^packages/contracts/examples/scenarios-invalid/''',
+  '''^docs/revisiones/PR-[0-9]{4}/''',
+]

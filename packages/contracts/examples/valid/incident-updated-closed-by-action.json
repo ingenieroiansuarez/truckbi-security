@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "event_id": "a2451842-35d2-4c56-8a9d-bf62c6f6a121",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "sequence": 42,
+  "occurred_at": "2026-11-12T20:00:00Z",
+  "clock_uncertainty_ms": 100,
+  "source": "edge",
+  "event_type": "incident.updated",
+  "payload": {
+    "incident_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    "kind": "panic",
+    "severity": "critical",
+    "status": "closed",
+    "security_state": "RECOVERY",
+    "source_event_ids": [
+      "0b7e4c1d-2f3a-4b5c-9d6e-7f8091a2b3c4"
+    ],
+    "action_event_id": "5d4c3b2a-6f7e-4c8d-9e0f-1a2b3c4d5e6f"
+  }
+}

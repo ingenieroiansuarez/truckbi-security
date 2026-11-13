@@ -1,14 +1,16 @@
 {
   "schema_version": "1.0",
+  "event_id": "a2451842-35d2-4c56-8a9d-bf62c6f6a121",
   "tenant_id": "demo-tenant",
   "device_id": "guardian-virtual-001",
   "vehicle_id": "kenworth-t880-virtual",
   "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "sequence": 42,
+  "occurred_at": "2026-11-12T15:00:00-05:00",
   "clock_uncertainty_ms": 100,
   "source": "simulation",
-  "event_id": "4f5a6b7c-8d9e-4fa0-b1c2-d3e4f5a6b7c8",
-  "sequence": 47,
-  "occurred_at": "2026-11-12T15:00:00-05:00",
   "event_type": "ignition.changed",
-  "payload": { "ignition_on": true }
+  "payload": {
+    "ignition_on": true
+  }
 }

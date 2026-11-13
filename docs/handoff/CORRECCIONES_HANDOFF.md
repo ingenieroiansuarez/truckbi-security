@@ -22,5 +22,9 @@ Este repositorio parte del documento *TRUCKBI GUARDIAN — ENGINEERING HANDOFF V
 | C16 | Sin mención a la ley colombiana concreta | Solo "Colombia data protection framework" | Ley 1581 de 2012, a validar con abogado | U-06, MODELO_AMENAZAS.md |
 | C17 | `$id` en `truckbi.example` | Dominio que podría existir | Sin `$id` hasta definir el dominio real; las referencias son relativas | Schemas |
 | C18 | Faltaban tipos para ignición, falla de sensor y batería baja | El PRD y los escenarios S10, S17 los necesitan | `ignition.changed`, `device.sensor_fault`, `power.low_battery` | Schema |
+| C19 | Estados sin acciones humanas ni cierre explícito | Un agresor podía obligar al conductor a cerrar un incidente | `incident.action`; el conductor nunca cierra, solo el operador por canal remoto firmado | ADR-0010, schema |
+| C20 | "Sin otra evidencia" sin definir | Permitía que la pérdida de señal escalara con señales débiles | Lista cerrada de evidencia independiente; INV-02 prohíbe ALERT además de INCIDENT, también en la nube | ADR-0010, METODOLOGIA §9 |
+
+Las correcciones C19 y C20, y la mayoría de los ajustes de schema, salieron de la revisión adversarial del PR del Sprint 0 ([PR-0001](../revisiones/PR-0001.md)).
 
 Los documentos originales no se copian al repo para no tener dos fuentes de verdad. ian conserva el zip original.

@@ -2,7 +2,7 @@
 
 Las ADRs 0001–0009 vienen del handoff de diseño (2026-11-12), traducidas y corregidas. Las ADRs 0010–0012 son nuevas y cierran huecos que encontró la revisión del handoff. Todas quedan en estado **Propuesto** hasta que ian fusione el PR del Sprint 0; al fusionarse pasan a **Aceptado**.
 
-Una ADR aceptada no se edita: se reemplaza con una nueva que la referencia. Usa [PLANTILLA.md](PLANTILLA.md).
+Una ADR aceptada no cambia su contenido: se reemplaza con una nueva que la referencia. El único cambio permitido sobre una ADR aceptada es su campo *Estado* (por ejemplo, a "Reemplazado por ADR-XXXX"). Usa [PLANTILLA.md](PLANTILLA.md).
 
 | ADR | Título | Estado |
 |---|---|---|

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "event_id": "a2451842-35d2-4c56-8a9d-bf62c6f6a121",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "sequence": 42,
+  "occurred_at": "2026-11-12T20:00:00Z",
+  "clock_uncertainty_ms": 100,
+  "source": "edge",
+  "event_type": "incident.action",
+  "payload": {
+    "incident_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    "action": "close",
+    "actor_kind": "driver",
+    "actor_ref": "drv-0123456789abcdef0123456789abcdef",
+    "session_id": "4c3b2a1d-5e6f-4b7c-8d9e-0f1a2b3c4d5e",
+    "channel": "local"
+  }
+}

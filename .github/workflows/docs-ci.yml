@@ -1,5 +1,9 @@
 name: docs-ci
 
+# Compuertas vigentes en el Sprint 0: G14 (secretos), G18 (contratos), G23 (documentación)
+# y control de que todo cambio en main venga de un PR fusionado por ian (QUALITY_GATES §5).
+# Todas las acciones e imágenes están fijadas por SHA o digest (amenaza T26).
+
 on:
   pull_request:
   push:
@@ -12,51 +16,88 @@ concurrency:
   group: docs-ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CHECK_JSONSCHEMA: check-jsonschema==0.39.0
+
 jobs:
   contracts:
     name: G18 contratos
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.32"
       - name: Metaschema
-        run: uvx check-jsonschema==0.39.0 --check-metaschema packages/contracts/schemas/*.json
+        run: uvx "$CHECK_JSONSCHEMA" --check-metaschema packages/contracts/schemas/*.json
       - name: Ejemplos válidos
-        run: uvx check-jsonschema==0.39.0 --schemafile packages/contracts/schemas/guardian-event.v1.schema.json packages/contracts/examples/valid/*.json
+        run: uvx "$CHECK_JSONSCHEMA" --schemafile packages/contracts/schemas/guardian-event.v1.schema.json packages/contracts/examples/valid/*.json
       - name: Escenarios
-        run: uvx check-jsonschema==0.39.0 --schemafile packages/contracts/schemas/scenario.v1.schema.json scenarios/*.json
-      - name: Ejemplos inválidos deben fallar
-        run: |
-          status=0
-          for f in packages/contracts/examples/invalid/*.json; do
-            if uvx check-jsonschema==0.39.0 --schemafile packages/contracts/schemas/guardian-event.v1.schema.json "$f" > /dev/null 2>&1; then
-              echo "::error file=$f::El ejemplo inválido pasó la validación"
-              status=1
-            else
-              echo "ok (rechazado): $f"
-            fi
-          done
-          exit $status
+        run: uvx "$CHECK_JSONSCHEMA" --schemafile packages/contracts/schemas/scenario.v1.schema.json scenarios/*.json
+      - name: Eventos inválidos fallan con su error esperado
+        run: bash tools/check-invalid-examples.sh packages/contracts/schemas/guardian-event.v1.schema.json packages/contracts/examples/invalid
+      - name: Escenarios inválidos fallan con su error esperado
+        run: bash tools/check-invalid-examples.sh packages/contracts/schemas/scenario.v1.schema.json packages/contracts/examples/scenarios-invalid
 
   markdown:
     name: G23 documentación
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: DavidAnson/markdownlint-cli2-action@v20
-      - name: Enlaces relativos
-        uses: lycheeverse/lychee-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          args: --offline --no-progress --include-fragments './**/*.md'
+          persist-credentials: false
+      - uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
+      - name: Enlaces relativos y anclas
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --no-progress --include-fragments --exclude-path 'docs/revisiones/PR-[0-9]+/' './**/*.md'
           fail: true
 
   secrets:
     name: G14 secretos
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: gitleaks
+          persist-credentials: false
+      - name: gitleaks (historial completo, reglas de .gitleaks.toml)
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --verbose --exit-code 1
+          docker run --rm -v "$PWD:/repo" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1
+
+  main-via-pr:
+    name: main solo por PR fusionado por ian
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Verificar que el commit viene de un PR fusionado por el dueño
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_LOGIN: ingenieroiansuarez
+        run: |
+          set -euo pipefail
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null) | .number] | join(" ")')
+          if [ -z "$prs" ]; then
+            echo "::error::El commit $GITHUB_SHA llegó a main sin un PR fusionado. Esto es un hallazgo de proceso."
+            exit 1
+          fi
+          for n in $prs; do
+            by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq '.merged_by.login')
+            if [ "$by" = "$OWNER_LOGIN" ]; then
+              echo "ok: PR #$n fusionado por $by"
+              exit 0
+            fi
+          done
+          echo "::error::Ningún PR asociado a $GITHUB_SHA fue fusionado por $OWNER_LOGIN."
+          exit 1

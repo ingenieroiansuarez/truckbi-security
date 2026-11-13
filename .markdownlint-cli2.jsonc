@@ -8,5 +8,5 @@
     "MD060": false
   },
   "globs": ["**/*.md"],
-  "ignores": ["node_modules/**", ".github/pull_request_template.md"]
+  "ignores": ["node_modules/**", ".github/pull_request_template.md", "docs/revisiones/PR-*/**"]
 }

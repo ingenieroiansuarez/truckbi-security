@@ -3,6 +3,7 @@
 - Estado: Propuesto
 - Fecha: 2026-11-13
 - Decisores: ian
+- Revisión adversarial: [PR-0001](../../revisiones/PR-0001.md)
 
 ## Contexto
 
@@ -19,4 +20,4 @@ El motor de decisiones es **determinista y basado en reglas** con traza de causa
 
 ## Cómo se verifica
 
-INV-06 (test de arquitectura: el dominio no importa `packages/vision`); escenario de S10 donde una detección sola no cambia el veredicto.
+INV-06 (test de arquitectura: el dominio no importa `packages/vision`); escenario S21 (Sprint 3), donde una detección de persona sola no cambia el estado de seguridad.

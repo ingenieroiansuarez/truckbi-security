@@ -3,6 +3,7 @@
 - Estado: Propuesto
 - Fecha: 2026-11-13
 - Decisores: ian
+- Revisión adversarial: [PR-0001](../../revisiones/PR-0001.md)
 
 ## Contexto
 
