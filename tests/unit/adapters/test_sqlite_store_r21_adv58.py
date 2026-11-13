@@ -133,14 +133,29 @@ def test_evidence_on_a_closed_store_raises(db: Path) -> None:
 # ---------- R21: candado por inodo ----------
 
 
-def test_hard_link_alias_with_a_live_writer_hits_the_inode_lock(db: Path) -> None:
+def test_hard_link_alias_with_a_live_writer_hits_the_inode_lock(tmp_path: Path) -> None:
+    # Alias en otro directorio, con un ``.writer`` y una copia del WAL: ninguna regla de
+    # nombres lo frena; solo el candado por inodo (ADV-0004-05).
+    db = tmp_path / "a" / "journal.sqlite3"
+    other = tmp_path / "b"
+    other.mkdir(mode=0o700)
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0))
+        alias = other / "journal.sqlite3"
+        os.link(db, alias)
+        alias.with_name(alias.name + ".writer").touch(mode=0o600)
+        shutil.copyfile(db.with_name(db.name + "-wal"), alias.with_name(alias.name + "-wal"))
+        with pytest.raises(StoreLocked, match="misma base"):
+            SqliteEventStore.open(alias, boot_id=OTHER_BOOT)
+
+
+def test_same_directory_alias_with_a_live_writer_hits_the_inode_lock(db: Path) -> None:
     with SqliteEventStore.open(db, boot_id=BOOT) as store:
         store.receive(make_event(0))
         alias = db.with_name("alias.sqlite3")
         os.link(db, alias)
-        # Con WAL propio (copiado) el alias pasa la regla de enlaces; el inodo lo frena.
         shutil.copyfile(db.with_name(db.name + "-wal"), alias.with_name(alias.name + "-wal"))
-        with pytest.raises((StoreLocked, UnsafePath)):
+        with pytest.raises(StoreLocked, match="misma base"):
             SqliteEventStore.open(alias, boot_id=OTHER_BOOT)
 
 
@@ -226,6 +241,7 @@ def test_two_names_with_wal_are_rejected_by_either_name(db: Path) -> None:
     wal = _crashed_with_wal(db)
     alias = db.with_name("alias.sqlite3")
     os.link(db, alias)
+    alias.with_name(alias.name + ".writer").touch(mode=0o600)  # el alias ya abrió antes
     shutil.copyfile(wal, alias.with_name(alias.name + "-wal"))
     for name in (alias, db):
         with pytest.raises(UnsafePath, match="dos nombres"):
@@ -250,3 +266,185 @@ def test_other_name_with_an_empty_wal_does_not_block(db: Path) -> None:
     os.link(db, alias)
     alias.with_name(alias.name + "-wal").write_bytes(b"")
     SqliteEventStore.open(db, boot_id=OTHER_BOOT).close()
+
+
+# ---------- marca de agua del último cierre limpio (ADV-0004-01, 02 y 04) ----------
+
+
+def _writer(db: Path) -> Path:
+    return db.with_name(db.name + ".writer")
+
+
+def _mark(db: Path) -> tuple[object, ...] | None:
+    conn = sqlite3.connect(_writer(db))
+    try:
+        return conn.execute("SELECT rows, received, anomalies FROM high_water").fetchone()  # type: ignore[no-any-return]
+    finally:
+        conn.close()
+
+
+def _rolled_back_store(db: Path) -> None:
+    """Cierre limpio con 3 eventos y un pánico en conflicto; después se borra la evidencia."""
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive_many([make_event(n) for n in range(3)])
+        store.receive(_panic(0, 900))  # type: ignore[arg-type]
+        store.process_inbox()
+    conn = sqlite3.connect(db)
+    conn.execute("DELETE FROM anomalies")
+    conn.commit()
+    conn.close()
+
+
+def test_clean_close_saves_the_high_water_mark(db: Path) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+    assert _mark(db) == (0, 0, 0)
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        store.receive_many([make_event(0), make_event(1)])
+        store.process_inbox()
+        store.receive(make_event(2))  # queda en el inbox
+        store.receive(make_event(0, eid=500))  # anomalía
+    assert _mark(db) == (2, 3, 1)
+
+
+def test_a_dead_store_keeps_the_previous_mark(db: Path) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+
+    def hook(point: str) -> None:
+        if point == "after_commit":
+            raise RuntimeError(point)
+
+    store = SqliteEventStore.open(db, boot_id=OTHER_BOOT, fault_hook=hook)
+    with pytest.raises(RuntimeError):
+        store.receive(make_event(0))
+    assert _mark(db) == (0, 0, 0)
+    with SqliteEventStore.open(db, boot_id=BOOT) as reopened:  # más que la marca: bien
+        assert reopened.inbox_pending() == 1
+        assert list(reopened.replay()) == []
+
+
+def test_deleted_evidence_is_reported_and_replay_refuses(db: Path) -> None:
+    _rolled_back_store(db)
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        assert store.p0_conflicts() == PriorityEvidence((), 0, rolled_back=True)
+        with pytest.raises(sqlite_store.JournalCorrupted, match="estado anterior"):
+            list(store.replay())
+
+
+def test_a_rolled_back_base_keeps_the_mark_that_proves_it(db: Path) -> None:
+    _rolled_back_store(db)
+    SqliteEventStore.open(db, boot_id=OTHER_BOOT).close()
+    assert _mark(db) == (3, 3, 1)
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        assert store.p0_conflicts().rolled_back
+
+
+def test_an_old_copy_of_the_base_is_a_rollback(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0))
+        store.process_inbox()
+    old = db.read_bytes()
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        store.receive(make_event(1))
+        store.process_inbox()
+    db.write_bytes(old)
+    with (
+        SqliteEventStore.open(db, boot_id=BOOT) as store,
+        pytest.raises(sqlite_store.JournalCorrupted, match="estado anterior"),
+    ):
+        list(store.replay())
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "DELETE FROM inbox",
+        "UPDATE journal SET chain = 'x' WHERE position = (SELECT max(position) FROM journal)",
+    ],
+)
+def test_lost_inbox_rows_or_a_changed_marked_link_are_a_rollback(db: Path, sql: str) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0))
+        store.process_inbox()
+        store.receive(make_event(1))
+    conn = sqlite3.connect(db)
+    conn.execute(sql)
+    conn.commit()
+    conn.close()
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        assert store.p0_conflicts().rolled_back
+
+
+def test_mark_with_rows_beyond_the_journal_is_a_rollback(db: Path) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+    conn = sqlite3.connect(_writer(db))
+    conn.execute("UPDATE high_water SET rows = 4, received = 0")
+    conn.commit()
+    conn.close()
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        assert store.p0_conflicts().rolled_back
+
+
+def test_unreadable_mark_closes_everything_and_raises(db: Path) -> None:
+    db.parent.mkdir(mode=0o700)
+    conn = sqlite3.connect(_writer(db))
+    conn.execute("CREATE TABLE high_water (otra INTEGER)")
+    conn.execute("INSERT INTO high_water VALUES (1)")
+    conn.commit()
+    conn.close()
+    with pytest.raises(StoreError):
+        SqliteEventStore.open(db, boot_id=BOOT)
+    conn = sqlite3.connect(_writer(db))
+    conn.execute("DROP TABLE high_water")
+    conn.commit()
+    conn.close()
+    SqliteEventStore.open(db, boot_id=BOOT).close()  # nada quedó tomado
+
+
+def test_a_failed_save_keeps_the_previous_mark(db: Path) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+    store = SqliteEventStore.open(db, boot_id=OTHER_BOOT)
+    store.receive(make_event(0))
+    real = store._lock
+
+    class _Broken:
+        def execute(self, *_: object) -> None:
+            raise sqlite3.OperationalError("disco")
+
+        def close(self) -> None:
+            assert real is not None
+            real.close()
+
+    store._lock = _Broken()  # type: ignore[assignment]
+    store.close()
+    assert _mark(db) == (0, 0, 0)
+
+
+# ---------- alias nuevo (ADV-0004-01) ----------
+
+
+def test_a_name_that_never_opened_the_store_is_an_alias(db: Path) -> None:
+    _crashed_with_wal(db)
+    alias = db.with_name("alias.sqlite3")
+    os.link(db, alias)
+    shutil.copyfile(db.with_name(db.name + "-wal"), alias.with_name(alias.name + "-wal"))
+    db.with_name(db.name + "-wal").unlink()
+    with pytest.raises(UnsafePath, match="otro nombre"):
+        SqliteEventStore.open(alias, boot_id=OTHER_BOOT)
+    assert not _writer(alias).exists()  # no se creó nada al lado
+
+
+def test_writer_side_file_that_cannot_be_created_is_unsafe(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = sqlite_store._touch
+
+    def refuse(path: Path) -> None:
+        if path.name.endswith(".writer"):
+            raise OSError("solo lectura")
+        real(path)
+
+    monkeypatch.setattr(sqlite_store, "_touch", refuse)
+    with pytest.raises(UnsafePath, match="preparar"):
+        SqliteEventStore.open(db, boot_id=BOOT)
+    monkeypatch.undo()
+    SqliteEventStore.open(db, boot_id=BOOT).close()

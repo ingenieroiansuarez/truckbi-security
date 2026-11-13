@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------- ADV-0003-58
+
+
+def test_adv58_reused_sequence_does_not_hide_a_panic(tmp_path: Path) -> None:
+    """Primero-gana: si la secuencia de un ``panic.pressed`` ya está ocupada (fuente que
+    arranca con ``first_sequence`` por defecto 0, o una fuente que se adelanta), el pánico
+    real es ``CONFLICT`` y nunca entra al journal que leerá el reducer."""
+    db = tmp_path / "journal.sqlite3"
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive_many([make_event(s) for s in range(3)])
+        store.process_inbox()
+        ids = DeterministicIdGenerator(99)
+        source = SimulatedSensorSource(SIMULATION_IDENTITY, VirtualClock(EPOCH), ids)
+        panic = source.emit("panic.pressed", PANIC, "simulation")
+        receipt = store.receive(panic)
+        store.process_inbox()
+        journal = [e.event_type for e in store.replay()]
+    assert receipt.status is not ReceiptStatus.CONFLICT or "panic.pressed" in journal, (
+        "un P0 genuino quedó fuera del journal por una secuencia repetida"
+    )
+
+

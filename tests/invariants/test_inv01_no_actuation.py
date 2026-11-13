@@ -209,6 +209,9 @@ FORBIDDEN_ATTRS = frozenset(
     | {"_getframe", "f_builtins", "f_globals", "f_locals", "f_back", "__annotations__"}
     | {"get_type_hints", "ForwardRef", "FileType", "ImportString", "urlopen"}
     | {"raw", "buffer", "__stdout__", "__stderr__", "__stdin__", "cell_contents"}
+    # ``f.__self__`` de una función de C es su módulo (``fcntl.flock.__self__`` es
+    # ``fcntl``, ``sqlite3.connect.__self__`` es ``_sqlite3``; ADV-0004-03).
+    | {"__self__", "__objclass__", "__wrapped__", "__func__"}
 )
 # Builtins peligrosos que un módulo permitido podría reexportar con otro nombre.
 _DANGEROUS_BUILTINS = (open, eval, exec, compile, __import__, getattr, setattr, delattr)
@@ -466,6 +469,11 @@ def _fcntl_offenses(tree: ast.Module) -> list[str]:
         elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             if node.value.id == "fcntl" and node.attr not in FCNTL_ALLOWED_ATTRS:
                 offenses.append(f"{node.lineno}: fcntl.{node.attr}")
+            elif node.value.id == "fcntl" and isinstance(
+                getattr(node, "_parent", None), ast.Attribute
+            ):
+                # Nada se toma de lo que se toma de ``fcntl`` (``fcntl.flock.__self__``).
+                offenses.append(f"{node.lineno}: fcntl.{node.attr}.<atributo>")
         elif (
             isinstance(node, ast.Name)
             and node.id == "fcntl"
@@ -501,6 +509,8 @@ def test_fcntl_is_only_flock() -> None:
         "import fcntl as f\nf.ioctl(3, 1)",
         "import fcntl\nx = fcntl\nx.ioctl(3, 1)",
         "import fcntl\nf(fcntl)",
+        "import fcntl\nfcntl.flock.__self__.ioctl(3, 0x5401)",
+        "import fcntl\nfcntl.LOCK_EX.real",
     ],
 )
 def test_fcntl_check_catches(snippet: str) -> None:
@@ -559,6 +569,8 @@ def test_production_code_only_uses_allowed_capabilities() -> None:
         "import ctypes",
         "import builtins",
         "import pathlib\npathlib.os.open('x', 1)",
+        "import sqlite3\nsqlite3.connect.__self__",
+        "import fcntl\nfcntl.flock.__self__.ioctl(3, 0x5401)",
         "from pathlib import Path\nPath('/dev') .joinpath('ttyS0').write_bytes(b'')",
         "from pathlib import Path\nPath('x').open('wb')",
         "from pathlib import Path\nPath('x').open(mode='a')",

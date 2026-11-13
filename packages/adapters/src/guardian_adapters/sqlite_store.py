@@ -78,6 +78,7 @@ _GENESIS = "0" * 64
 # de eventos P0 se guardan siempre completas (ADR-0012: un P0 nunca se descarta en silencio).
 ANOMALY_FULL_LIMIT = 64
 _ANY_DEVICE = "*"
+_ROLLED_BACK = "la base volvió a un estado anterior a su último cierre"
 
 
 # Sentencias SQL como constantes de módulo: así se leen juntas y el mutation testing (G08)
@@ -89,6 +90,23 @@ _SQL_COMMIT = "COMMIT"
 _SQL_ROLLBACK = "ROLLBACK"
 _SQL_LOCKING_EXCLUSIVE = "PRAGMA locking_mode=EXCLUSIVE"
 _SQL_CREATE_WRITER = "CREATE TABLE IF NOT EXISTS writer (id INTEGER PRIMARY KEY)"
+# Marca de agua del último cierre limpio, fuera de la base y de su WAL (ADV-0004-01/02/04).
+_SQL_CREATE_HIGH_WATER = (
+    "CREATE TABLE IF NOT EXISTS high_water (id INTEGER PRIMARY KEY CHECK (id = 1), "
+    "rows INTEGER NOT NULL, chain TEXT NOT NULL, received INTEGER NOT NULL, "
+    "anomalies INTEGER NOT NULL)"
+)
+_SQL_HIGH_WATER = "SELECT rows, chain, received, anomalies FROM high_water WHERE id = 1"
+_SQL_SET_HIGH_WATER = (
+    "INSERT OR REPLACE INTO high_water (id, rows, chain, received, anomalies) "
+    "VALUES (1, ?, ?, ?, ?)"
+)
+_SQL_RECEIVED = (
+    "SELECT (SELECT count(*) FROM journal) + (SELECT count(*) FROM inbox) "
+    "+ (SELECT count(*) FROM quarantine)"
+)
+_SQL_COUNT_ANOMALY_ROWS = "SELECT count(*) FROM anomalies"
+_SQL_CHAIN_AT = "SELECT chain FROM journal ORDER BY position LIMIT 1 OFFSET ?"
 _SQL_JOURNAL_WAL = "PRAGMA journal_mode=WAL"
 _SQL_SYNCHRONOUS_FULL = "PRAGMA synchronous=FULL"
 _SQL_TRUSTED_SCHEMA_OFF = "PRAGMA trusted_schema=OFF"
@@ -368,6 +386,9 @@ class PriorityEvidence:
 
     events: tuple[GuardianEvent, ...]
     damaged: int
+    # La base volvió a un estado anterior a su último cierre limpio: pudo perderse
+    # evidencia (ADV-0004-04). El reducer lo trata como ``damaged``.
+    rolled_back: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,16 +430,19 @@ def _check_paths(path: Path) -> None:
             raise UnsafePath("la base o un archivo auxiliar no es un archivo regular")
         if candidate != path and candidate.exists() and candidate.stat().st_nlink > 1:
             raise UnsafePath("un archivo auxiliar de la base tiene otro nombre (enlace duro)")
-    _check_hard_links(path)
 
 
-def _check_hard_links(path: Path) -> None:
+def _check_hard_links(path: Path, *, known_name: bool) -> None:
     # El escritor único y el WAL van por nombre: un enlace duro es un segundo nombre de la
     # misma base, con otro candado y sin su WAL (ADV-0003-08). Una base con más de un
     # nombre solo se abre por el que tiene el WAL con datos (el de la última escritura,
     # por ejemplo tras un kill -9); sin WAL no hay forma de saber cuál es: se rechaza.
     if not path.exists() or path.stat().st_nlink == 1:
         return
+    # Un nombre que nunca abrió el store (sin ``.writer``) y comparte la base con otro es
+    # un alias nuevo: no tiene la marca de agua del último cierre (ADV-0004-01).
+    if not known_name:
+        raise UnsafePath("la base tiene otro nombre (enlace duro)")
     wal = path.with_name(path.name + "-wal")
     if not wal.exists() or wal.stat().st_size == 0:
         raise UnsafePath("la base tiene otro nombre (enlace duro)")
@@ -462,9 +486,19 @@ def _prepare(path: Path) -> None:
     try:
         _check_header(path)
         _make_dirs(path.parent)
-        for candidate in (path, path.with_name(path.name + ".writer")):
-            candidate.touch(mode=_FILE_MODE, exist_ok=True)
-            candidate.chmod(_FILE_MODE)
+        _touch(path)
+    except OSError:
+        raise UnsafePath("no se pudo preparar la ruta de la base") from None
+
+
+def _touch(path: Path) -> None:
+    path.touch(mode=_FILE_MODE, exist_ok=True)
+    path.chmod(_FILE_MODE)
+
+
+def _prepare_writer(path: Path) -> None:
+    try:
+        _touch(path.with_name(path.name + ".writer"))
     except OSError:
         raise UnsafePath("no se pudo preparar la ruta de la base") from None
 
@@ -514,6 +548,7 @@ def _take_writer_lock(path: Path) -> sqlite3.Connection:
         lock.execute(_SQL_LOCKING_EXCLUSIVE)
         lock.execute(_SQL_BEGIN_EXCLUSIVE)
         lock.execute(_SQL_CREATE_WRITER)
+        lock.execute(_SQL_CREATE_HIGH_WATER)
         lock.execute(_SQL_COMMIT)  # en modo EXCLUSIVE el candado sigue tomado
     except sqlite3.Error as exc:
         lock.close()
@@ -536,6 +571,7 @@ class SqliteEventStore:
         "_lock",
         "_mutex",
         "_path",
+        "_rolled_back",
     )
 
     def __init__(
@@ -555,6 +591,7 @@ class SqliteEventStore:
         self._fault_hook = fault_hook
         self._mutex = threading.Lock()
         self._dead = False
+        self._rolled_back = False
 
     # ---------- apertura ----------
 
@@ -567,9 +604,15 @@ class SqliteEventStore:
         if not isinstance(boot_id, UUID):
             raise TypeError(f"boot_id debe ser UUID, no {type(boot_id).__name__}")
         path = Path(path).absolute()
+        # Antes de crear nada: un nombre sin ``.writer`` nunca abrió el store.
+        known_name = bool(path.name) and path.with_name(path.name + ".writer").exists()
         _prepare(path)
+        # El candado por inodo va antes de las reglas de enlaces duros: con el escritor
+        # vivo, cualquier otro nombre es ``StoreLocked`` (R21).
         inode_lock = _take_inode_lock(path)
         try:
+            _check_hard_links(path, known_name=known_name)
+            _prepare_writer(path)
             lock = _take_writer_lock(path)
         except BaseException:
             inode_lock.close()
@@ -580,7 +623,15 @@ class SqliteEventStore:
             lock.close()
             inode_lock.close()
             raise
-        return cls(path, conn, (lock, inode_lock), boot_id, fault_hook)
+        try:
+            rolled_back = _rolled_back(conn, lock)
+        except sqlite3.Error as exc:
+            for handle in (conn, lock, inode_lock):
+                handle.close()
+            raise _translate(exc) from None
+        store = cls(path, conn, (lock, inode_lock), boot_id, fault_hook)
+        store._rolled_back = rolled_back
+        return store
 
     def __enter__(self) -> Self:
         return self
@@ -591,7 +642,21 @@ class SqliteEventStore:
     def close(self) -> None:
         """Cierra la base y libera el escritor. Idempotente."""
         with self._mutex:
+            self._save_high_water()
             self._release()
+
+    def _save_high_water(self) -> None:
+        # Solo en un cierre limpio (un store muerto no llega aquí). Si no se puede guardar,
+        # queda la marca anterior, que sigue siendo una cota inferior válida.
+        if self._conn is None or self._lock is None or self._rolled_back:
+            return  # una base que volvió atrás conserva la marca que lo prueba
+        try:
+            mark = _high_water(self._conn)
+            self._lock.execute(_SQL_BEGIN_EXCLUSIVE)
+            self._lock.execute(_SQL_SET_HIGH_WATER, mark)
+            self._lock.execute(_SQL_COMMIT)
+        except sqlite3.Error:
+            return
 
     def _release(self) -> None:
         for conn in (self._conn, self._lock):
@@ -760,17 +825,20 @@ class SqliteEventStore:
                 continue
             if priority_of(event.event_type) is Priority.P0:
                 events.append(event)
-        return PriorityEvidence(tuple(events), damaged)
+        return PriorityEvidence(tuple(events), damaged, self._rolled_back)
 
     def quarantined(self) -> list[Quarantined]:
         """Filas del inbox apartadas por no coincidir con su huella o con el contrato."""
         return [Quarantined(str(r[0]), bytes(r[1])) for r in self._rows(_SQL_QUARANTINE)]
 
     def replay(self, device_id: str | None = None) -> Iterator[GuardianEvent]:
-        """Journal ordenado por ``(device_id, device_epoch, sequence)``, revalidado.
+        """Journal ordenado por ``(device_id, device_epoch, sequence)``, revalidado. Si la
+        base volvió a un estado anterior a su último cierre limpio, ``JournalCorrupted``.
 
         Lee por una conexión de solo lectura propia (lectores concurrentes, ADR-0003)."""
         self._live()
+        if self._rolled_back:
+            raise JournalCorrupted(_ROLLED_BACK)
         try:
             reader = _connect(self._path.resolve().as_uri() + "?mode=ro", uri=True)
             try:
@@ -803,6 +871,35 @@ def _open_main(path: Path, boot_id: UUID) -> sqlite3.Connection:
             raise _translate(exc) from None
         raise
     return conn
+
+
+def _high_water(conn: sqlite3.Connection) -> tuple[int, str, int, int]:
+    head = conn.execute(_SQL_HEAD).fetchone()
+    rows, chain = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
+    received = int(conn.execute(_SQL_RECEIVED).fetchone()[0])
+    return rows, chain, received, int(conn.execute(_SQL_COUNT_ANOMALY_ROWS).fetchone()[0])
+
+
+def _rolled_back(conn: sqlite3.Connection, lock: sqlite3.Connection) -> bool:
+    # Nada se borra del journal, del inbox+journal+cuarentena ni de ``anomalies`` (hasta
+    # la retención del PR B, que tendrá que mover esta marca): lo que había al último
+    # cierre limpio tiene que seguir, con el mismo eslabón en la misma fila. Un WAL viejo
+    # repuesto, una copia vieja de la base o un ``DELETE`` de evidencia lo bajan
+    # (ADV-0004-01, 02 y 04). Quien reescriba también ``<base>.writer`` lo esquiva: es la
+    # manipulación deliberada que cierra el MAC del Sprint 7 (T29).
+    mark = lock.execute(_SQL_HIGH_WATER).fetchone()
+    if mark is None:
+        return False
+    rows, chain, received, anomalies = int(mark[0]), str(mark[1]), int(mark[2]), int(mark[3])
+    now_rows, _, now_received, now_anomalies = _high_water(conn)
+    at = conn.execute(_SQL_CHAIN_AT, (rows - 1,)).fetchone() if rows else (_GENESIS,)
+    return (
+        now_rows < rows
+        or now_received < received
+        or now_anomalies < anomalies
+        or at is None
+        or str(at[0]) != chain
+    )
 
 
 def _configure(conn: sqlite3.Connection) -> None:

@@ -19,7 +19,6 @@ from uuid import UUID
 import pytest
 
 from _support.events import BOOT, make_event
-from guardian_adapters.simulated import SIMULATION_IDENTITY, SimulatedSensorSource
 from guardian_adapters.sqlite_store import (
     JournalCorrupted,
     ReceiptStatus,
@@ -30,10 +29,7 @@ from guardian_adapters.sqlite_store import (
     _translate,
 )
 from guardian_contracts import parse_event, serialize_event
-from guardian_domain.clock import VirtualClock
-from guardian_domain.ids import DeterministicIdGenerator
 from guardian_edge.ingest import IngestPipeline
-from guardian_edge.runner import EPOCH
 
 ROOT = Path(__file__).resolve().parents[2]
 PANIC = {"input_id": "panic-1", "mode": "silent"}
@@ -255,25 +251,10 @@ def test_adv57_extended_result_codes_are_classified(code: int, expected: type) -
 
 
 # ---------------------------------------------------------------- ADV-0003-58
-
-
-def test_adv58_reused_sequence_does_not_hide_a_panic(tmp_path: Path) -> None:
-    """Primero-gana: si la secuencia de un ``panic.pressed`` ya está ocupada (fuente que
-    arranca con ``first_sequence`` por defecto 0, o una fuente que se adelanta), el pánico
-    real es ``CONFLICT`` y nunca entra al journal que leerá el reducer."""
-    db = tmp_path / "journal.sqlite3"
-    with SqliteEventStore.open(db, boot_id=BOOT) as store:
-        store.receive_many([make_event(s) for s in range(3)])
-        store.process_inbox()
-        ids = DeterministicIdGenerator(99)
-        source = SimulatedSensorSource(SIMULATION_IDENTITY, VirtualClock(EPOCH), ids)
-        panic = source.emit("panic.pressed", PANIC, "simulation")
-        receipt = store.receive(panic)
-        store.process_inbox()
-        journal = [e.event_type for e in store.replay()]
-    assert receipt.status is not ReceiptStatus.CONFLICT or "panic.pressed" in journal, (
-        "un P0 genuino quedó fuera del journal por una secuencia repetida"
-    )
+# Reemplazado por decisión de ian (2026-11-13): el contrato cambió (ADR-0014 §4). El test
+# original está literal en docs/revisiones/PR-0004/test_adv58_original.py.txt y su reemplazo,
+# escrito por el adversario del PR #4, es
+# tests/adversarial/test_adv_0004_cde.py::test_adv58_conflicting_panic_is_never_lost_silently.
 
 
 # ---------------------------------------------------------------- ADV-0003-59
