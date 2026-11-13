@@ -21,9 +21,9 @@ El crecimiento de RSS de P1 en 60 s queda cerca del límite del 5 %: en 60 s el 
 
 | Medición | Resultado |
 |---|---|
-| Inundación de 5 000 `identity.failed` (lotes de 50) | 1 777 a 1 928 ev/s; 4 980 agregados y 20 guardados; 7 990 B lógicos; base más WAL ≈ 1,06 MB |
+| Inundación de 5 000 `identity.failed` (lotes de 50) | 1 777 a 1 928 ev/s (1 819 tras las correcciones de la revisión); 4 980 agregados y 20 guardados; 7 990 B lógicos; base más WAL ≈ 1,06 MB |
 | 2 000 latidos guardados | 999 780 B lógicos; base 1,98 MB (1,98 B por byte lógico); WAL 4,69 MB |
-| Compactar esos 2 000 latidos | 1,19 s; lo lógico vuelve a 0 B (quedan las lápidas) |
+| Compactar esos 2 000 latidos | 1,39 s; lo lógico vuelve a 0 B y las filas se borran: tras compactar, el journal ocupa unas 3 páginas y la base queda en el piso del esquema, unos 190 KB (una página por tabla o índice; medido con `dbstat` en ADV-0005-09). Antes, con lápidas, la base seguía en 1,85 MB |
 
 **Para dimensionar `total_bytes`:**
 

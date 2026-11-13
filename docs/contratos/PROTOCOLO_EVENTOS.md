@@ -69,7 +69,15 @@ Reglas del contrato:
 
 ## 3. Persistencia y sincronización
 
-1. El adaptador valida el evento, lo escribe en el inbox y responde ACK a la fuente **solo después del commit**.
+1. El adaptador valida el evento, lo escribe en el inbox y responde ACK a la fuente **solo después del commit**. El recibo tiene uno de cinco estados (ADR-0012), y la fuente actúa así:
+
+   | Estado | ¿Es ACK? | Qué hace la fuente |
+   |---|---|---|
+   | `accepted` | Sí | Lo descarta: quedó en el inbox con commit. |
+   | `duplicate` | Sí | Lo descarta: ya estaba (guardado, agregado o un latido compactado). |
+   | `aggregated` | Sí | Lo descarta: quedó contado en la ventana de su inundación, sin fila propia, y llega al journal dentro del resumen (`payload.aggregate`). |
+   | `conflict` | Sí, sin reintento | Lo descarta: reusa un `event_id` o una secuencia, o trae un `payload.aggregate` que solo el store emite. Queda como anomalía o en su contador. |
+   | `refused` | **No** | Lo conserva y lo vuelve a ofrecer más tarde con la misma secuencia: no hubo espacio para su clase. `next_sequence` no avanza. |
 2. En una sola transacción: append al journal, actualización de proyecciones y escritura en el outbox.
 3. El cliente de sincronización envía lotes desde el outbox con backoff exponencial con jitter y cola acotada.
 4. La nube acepta `event_id` de forma idempotente y responde un ACK por evento (`accepted`, `duplicate`, `rejected` con razón).

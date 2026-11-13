@@ -170,3 +170,20 @@ def test_stop_marker_in_middle_of_batch_drains_what_came_before(
     pipeline.start()
     pipeline._thread.join(5)  # type: ignore[union-attr]
     assert pipeline.persisted == 2
+
+
+def test_refused_is_not_counted_as_persisted(tmp_path: Path) -> None:
+    from guardian_contracts import serialize_event
+    from guardian_domain.retention import RetentionPolicy
+
+    first = make_event(0)
+    policy = RetentionPolicy(total_bytes=len(serialize_event(first)))
+    with SqliteEventStore.open(tmp_path / "r.sqlite3", boot_id=BOOT, policy=policy) as store:
+        pipeline = IngestPipeline(store, capacity=4, batch_size=4)
+        receipts: list[Receipt] = []
+        pipeline.start()
+        assert pipeline.offer(first, receipts.append)
+        assert pipeline.offer(make_event(1), receipts.append)
+        pipeline.stop()
+        assert [r.status for r in receipts] == [ReceiptStatus.ACCEPTED, ReceiptStatus.REFUSED]
+        assert (pipeline.persisted, pipeline.refused) == (1, 1)

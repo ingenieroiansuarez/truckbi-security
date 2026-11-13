@@ -30,6 +30,10 @@ VALID = [
     json.loads(p.read_text("utf-8"))
     for p in sorted((ROOT / "packages/contracts/examples/valid").glob("*.json"))
 ]
+# Un ``payload.aggregate`` solo lo emite el store al cerrar una ventana (ADR-0012): si llega
+# de una fuente es un resumen falsificado y no entra al journal (ADV-0005-57).
+SUMMARIES = [e for e in VALID if "aggregate" in e["payload"]]
+VALID = [e for e in VALID if "aggregate" not in e["payload"]]
 
 
 @pytest.fixture
@@ -59,6 +63,17 @@ def test_any_valid_event_round_trips_byte_for_byte(
         assert serialize_event(replayed[0]) != serialize_event(event)
     else:
         assert serialize_event(replayed[0]) == serialize_event(event)
+
+
+@pytest.mark.parametrize("index", range(len(SUMMARIES)))
+def test_a_summary_from_a_source_never_reaches_the_journal(
+    store: SqliteEventStore, index: int
+) -> None:
+    assert SUMMARIES, "los ejemplos válidos tienen que incluir resúmenes"
+    event = validate_event(SUMMARIES[index])
+    assert store.receive(event).status is ReceiptStatus.CONFLICT
+    store.process_inbox()
+    assert list(store.replay()) == []
 
 
 @pytest.mark.parametrize(

@@ -18,7 +18,11 @@
       "first_occurred_at": "2026-11-12T21:00:05Z",
       "last_occurred_at": "2026-11-12T21:06:40Z",
       "window_started_at": "2026-11-12T21:00:00Z",
-      "window_s": 600
+      "window_s": 600,
+      "sensor_ids": [
+        "enclosure-1"
+      ],
+      "other_sensor_events": 0
     }
   }
 }

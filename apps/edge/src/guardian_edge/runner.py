@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -191,7 +191,11 @@ class _Run:
         self.store.process_inbox()
         if receipt.status is ReceiptStatus.CONFLICT:
             self.conflicts += 1
-        elif receipt.status is ReceiptStatus.AGGREGATED:
+        elif receipt.status is ReceiptStatus.AGGREGATED or (
+            # La re-entrega de un agregado cuyo ACK se perdió (crash después del commit) es
+            # ``DUPLICATE``: sigue contado en su resumen, no en el journal (ADV-0005-58).
+            receipt.status is ReceiptStatus.DUPLICATE and self.store.is_aggregated(event.event_id)
+        ):
             self.aggregated.add(receipt.event_id)
         elif receipt.status is not ReceiptStatus.REFUSED:
             self.acked.add(receipt.event_id)
@@ -266,13 +270,20 @@ def _deliver_all(run: _Run) -> None:
 def _checks(run: _Run, journal: tuple[GuardianEvent, ...], integrity_ok: bool) -> JournalChecks:
     ids = [e.event_id for e in journal]
     keys = [(e.device_id, e.sequence) for e in journal]
+    # Un ``AGGREGATED`` es un ACK: tiene que estar contado en algún resumen (ADV-0005-54).
+    summarized = sum(_summary_count(e) for e in journal)
     return JournalChecks(
-        lost=len(run.acked - run.aggregated - set(ids)),
+        lost=len(run.acked - run.aggregated - set(ids)) + max(0, len(run.aggregated) - summarized),
         duplicated=len(ids) - len(set(ids)),
         in_sequence_order=keys == sorted(keys) and len(keys) == len(set(keys)),
         integrity_ok=integrity_ok,
         conflicts=run.conflicts,
     )
+
+
+def _summary_count(event: GuardianEvent) -> int:
+    aggregate = event.payload.get("aggregate")
+    return int(str(aggregate["count"])) if isinstance(aggregate, Mapping) else 0
 
 
 @contextmanager
@@ -310,6 +321,9 @@ def _replay(
     # vería el edge al arrancar de nuevo.
     try:
         with SqliteEventStore.open(db, boot_id=ids.next_uuid(), clock=clock) as reopened:
+            # Al arrancar, el store cierra las ventanas abiertas: sus resúmenes llegan al
+            # journal como lo haría el edge (ADV-0005-54).
+            reopened.process_inbox()
             journal = tuple(reopened.replay())
             # Un evento con ACK que fue a cuarentena no está en el journal: no es íntegro.
             intact = not reopened.quarantined()

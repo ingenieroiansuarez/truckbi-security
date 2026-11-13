@@ -136,8 +136,10 @@ _SQL_ANOMALY_DIGESTS = "SELECT raw_sha256 FROM anomalies ORDER BY id LIMIT ?"
 _SQL_RECEIVED = (
     "SELECT (SELECT count(*) FROM journal) + (SELECT count(*) FROM inbox) "
     "+ (SELECT count(*) FROM quarantine) "
-    "+ (SELECT coalesce(max(value), 0) FROM totals WHERE name = 'aggregated')"
+    "+ (SELECT coalesce(max(value), 0) FROM totals WHERE name = 'aggregated') "
+    "+ (SELECT coalesce(sum(heartbeats), 0) FROM journal_gaps)"
 )
+_SQL_ROWS_BEFORE = "SELECT count(*) FROM journal WHERE position < ?"
 _SQL_CHAIN_AT = "SELECT chain FROM journal ORDER BY position LIMIT 1 OFFSET ?"
 _SQL_JOURNAL_WAL = "PRAGMA journal_mode=WAL"
 _SQL_SYNCHRONOUS_FULL = "PRAGMA synchronous=FULL"
@@ -186,7 +188,9 @@ _SQL_INSERT_ANOMALY = (
     "VALUES (?, ?, ?, ?, ?, ?, ?)"
 )
 _SQL_COUNT_INBOX = "SELECT count(*) FROM inbox"
-_SQL_COUNT_JOURNAL = "SELECT count(*) FROM journal WHERE compacted = 0"
+_SQL_COUNT_JOURNAL = "SELECT count(*) FROM journal"
+_FORGED_SUMMARY = "forged_summary"
+HEARTBEAT = "device.heartbeat"
 _SQL_NEXT_SEQUENCE = (
     "SELECT coalesce(max(next_sequence), 0) FROM devices WHERE device_id = ? AND device_epoch = ?"
 )
@@ -225,24 +229,34 @@ _SQL_LAST_KEPT = (
     "UNION ALL SELECT sequence FROM quarantine WHERE device_id = d.device_id "
     "AND device_epoch = d.device_epoch "
     "UNION ALL SELECT high FROM aggregated_ranges WHERE device_id = d.device_id "
+    "AND device_epoch = d.device_epoch "
+    "UNION ALL SELECT high FROM compacted_ranges WHERE device_id = d.device_id "
     "AND device_epoch = d.device_epoch)) FROM devices AS d"
 )
 _SQL_ROW_AT = "SELECT raw, raw_sha256 FROM journal WHERE position = ?"
 _SQL_DELETE_INBOX = "DELETE FROM inbox WHERE arrival = ?"
 _SQL_REPLAY_ALL = (
     "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal "
-    "WHERE compacted = 0 ORDER BY device_id, device_epoch, sequence"
+    "ORDER BY device_id, device_epoch, sequence"
 )
 _SQL_REPLAY_DEVICE = (
     "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal "
-    "WHERE compacted = 0 AND device_id = ? ORDER BY device_id, device_epoch, sequence"
+    "WHERE device_id = ? ORDER BY device_id, device_epoch, sequence"
 )
-# Una lápida solo puede ser un latido, y los resúmenes tienen que contar todas (ADR-0012).
-_SQL_BAD_TOMBSTONES = (
-    "SELECT count(*) FROM journal WHERE compacted = 1 "
-    "AND NOT (event_type = 'device.heartbeat' AND priority = 'P2')"
+# Tramos de latidos compactados (ADR-0012): la cadena del journal salta cada tramo, y los
+# resúmenes y las compactaciones tienen que contar exactamente los latidos borrados.
+_SQL_GAPS = "SELECT first_position, last_position, heartbeats, chain FROM journal_gaps"
+_SQL_GAP_HEARTBEATS = "SELECT coalesce(sum(heartbeats), 0) FROM journal_gaps"
+_SQL_COMPACTED_HEARTBEATS = "SELECT coalesce(sum(heartbeats), 0) FROM compactions"
+_SQL_ROWS_IN_GAPS = (
+    "SELECT count(*) FROM journal AS j JOIN journal_gaps AS g "
+    "ON j.position BETWEEN g.first_position AND g.last_position"
 )
-_SQL_TOMBSTONES = "SELECT count(*) FROM journal WHERE compacted = 1"
+_SQL_IN_JOURNAL = (
+    "SELECT 1 FROM journal WHERE event_id = (SELECT event_id FROM inbox WHERE arrival = ?) "
+    "OR (device_id, device_epoch, sequence) = "
+    "(SELECT device_id, device_epoch, sequence FROM inbox WHERE arrival = ?)"
+)
 _SQL_SUMMARIZED = "SELECT coalesce(sum(count), 0) FROM heartbeat_summaries"
 _SQL_USAGE_BACKFILL = (
     "SELECT 'journal', event_type, length(raw) FROM journal "
@@ -418,10 +432,22 @@ MIGRATIONS: tuple[Migration, ...] = (
         4,
         "retention_budget_flood_compaction",
         """
-        ALTER TABLE journal ADD COLUMN compacted INTEGER NOT NULL DEFAULT 0
-            CHECK (compacted IN (0, 1));
         CREATE INDEX journal_heartbeats ON journal (position)
-            WHERE event_type = 'device.heartbeat' AND compacted = 0;
+            WHERE event_type = 'device.heartbeat';
+        CREATE TABLE journal_gaps (
+            first_position INTEGER PRIMARY KEY,
+            last_position INTEGER NOT NULL,
+            heartbeats INTEGER NOT NULL CHECK (heartbeats >= 1),
+            chain TEXT NOT NULL,
+            CHECK (last_position >= first_position)
+        ) STRICT;
+        CREATE TABLE compacted_ranges (
+            device_id TEXT NOT NULL,
+            device_epoch INTEGER NOT NULL,
+            low INTEGER NOT NULL,
+            high INTEGER NOT NULL CHECK (high >= low),
+            PRIMARY KEY (device_id, device_epoch, low)
+        ) STRICT;
         CREATE TABLE usage (
             bucket TEXT PRIMARY KEY,
             bytes INTEGER NOT NULL CHECK (bytes >= 0)
@@ -440,6 +466,19 @@ MIGRATIONS: tuple[Migration, ...] = (
             first_raw BLOB,
             first_occurred_us INTEGER,
             last_occurred_us INTEGER,
+            sensors TEXT NOT NULL DEFAULT '[]',
+            other_sensor_events INTEGER NOT NULL DEFAULT 0 CHECK (other_sensor_events >= 0),
+            blocked INTEGER NOT NULL DEFAULT 0 CHECK (blocked IN (0, 1)),
+            stored_sensors TEXT NOT NULL DEFAULT '[]',
+            PRIMARY KEY (event_type, reason)
+        ) STRICT;
+        CREATE TABLE flood_quota (
+            event_type TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            started_us INTEGER NOT NULL,
+            window_s INTEGER NOT NULL CHECK (window_s >= 1),
+            stored INTEGER NOT NULL CHECK (stored >= 0),
+            stored_sensors TEXT NOT NULL DEFAULT '[]',
             PRIMARY KEY (event_type, reason)
         ) STRICT;
         CREATE TABLE aggregated_receipts (
@@ -472,7 +511,7 @@ MIGRATIONS: tuple[Migration, ...] = (
             PRIMARY KEY (device_id, device_epoch, window_start_us)
         ) STRICT;
         CREATE TABLE compactions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id INTEGER PRIMARY KEY CHECK (id >= 1),
             boot_id TEXT NOT NULL,
             heartbeats INTEGER NOT NULL CHECK (heartbeats >= 1),
             freed_bytes INTEGER NOT NULL CHECK (freed_bytes >= 0)
@@ -942,20 +981,44 @@ class SqliteEventStore:
             if (seen if isinstance(seen, str) else str(seen[0])) == digest:
                 return Receipt(event.event_id, ReceiptStatus.DUPLICATE)
             return self._anomaly(conn, "event_id_reused", event, raw)
-        key = (event.device_id, DEVICE_EPOCH, event.sequence)
-        slot = _retention.aggregated_slot(conn, key)
-        flood = event.event_type in FLOOD_REASON_FIELD
-        if slot == "old" and flood:
-            # Re-entrega muy tardía de un agregado, o una secuencia reusada: no se puede
-            # distinguir. Se cuenta, nunca se suma otra vez al resumen.
-            conn.execute(_SQL_COUNT_OVERFLOW, ("sequence_reused", event.device_id))
+        if "aggregate" in event.payload:
+            # Un resumen solo lo produce el store al cerrar una ventana: uno que llega de
+            # una fuente es falso (ADV-0005-57). Se cuenta, no se guarda.
+            # Con alcance ``*``: el ``device_id`` lo elige quien envía (ADV-0005-13).
+            conn.execute(_SQL_COUNT_OVERFLOW, (_FORGED_SUMMARY, _ANY_DEVICE))
             return Receipt(event.event_id, ReceiptStatus.CONFLICT)
-        if slot is not None or conn.execute(_SQL_SEQUENCE_TAKEN, key + key).fetchone():
-            return self._anomaly(conn, "sequence_reused", event, raw)
+        key = (event.device_id, DEVICE_EPOCH, event.sequence)
+        taken = self._sequence_taken(conn, event, raw, key)
+        if taken is not None:
+            return taken
         status = self._admit(conn, event, raw, digest, key)
         if status is not ReceiptStatus.REFUSED:
             conn.execute(_SQL_UPSERT_DEVICE, (event.device_id, DEVICE_EPOCH, event.sequence + 1))
         return Receipt(event.event_id, status)
+
+    def _sequence_taken(
+        self,
+        conn: sqlite3.Connection,
+        event: GuardianEvent,
+        raw: bytes,
+        key: tuple[str, int, int],
+    ) -> Receipt | None:
+        """Recibo si la secuencia ya es de otro evento (guardado, agregado o compactado)."""
+        slot = _retention.aggregated_slot(conn, key)
+        if slot == "old" and event.event_type in FLOOD_REASON_FIELD:
+            # Re-entrega muy tardía de un agregado, o una secuencia reusada: no se puede
+            # distinguir. Se cuenta, nunca se suma otra vez al resumen.
+            conn.execute(_SQL_COUNT_OVERFLOW, ("sequence_reused", event.device_id))
+            return Receipt(event.event_id, ReceiptStatus.CONFLICT)
+        if _retention.compacted_slot(conn, key):
+            # La secuencia es de un latido compactado: otra entrega del latido es
+            # ``DUPLICATE`` (ya está en su resumen); otro tipo la está reusando.
+            if event.event_type == HEARTBEAT:
+                return Receipt(event.event_id, ReceiptStatus.DUPLICATE)
+            return self._anomaly(conn, "sequence_reused", event, raw)
+        if slot is not None or conn.execute(_SQL_SEQUENCE_TAKEN, key + key).fetchone():
+            return self._anomaly(conn, "sequence_reused", event, raw)
+        return None
 
     def _admit(
         self,
@@ -971,10 +1034,24 @@ class SqliteEventStore:
             stored = _retention.window_for(
                 conn, self._policy, event.event_type, reason, self._clock.now()
             )
-            if stored >= self._policy.flood_individual_limit or not self._fits(cls, raw):
-                _retention.count_aggregated(conn, event, raw, digest, key)
+            # El primer ``tamper.detected`` de un sensor que la ventana no guardó entra uno a
+            # uno aunque N ya se llenó: una cámara de carga tapada no se esconde detrás de
+            # una inundación de la de cabina (ADV-0005-55). Hasta ``SENSOR_CAP`` por ventana.
+            fresh = _retention.fresh_sensor(conn, event, reason)
+            full = stored >= self._policy.flood_individual_limit and not fresh
+            if full or not self._fits(cls, raw):
+                # Un agregado paga del espacio general las filas que crea (``devices`` de un
+                # dispositivo nuevo y un rango nuevo); sin espacio es ``REFUSED``
+                # (ADV-0005-53 y ADV-0005-07).
+                overhead = _retention.aggregation_overhead(conn, key)
+                if overhead > 0 and not _retention.fits(
+                    conn, self._policy, cls, overhead, self._boot_id
+                ):
+                    _retention.count_refused(conn)
+                    return ReceiptStatus.REFUSED
+                _retention.count_aggregated(conn, event, raw, (key, digest), overhead)
                 return ReceiptStatus.AGGREGATED
-            _retention.count_stored(conn, event.event_type, reason)
+            _retention.count_stored(conn, event, reason)
         elif not self._fits(cls, raw):
             _retention.count_refused(conn)
             return ReceiptStatus.REFUSED
@@ -1077,12 +1154,17 @@ class SqliteEventStore:
                 events.append(event)
         return PriorityEvidence(tuple(events), damaged, self._rolled_back)
 
+    def is_aggregated(self, event_id: UUID) -> bool:
+        """¿Ese evento se confirmó como ``AGGREGATED``? (entre los últimos
+        ``AGGREGATED_RECEIPTS``). Sirve a quien recibe un ``DUPLICATE`` de una re-entrega."""
+        return bool(self._read(lambda c: _retention.aggregated_receipt(c, str(event_id))))
+
     def budget(self) -> BudgetState:
         """Uso del presupuesto y señal de salud (``degraded``) para el reducer."""
         with self._mutex:
             conn = self._live()
             try:
-                return _retention.budget(conn, self._policy, self._clock.now())
+                return _retention.budget(conn, self._policy)
             except sqlite3.Error as exc:
                 raise _translate(exc) from None
 
@@ -1196,8 +1278,9 @@ def _check_mark(conn: sqlite3.Connection, lock: sqlite3.Connection) -> bool:
 
 
 def _rolled_back(conn: sqlite3.Connection, lock: sqlite3.Connection) -> bool:
-    # Nada se borra del journal, del inbox+journal+cuarentena ni de ``anomalies`` (hasta
-    # la retención del PR B, que tendrá que mover esta marca): lo que había en la última
+    # Del journal solo se borran latidos compactados, que siguen contando en sus tramos
+    # (``journal_gaps``, ADV-0005-09); del inbox+journal+cuarentena y de ``anomalies`` no se
+    # borra nada más: lo que había en la última
     # apertura o cierre limpio tiene que seguir, con el mismo eslabón en la misma fila y las
     # mismas anomalías. Un WAL viejo repuesto, una copia vieja de la base o un ``DELETE`` o
     # ``UPDATE`` de evidencia lo bajan (ADV-0004-01, 02 y 04; N-01). Quien reescriba
@@ -1209,14 +1292,39 @@ def _rolled_back(conn: sqlite3.Connection, lock: sqlite3.Connection) -> bool:
     rows, chain, received = int(mark[0]), str(mark[1]), int(mark[2])
     anomalies = (int(mark[3]), str(mark[4]))
     now_rows, _, now_received, _, _ = _high_water(conn)
-    at = conn.execute(_SQL_CHAIN_AT, (rows - 1,)).fetchone() if rows else (_GENESIS,)
+    at = _chain_at(conn, rows) if rows else _GENESIS
     return (
         now_rows < rows
         or now_received < received
         or _anomaly_chain(conn, anomalies[0]) != anomalies
-        or at is None
-        or str(at[0]) != chain
+        or (at is not _INSIDE_GAP and at != chain)
     )
+
+
+_INSIDE_GAP = "inside-gap"
+
+
+def _chain_at(conn: sqlite3.Connection, ordinal: int) -> str | None:
+    """Eslabón de la ``ordinal``-ésima fila que entró al journal, contando las que la
+    compactación borró. ``None`` si esa fila no existe; ``_INSIDE_GAP`` si la fila es un
+    latido compactado en medio de su tramo: el eslabón ya no está, y la base tiene una
+    compactación posterior a la marca, así que no es una copia vieja (ADV-0005-09)."""
+    gaps = sorted(
+        (int(first), int(beats), str(after))
+        for first, _last, beats, after in conn.execute(_SQL_GAPS).fetchall()
+    )
+    beats_before = 0
+    for first, beats, after in gaps:
+        rows_before = int(conn.execute(_SQL_ROWS_BEFORE, (first,)).fetchone()[0])
+        if rows_before + beats_before >= ordinal:
+            break
+        beats_before += beats
+        if rows_before + beats_before == ordinal:
+            return after
+        if rows_before + beats_before > ordinal:
+            return _INSIDE_GAP
+    row = conn.execute(_SQL_CHAIN_AT, (ordinal - beats_before - 1,)).fetchone()
+    return None if row is None else str(row[0])
 
 
 def _configure(conn: sqlite3.Connection) -> None:
@@ -1281,6 +1389,7 @@ def _move_inbox(conn: sqlite3.Connection, limit: int | None, boot_id: UUID) -> i
     for arrival, raw, digest in rows:
         try:
             event = _decode(bytes(raw), digest)
+            _check_not_in_journal(conn, arrival)
         except JournalCorrupted as exc:
             # La fila dañada se aparta con sus bytes; las que vienen detrás siguen.
             conn.execute(_SQL_MOVE_TO_QUARANTINE, (str(exc), str(boot_id), arrival))
@@ -1297,6 +1406,13 @@ def _move_inbox(conn: sqlite3.Connection, limit: int | None, boot_id: UUID) -> i
     return moved
 
 
+def _check_not_in_journal(conn: sqlite3.Connection, arrival: int) -> None:
+    # Nunca debería pasar (el inbox deduplica contra el journal), pero si pasa no traba el
+    # inbox entero: la fila se aparta (ADV-0005-50).
+    if conn.execute(_SQL_IN_JOURNAL, (arrival, arrival)).fetchone() is not None:
+        raise JournalCorrupted("el evento ya está en el journal")
+
+
 def _sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
@@ -1309,9 +1425,18 @@ def _verify_chain(reader: sqlite3.Connection) -> None:
     head = reader.execute(_SQL_HEAD).fetchone()
     expected = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
     count, chain = 0, _GENESIS
+    # Los tramos compactados (pocos: uno por cada fila que no es latido) en orden; la
+    # cadena retoma donde terminó cada tramo (ADV-0005-09).
+    gaps = sorted(
+        (int(first), int(last), int(beats), str(after))
+        for first, last, beats, after in reader.execute(_SQL_GAPS).fetchall()
+    )
     cursor = reader.execute(_SQL_CHAIN)
     while rows := cursor.fetchmany(_READ_CHUNK):
         for position, digest, stored in rows:
+            while gaps and gaps[0][0] < position:
+                _first, _last, beats, chain = gaps.pop(0)
+                count += beats
             chain = _link(chain, digest)
             if stored != chain:
                 # Primero se diagnostica la fila (huella o contrato); si está bien, lo que
@@ -1320,6 +1445,8 @@ def _verify_chain(reader: sqlite3.Connection) -> None:
                 _decode(bytes(raw), row_digest)
                 raise JournalCorrupted("la cadena del journal no coincide")
             count += 1
+    for _first, _last, beats, after in gaps:
+        count, chain = count + beats, after
     if (count, chain) != expected:
         raise JournalCorrupted("la cadena del journal no coincide")
 
@@ -1344,20 +1471,25 @@ def _verify_last_sequences(reader: sqlite3.Connection) -> None:
             raise JournalCorrupted("falta el último evento aceptado de un dispositivo")
 
 
-def _verify_tombstones(reader: sqlite3.Connection) -> None:
-    # Volver lápida un evento que no es latido lo saca del replay sin romper la cadena: se
-    # detecta por el tipo y porque los resúmenes cuentan exactamente las lápidas.
-    bad = int(reader.execute(_SQL_BAD_TOMBSTONES).fetchone()[0])
-    tombstones = int(reader.execute(_SQL_TOMBSTONES).fetchone()[0])
+def _verify_gaps(reader: sqlite3.Connection) -> None:
+    # Un tramo compactado no puede tapar filas que siguen en el journal, y lo que borró
+    # tiene que ser exactamente lo que cuentan los resúmenes de latidos y las compactaciones.
+    # Límite (ADR-0014 §11, R23, ADV-0005-51): la cadena no tiene clave y lo borrado no se
+    # puede recalcular, así que quien escribe la base puede borrar cualquier fila, meterla en
+    # un tramo y ajustar las cuentas sin calcular hashes. Esa garantía llega con la firma
+    # del journal (MAC del Sprint 7); lo decide ian.
+    gaps = int(reader.execute(_SQL_GAP_HEARTBEATS).fetchone()[0])
     summarized = int(reader.execute(_SQL_SUMMARIZED).fetchone()[0])
-    if bad or tombstones != summarized:
-        raise JournalCorrupted("una fila compactada del journal no es un latido resumido")
+    logged = int(reader.execute(_SQL_COMPACTED_HEARTBEATS).fetchone()[0])
+    covered = int(reader.execute(_SQL_ROWS_IN_GAPS).fetchone()[0])
+    if covered or not gaps == summarized == logged:
+        raise JournalCorrupted("los latidos compactados no coinciden con sus resúmenes")
 
 
 def _read_journal(reader: sqlite3.Connection, device_id: str | None) -> Iterator[GuardianEvent]:
     _verify_chain(reader)
     _verify_last_sequences(reader)
-    _verify_tombstones(reader)
+    _verify_gaps(reader)
     if device_id is None:
         cursor = reader.execute(_SQL_REPLAY_ALL)
     else:

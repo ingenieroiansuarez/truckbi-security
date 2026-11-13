@@ -1000,7 +1000,7 @@
           ]
         },
         "aggregate": {
-          "$ref": "#/$defs/aggregate"
+          "$ref": "#/$defs/aggregate_tamper"
         }
       }
     },
@@ -1734,7 +1734,7 @@
     "aggregate": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Resumen sin pérdida de una ventana desbordada (ADR-0012, T25). Desde schema 1.1. Lo emite el edge al cerrar la ventana o al arrancar; first_occurred_at <= last_occurred_at lo garantiza el emisor.",
+      "description": "Resumen sin pérdida de una ventana desbordada (ADR-0012, T25). Desde schema 1.1. Lo emite solo el store del edge al cerrar la ventana o al arrancar; first_occurred_at <= last_occurred_at lo garantiza el emisor.",
       "required": [
         "count",
         "first_occurred_at",
@@ -1761,6 +1761,55 @@
           "type": "integer",
           "minimum": 60,
           "maximum": 86400
+        }
+      }
+    },
+    "aggregate_tamper": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Resumen de una ventana de tamper.detected (ADR-0012, T25). Igual que aggregate más los sensores de los eventos agregados (hasta 32) y cuántos eventos vinieron de otros sensores (ADV-0005-55). Lo emite solo el store del edge.",
+      "required": [
+        "count",
+        "first_occurred_at",
+        "last_occurred_at",
+        "window_started_at",
+        "window_s",
+        "sensor_ids",
+        "other_sensor_events"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "first_occurred_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "last_occurred_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "window_started_at": {
+          "$ref": "#/$defs/utc"
+        },
+        "window_s": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        },
+        "sensor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "other_sensor_events": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
         }
       }
     }

@@ -49,10 +49,20 @@ ANOMALIES_BUCKET = "anomalies"
 SUMMARY_VERSION = "1.1"
 _TOTAL_AGGREGATED = "aggregated"
 _TOTAL_REFUSED = "refused"
+_TOTAL_RANGES_DROPPED = "ranges_dropped"
 _HEARTBEAT = "device.heartbeat"
 _STATE_FIELDS = ("security_state", "connectivity_state", "power_state", "health_state")
 # Espacio de nombres del ``event_id`` del resumen: determinista a partir del primer agregado.
 _SUMMARY_NAMESPACE = UUID("6b0e7a52-1f8e-4c1a-9d3b-2a7c5e4f1b90")
+# Sensores distintos que un resumen de ``tamper.detected`` nombra (ADV-0005-55).
+SENSOR_CAP = 32
+# Costo lógico de una fila nueva de ``devices`` creada por un agregado: con ``device_id``
+# inventados esa tabla crecería con cada ACK, así que entra al presupuesto (ADV-0005-53).
+ROW_COST = 64
+# Rangos de secuencias agregadas por dispositivo; al tope se descarta el más viejo
+# (ADV-0005-53, 14 y 15).
+RANGE_CAP = 256
+GENESIS = "0" * 64
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICRO = timedelta(microseconds=1)
 _SECOND_US = 1_000_000
@@ -71,12 +81,48 @@ _SQL_ADD_TOTAL = (
 )
 _SQL_WINDOWS = (
     "SELECT event_type, reason, started_us, window_s, stored, aggregated, first_raw, "
-    "first_occurred_us, last_occurred_us FROM flood_windows ORDER BY event_type, reason"
+    "first_occurred_us, last_occurred_us, sensors, other_sensor_events, blocked, "
+    "stored_sensors FROM flood_windows ORDER BY event_type, reason"
 )
+_SQL_SENSORS = (
+    "SELECT sensors, other_sensor_events FROM flood_windows WHERE event_type = ? AND reason = ?"
+)
+_SQL_SET_SENSORS = (
+    "UPDATE flood_windows SET sensors = ?, other_sensor_events = ? "
+    "WHERE event_type = ? AND reason = ?"
+)
+_SQL_STORED_SENSORS = "SELECT stored_sensors FROM flood_windows WHERE event_type = ? AND reason = ?"
+_SQL_SET_STORED_SENSORS = (
+    "UPDATE flood_windows SET stored_sensors = ? WHERE event_type = ? AND reason = ?"
+)
+_SQL_BLOCK_WINDOW = "UPDATE flood_windows SET blocked = 1 WHERE event_type = ? AND reason = ?"
+_SQL_QUOTA = (
+    "SELECT started_us, window_s, stored, stored_sensors FROM flood_quota "
+    "WHERE event_type = ? AND reason = ?"
+)
+_SQL_KEEP_QUOTA = (
+    "INSERT OR REPLACE INTO flood_quota "
+    "(event_type, reason, started_us, window_s, stored, stored_sensors) VALUES (?, ?, ?, ?, ?, ?)"
+)
+_SQL_DROP_QUOTA = "DELETE FROM flood_quota WHERE event_type = ? AND reason = ?"
+_SQL_FIRST_BOOT = "SELECT boot_id FROM boots ORDER BY ordinal LIMIT 1"
+_SQL_ID_TAKEN = (
+    "SELECT 1 FROM inbox WHERE event_id = ? UNION ALL SELECT 1 FROM journal WHERE event_id = ? "
+    "UNION ALL SELECT 1 FROM aggregated_receipts WHERE event_id = ?"
+)
+_SQL_DROP_OLDEST_RANGE = (
+    "DELETE FROM aggregated_ranges WHERE device_id = ? AND device_epoch = ? AND low = "
+    "(SELECT min(low) FROM aggregated_ranges WHERE device_id = ? AND device_epoch = ?)"
+)
+_SQL_COUNT_RANGES = (
+    "SELECT count(*) FROM aggregated_ranges WHERE device_id = ? AND device_epoch = ?"
+)
+_SQL_DEVICE_KNOWN = "SELECT 1 FROM devices WHERE device_id = ? AND device_epoch = ?"
 _SQL_WINDOW = "SELECT started_us, stored FROM flood_windows WHERE event_type = ? AND reason = ?"
 _SQL_OPEN_WINDOW = (
-    "INSERT INTO flood_windows (event_type, reason, started_us, window_s, stored, aggregated) "
-    "VALUES (?, ?, ?, ?, 0, 0)"
+    "INSERT INTO flood_windows "
+    "(event_type, reason, started_us, window_s, stored, aggregated, stored_sensors) "
+    "VALUES (?, ?, ?, ?, ?, 0, ?)"
 )
 _SQL_COUNT_STORED = (
     "UPDATE flood_windows SET stored = stored + 1 WHERE event_type = ? AND reason = ?"
@@ -122,9 +168,38 @@ _SQL_INSERT_SUMMARY = (
 )
 _SQL_HEARTBEATS = (
     "SELECT position, device_epoch, raw, raw_sha256 FROM journal "
-    "WHERE event_type = 'device.heartbeat' AND compacted = 0 ORDER BY position"
+    "WHERE event_type = 'device.heartbeat' ORDER BY position"
 )
-_SQL_TOMBSTONE = "UPDATE journal SET raw = X'', compacted = 1 WHERE position = ?"
+_SQL_DELETE_ROW = "DELETE FROM journal WHERE position = ? RETURNING chain"
+_SQL_KEPT_BEFORE = "SELECT coalesce(max(position), 0) FROM journal WHERE position < ?"
+_SQL_GAP_AFTER = (
+    "SELECT first_position FROM journal_gaps WHERE first_position > ? AND first_position < ?"
+)
+_SQL_EXTEND_GAP = (
+    "UPDATE journal_gaps SET last_position = ?, heartbeats = heartbeats + 1, chain = ? "
+    "WHERE first_position = ?"
+)
+_SQL_INSERT_GAP = (
+    "INSERT INTO journal_gaps (first_position, last_position, heartbeats, chain) "
+    "VALUES (?, ?, 1, ?)"
+)
+_SQL_COMPACTED_AT = (
+    "SELECT high FROM compacted_ranges WHERE device_id = ? AND device_epoch = ? AND low <= ? "
+    "ORDER BY low DESC LIMIT 1"
+)
+_SQL_COMPACTED_BELOW = (
+    "SELECT low FROM compacted_ranges WHERE device_id = ? AND device_epoch = ? AND high = ?"
+)
+_SQL_COMPACTED_ABOVE = (
+    "SELECT high FROM compacted_ranges WHERE device_id = ? AND device_epoch = ? AND low = ?"
+)
+_SQL_DELETE_COMPACTED = (
+    "DELETE FROM compacted_ranges WHERE device_id = ? AND device_epoch = ? AND low = ?"
+)
+_SQL_INSERT_COMPACTED = (
+    "INSERT INTO compacted_ranges (device_id, device_epoch, low, high) VALUES (?, ?, ?, ?)"
+)
+_SQL_LAST_COMPACTION = "SELECT coalesce(max(id), 0) FROM compactions"
 _SQL_SUMMARY_ROW = (
     "SELECT count, first_sequence, last_sequence, first_occurred_us, last_occurred_us, states "
     "FROM heartbeat_summaries WHERE device_id = ? AND device_epoch = ? AND window_start_us = ?"
@@ -134,7 +209,9 @@ _SQL_UPSERT_HEARTBEAT_SUMMARY = (
     "count, first_sequence, last_sequence, first_occurred_us, last_occurred_us, states) "
     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
-_SQL_LOG_COMPACTION = "INSERT INTO compactions (boot_id, heartbeats, freed_bytes) VALUES (?, ?, ?)"
+_SQL_LOG_COMPACTION = (
+    "INSERT INTO compactions (id, boot_id, heartbeats, freed_bytes) VALUES (?, ?, ?, ?)"
+)
 _SQL_HEARTBEAT_SUMMARIES = (
     "SELECT device_id, window_start_us, count, first_sequence, last_sequence, "
     "first_occurred_us, last_occurred_us, states FROM heartbeat_summaries "
@@ -171,6 +248,9 @@ class FloodWindow:
     started_at: datetime
     stored: int
     aggregated: int
+    # Sensores de los ``tamper.detected`` agregados hasta ahora (evidencia viva para el
+    # reducer, ADV-0005-56): hasta ``SENSOR_CAP``.
+    sensor_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,18 +333,16 @@ def total(conn: Connection, name: str) -> int:
     return int(conn.execute(_SQL_TOTAL, (name,)).fetchone()[0])
 
 
-def budget(conn: Connection, policy: RetentionPolicy, now: datetime) -> BudgetState:
+def budget(conn: Connection, policy: RetentionPolicy) -> BudgetState:
     """Estado del presupuesto en este momento."""
     by_class = dict.fromkeys([c.value for c in RetentionClass] + [ANOMALIES_BUCKET], 0)
     for bucket, size in conn.execute(_SQL_USAGE).fetchall():
         by_class[str(bucket)] = int(size)
     used_bytes = sum(by_class.values())
     general = policy.limit(RetentionClass.CONTEXT)
-    now_us = micros(now)
-    blocked = any(
-        row[5] > 0 and not _within(now_us, int(row[2]), int(row[3]))
-        for row in conn.execute(_SQL_WINDOWS).fetchall()
-    )
+    # Solo un resumen que se intentó y no cupo degrada: una ventana vencida que nadie cerró
+    # todavía no es una pérdida (ADV-0005-03).
+    blocked = any(int(row[11]) for row in conn.execute(_SQL_WINDOWS).fetchall())
     return BudgetState(
         policy,
         used_bytes,
@@ -305,29 +383,106 @@ def _within(now_us: int, started_us: int, window_s: int) -> bool:
 def window_for(
     conn: Connection, policy: RetentionPolicy, event_type: str, reason: str, now: datetime
 ) -> int:
-    """Abre la ventana de ``(event_type, reason)`` si no hay; devuelve cuántos guardó."""
+    """Abre la ventana de ``(event_type, reason)`` si no hay; devuelve cuántos guardó.
+
+    Una ventana que el arranque cerró antes de vencer deja su cuota (inicio, guardados y
+    sensores guardados):
+    la ventana nueva la retoma, así reiniciar el edge no regala N eventos más (ADV-0005-52).
+    """
     row = conn.execute(_SQL_WINDOW, (event_type, reason)).fetchone()
-    if row is None:
-        conn.execute(_SQL_OPEN_WINDOW, (event_type, reason, micros(now), policy.flood_window_s))
+    if row is not None:
+        return int(row[1])
+    started, window_s, stored, sensors = micros(now), policy.flood_window_s, 0, "[]"
+    quota = conn.execute(_SQL_QUOTA, (event_type, reason)).fetchone()
+    if quota is not None:
+        conn.execute(_SQL_DROP_QUOTA, (event_type, reason))
+        if _within(started, int(quota[0]), int(quota[1])):
+            # También los sensores ya guardados: si no, el primer evento tras el arranque
+            # parece de un sensor nuevo y entra uno a uno (kill -9 a mitad de ventana).
+            started, window_s, stored = int(quota[0]), int(quota[1]), int(quota[2])
+            sensors = str(quota[3])
+    conn.execute(_SQL_OPEN_WINDOW, (event_type, reason, started, window_s, stored, sensors))
+    return stored
+
+
+def fresh_sensor(conn: Connection, event: GuardianEvent, reason: str) -> bool:
+    """``True`` si el evento trae un ``sensor_id`` que su ventana todavía no guardó uno a uno
+    y la ventana no llegó a ``SENSOR_CAP`` sensores guardados."""
+    if "sensor_id" not in event.payload:
+        return False
+    row = conn.execute(_SQL_STORED_SENSORS, (event.event_type, reason)).fetchone()
+    sensors = list(json.loads(row[0]))
+    return str(event.payload["sensor_id"]) not in sensors and len(sensors) < SENSOR_CAP
+
+
+def count_stored(conn: Connection, event: GuardianEvent, reason: str) -> None:
+    """El evento se guardó uno a uno: cuenta para N y anota su sensor."""
+    conn.execute(_SQL_COUNT_STORED, (event.event_type, reason))
+    if fresh_sensor(conn, event, reason):
+        row = conn.execute(_SQL_STORED_SENSORS, (event.event_type, reason)).fetchone()
+        sensors = sorted([*json.loads(row[0]), str(event.payload["sensor_id"])])
+        conn.execute(_SQL_SET_STORED_SENSORS, (json.dumps(sensors), event.event_type, reason))
+
+
+def aggregation_overhead(conn: Connection, key: tuple[str, int, int]) -> int:
+    """Bytes lógicos de las filas que crearía agregar el evento: la de ``devices`` de un
+    dispositivo que nunca guardó nada (un ``device_id`` lo elige quien envía) y un rango
+    nuevo de ``aggregated_ranges`` si la secuencia no toca ninguno (ADV-0005-07)."""
+    device, epoch, sequence = key
+    cost = ROW_COST if conn.execute(_SQL_DEVICE_KNOWN, key[:2]).fetchone() is None else 0
+    return cost + ROW_COST * _new_ranges(conn, device, epoch, sequence)
+
+
+def _new_ranges(conn: Connection, device: str, epoch: int, sequence: int) -> int:
+    # Filas cobradas que suma ``_mark_range``: el primer rango de cada dispositivo no se
+    # cobra (un flujo con secuencias seguidas nunca abre otro); +1 si la secuencia abre un
+    # rango más, -1 si une dos, 0 si extiende uno o si el tope descarta el más viejo.
+    below = conn.execute(_SQL_RANGE_BELOW, (device, epoch, sequence - 1)).fetchone()
+    above = conn.execute(_SQL_RANGE_ABOVE, (device, epoch, sequence + 1)).fetchone()
+    if below is not None and above is not None:
+        return -1
+    if below is not None or above is not None:
         return 0
-    return int(row[1])
-
-
-def count_stored(conn: Connection, event_type: str, reason: str) -> None:
-    """El evento se guardó uno a uno: cuenta para N."""
-    conn.execute(_SQL_COUNT_STORED, (event_type, reason))
+    rows = int(conn.execute(_SQL_COUNT_RANGES, (device, epoch)).fetchone()[0])
+    return 1 if 0 < rows < RANGE_CAP else 0
 
 
 def count_aggregated(
-    conn: Connection, event: GuardianEvent, raw: bytes, digest: str, key: tuple[str, int, int]
+    conn: Connection,
+    event: GuardianEvent,
+    raw: bytes,
+    key_digest: tuple[tuple[str, int, int], str],
+    overhead: int,
 ) -> None:
     """Suma el evento al contador de su ventana y guarda su recibo para deduplicar."""
+    key, digest = key_digest
     at = _occurred_us(event)
-    conn.execute(_SQL_COUNT_AGGREGATED, (raw, at, at, at, at, event.event_type, reason_of(event)))
+    reason = reason_of(event)
+    conn.execute(_SQL_COUNT_AGGREGATED, (raw, at, at, at, at, event.event_type, reason))
+    if "sensor_id" in event.payload:
+        _note_sensor(conn, event.event_type, reason, str(event.payload["sensor_id"]))
     conn.execute(_SQL_INSERT_RECEIPT, (str(event.event_id), *key, digest))
     conn.execute(_SQL_PRUNE_RECEIPTS, (AGGREGATED_RECEIPTS,))
     _mark_range(conn, key)
     conn.execute(_SQL_ADD_TOTAL, (_TOTAL_AGGREGATED,))
+    # Las filas de ``devices`` y de rangos se cobran en el bucket de inundación; un rango
+    # que se funde con otro libera la suya.
+    if overhead > 0:
+        add_usage(conn, bucket_of(RetentionClass.FLOOD), overhead)
+    elif overhead < 0:
+        free_usage(conn, bucket_of(RetentionClass.FLOOD), -overhead)
+
+
+def _note_sensor(conn: Connection, event_type: str, reason: str, sensor: str) -> None:
+    row = conn.execute(_SQL_SENSORS, (event_type, reason)).fetchone()
+    sensors, others = list(json.loads(row[0])), int(row[1])
+    if sensor in sensors:
+        return
+    if len(sensors) < SENSOR_CAP:
+        sensors = sorted([*sensors, sensor])
+    else:
+        others += 1
+    conn.execute(_SQL_SET_SENSORS, (json.dumps(sensors), others, event_type, reason))
 
 
 def _mark_range(conn: Connection, key: tuple[str, int, int]) -> None:
@@ -343,6 +498,13 @@ def _mark_range(conn: Connection, key: tuple[str, int, int]) -> None:
     if above is not None:
         conn.execute(_SQL_DELETE_RANGE, (device, epoch, sequence + 1))
     conn.execute(_SQL_INSERT_RANGE, (device, epoch, low, high))
+    if int(conn.execute(_SQL_COUNT_RANGES, (device, epoch)).fetchone()[0]) > RANGE_CAP:
+        # Tope por dispositivo: se descarta el rango más viejo, nunca se funden (fundir
+        # taparía secuencias que todavía no llegaron, ADV-0005-14) ni se rechaza (el tope
+        # lleno apagaría la agregación para siempre, ADV-0005-15). Costo: una re-entrega
+        # muy tardía de ese rango, ya sin recibo, se vuelve a contar. Infla, nunca esconde.
+        conn.execute(_SQL_DROP_OLDEST_RANGE, (device, epoch, device, epoch))
+        conn.execute(_SQL_ADD_TOTAL, (_TOTAL_RANGES_DROPPED,))
 
 
 def close_windows(
@@ -354,49 +516,76 @@ def close_windows(
     every: bool = False,
 ) -> int:
     """Cierra las ventanas vencidas (todas con ``every``, al arrancar) y deja un resumen por
-    cada una con agregados. Devuelve cuántos resúmenes dejó. Un resumen que no cabe (o
-    cuyo primer agregado ya no se puede leer) deja su ventana abierta: sigue contando."""
+    cada una con agregados. Devuelve cuántos resúmenes dejó.
+
+    El resumen usa el espacio general, como los eventos que resume: nunca las sub-reservas
+    (ADR-0012, ADV-0005-52). Si no cabe, o si su primer agregado ya no se puede leer, la
+    ventana sigue abierta, contando y marcada (``degraded``). Al arrancar, una ventana que
+    todavía no vencía deja su cuota para la siguiente."""
     now_us = micros(now)
     emitted = 0
     for row in conn.execute(_SQL_WINDOWS).fetchall():
-        event_type, reason, started_us, window_s, _, aggregated = row[:6]
-        if not every and _within(now_us, int(started_us), int(window_s)):
+        event_type, reason, started_us, window_s, stored, aggregated = row[:6]
+        current = _within(now_us, int(started_us), int(window_s))
+        if not every and current:
             continue
         if int(aggregated):
-            try:
-                summary = _summary(row)
-            except (ContractViolation, ValueError):
+            raw = _summary_raw(conn, row)
+            if raw is None or not fits(conn, policy, RetentionClass.FLOOD, len(raw), boot_id):
+                conn.execute(_SQL_BLOCK_WINDOW, (event_type, reason))
                 continue
-            raw = serialize_event(summary)
-            if not fits(conn, policy, RetentionClass.PROTECTED, len(raw), boot_id):
-                continue
-            _store_summary(conn, summary, raw)
+            _store_summary(conn, raw)
             emitted += 1
         conn.execute(_SQL_CLOSE_WINDOW, (event_type, reason))
+        if current:
+            conn.execute(
+                _SQL_KEEP_QUOTA,
+                (event_type, reason, int(started_us), int(window_s), int(stored), row[12]),
+            )
     return emitted
 
 
-def _summary(row: tuple[Any, ...]) -> GuardianEvent:
-    _, _, started_us, window_s, _, aggregated, first_raw, first_us, last_us = row
-    first = parse_event(bytes(first_raw))
+def _summary_raw(conn: Connection, row: tuple[Any, ...]) -> bytes | None:
+    try:
+        first = parse_event(bytes(row[6]))
+    except (ContractViolation, ValueError, TypeError):
+        return None
+    salt = conn.execute(_SQL_FIRST_BOOT).fetchone()
+    # El ``event_id`` es determinista (INV-04) y una fuente puede calcularlo, así que se
+    # prueba el siguiente candidato hasta dar con uno libre: para tapar el ``k``-ésimo la
+    # fuente tiene que guardar ``k`` eventos, y los ids ocupados son finitos (ADV-0005-50 y
+    # ADV-0005-59). El bucle siempre termina.
+    attempt = 0
+    while True:
+        name = f"{salt[0] if salt else ''}:{first.event_id}:{attempt}"
+        event_id = str(uuid5(_SUMMARY_NAMESPACE, name))
+        if conn.execute(_SQL_ID_TAKEN, (event_id, event_id, event_id)).fetchone() is None:
+            return serialize_event(_summary(first, row, event_id))
+        attempt += 1
+
+
+def _summary(first: GuardianEvent, row: tuple[Any, ...], event_id: str) -> GuardianEvent:
+    started_us, window_s, aggregated = row[2], row[3], row[5]
+    first_us, last_us, sensors, others = row[7], row[8], row[9], row[10]
     payload = dict(first.payload)
-    payload["aggregate"] = {
+    aggregate: dict[str, Any] = {
         "count": int(aggregated),
         "first_occurred_at": format_utc(_instant(int(first_us))),
         "last_occurred_at": format_utc(_instant(int(last_us))),
         "window_started_at": format_utc(_instant(int(started_us))),
         "window_s": int(window_s),
     }
+    if "sensor_id" in payload:
+        aggregate["sensor_ids"] = json.loads(sensors)
+        aggregate["other_sensor_events"] = int(others)
+    payload["aggregate"] = aggregate
     return first.model_copy(
-        update={
-            "event_id": str(uuid5(_SUMMARY_NAMESPACE, str(first.event_id))),
-            "schema_version": SUMMARY_VERSION,
-            "payload": payload,
-        }
+        update={"event_id": event_id, "schema_version": SUMMARY_VERSION, "payload": payload}
     )
 
 
-def _store_summary(conn: Connection, summary: GuardianEvent, raw: bytes) -> None:
+def _store_summary(conn: Connection, raw: bytes) -> None:
+    summary = parse_event(raw)
     conn.execute(
         _SQL_INSERT_SUMMARY,
         (
@@ -408,13 +597,20 @@ def _store_summary(conn: Connection, summary: GuardianEvent, raw: bytes) -> None
             hashlib.sha256(raw).hexdigest(),
         ),
     )
-    add_usage(conn, bucket_of(RetentionClass.PROTECTED), len(raw))
+    add_usage(conn, bucket_of(RetentionClass.FLOOD), len(raw))
 
 
 def open_windows(conn: Connection) -> list[FloodWindow]:
     """Ventanas abiertas, por ``(event_type, reason)``."""
     return [
-        FloodWindow(str(r[0]), str(r[1]), _instant(int(r[2])), int(r[4]), int(r[5]))
+        FloodWindow(
+            str(r[0]),
+            str(r[1]),
+            _instant(int(r[2])),
+            int(r[4]),
+            int(r[5]),
+            tuple(str(x) for x in json.loads(r[9])),
+        )
         for r in conn.execute(_SQL_WINDOWS).fetchall()
     ]
 
@@ -424,7 +620,15 @@ def open_windows(conn: Connection) -> list[FloodWindow]:
 
 def compact(conn: Connection, policy: RetentionPolicy, boot_id: UUID) -> int:
     """Compacta todos los latidos del journal; devuelve cuántos. Un latido que ya no se
-    puede leer queda como está (lo verá el replay)."""
+    puede leer queda como está (lo verá el replay).
+
+    La fila del latido se borra (ADV-0005-09: una lápida por fila no liberaba disco). Lo
+    que queda por cada tramo de posiciones borradas es una fila de ``journal_gaps`` con la
+    cadena del journal al final del tramo, así la cadena de las filas que siguen se sigue
+    verificando, y un rango de secuencias por dispositivo en ``compacted_ranges`` para que
+    una re-entrega no vuelva a entrar. Las dos tablas crecen con los tramos, no con los
+    latidos: un tramo termina donde hay una fila que no es latido.
+    """
     window_us = policy.heartbeat_window_s * _SECOND_US
     compacted = freed = 0
     for position, epoch, raw, digest in conn.execute(_SQL_HEARTBEATS).fetchall():
@@ -433,13 +637,46 @@ def compact(conn: Connection, policy: RetentionPolicy, boot_id: UUID) -> int:
             continue
         at = _occurred_us(event)
         _merge_heartbeat(conn, event, int(epoch), at - at % window_us, at)
-        conn.execute(_SQL_TOMBSTONE, (position,))
+        _record_gap(conn, int(position))
+        _mark_compacted(conn, (event.device_id, int(epoch), event.sequence))
         compacted += 1
         freed += len(raw)
     if compacted:
         free_usage(conn, bucket_of(RetentionClass.TELEMETRY), freed)
-        conn.execute(_SQL_LOG_COMPACTION, (str(boot_id), compacted, freed))
+        number = int(conn.execute(_SQL_LAST_COMPACTION).fetchone()[0]) + 1
+        conn.execute(_SQL_LOG_COMPACTION, (number, str(boot_id), compacted, freed))
     return compacted
+
+
+def _record_gap(conn: Connection, position: int) -> None:
+    # Las posiciones se borran en orden: el tramo que sigue a la última fila que queda
+    # antes de ``position`` (si existe) es el de este latido.
+    kept = int(conn.execute(_SQL_KEPT_BEFORE, (position,)).fetchone()[0])
+    chain = str(conn.execute(_SQL_DELETE_ROW, (position,)).fetchone()[0])
+    gap = conn.execute(_SQL_GAP_AFTER, (kept, position)).fetchone()
+    if gap is None:
+        conn.execute(_SQL_INSERT_GAP, (position, position, chain))
+    else:
+        conn.execute(_SQL_EXTEND_GAP, (position, chain, int(gap[0])))
+
+
+def _mark_compacted(conn: Connection, key: tuple[str, int, int]) -> None:
+    device, epoch, sequence = key
+    below = conn.execute(_SQL_COMPACTED_BELOW, (device, epoch, sequence - 1)).fetchone()
+    above = conn.execute(_SQL_COMPACTED_ABOVE, (device, epoch, sequence + 1)).fetchone()
+    low = sequence if below is None else int(below[0])
+    high = sequence if above is None else int(above[0])
+    if below is not None:
+        conn.execute(_SQL_DELETE_COMPACTED, (device, epoch, low))
+    if above is not None:
+        conn.execute(_SQL_DELETE_COMPACTED, (device, epoch, sequence + 1))
+    conn.execute(_SQL_INSERT_COMPACTED, (device, epoch, low, high))
+
+
+def compacted_slot(conn: Connection, key: tuple[str, int, int]) -> bool:
+    """``True`` si la secuencia es de un latido compactado."""
+    row = conn.execute(_SQL_COMPACTED_AT, key).fetchone()
+    return row is not None and int(row[0]) >= key[2]
 
 
 def _readable(raw: bytes, digest: str) -> GuardianEvent | None:

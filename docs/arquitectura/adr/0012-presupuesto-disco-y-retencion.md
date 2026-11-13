@@ -42,9 +42,10 @@ La API está en [SPRINT-02-PLAN §5.4](../../sprints/SPRINT-02-PLAN.md) y el dis
   - Los agregados reciben `AGGREGATED`, que es un ACK.
   - Un evento que no cabe en su clase recibe `REFUSED`: no se confirma y la fuente lo conserva. Nunca se descarta en silencio.
 - **Anomalías.** Solo usan el espacio general. Un pánico en conflicto sin espacio general se cuenta en `anomaly_overflow` y no se guarda completo. Así una inundación de conflictos no llena la sub-reserva exclusiva. Esto lo decide ian (ambigüedad R-04 del especificador).
-- **Latidos.** Se compactan como lápidas, sin borrar filas del journal, así que la marca de agua de ADR-0014 §10 sigue valiendo.
+- **Latidos.** La compactación borra la fila del latido y deja un tramo en `journal_gaps` y un rango por dispositivo (ADR-0014 §11): el disco no crece con los latidos. La marca de agua de ADR-0014 §10 cuenta los latidos de los tramos. El residual de ADV-0005-51 (sin clave, un tramo forjado borra cualquier fila) lo decide ian.
+- **Revisión adversarial.** Los cambios de contrato que salieron de la revisión (resumen en el espacio general, `sensor_ids`, resúmenes falsos, filas cobradas, tope de rangos, cuota tras reiniciar, `degraded`) están en SPRINT-02-PLAN §5.5.
 - **Fuera de este PR.**
   - Los clips llegan en el Sprint 6.
-  - El reducer lee `budget().degraded` en el Sprint 3.
+  - El reducer lee `budget().degraded` y `open_flood_windows()` en el Sprint 3: un `tamper.detected` agregado cuenta como evidencia desde su ventana abierta, antes de que el resumen llegue al journal (ADV-0005-56). Decisión de ian del 2026-11-13 (ADV-0005-06): con el disco lleno, el tamper agregado se ve en la ventana abierta y no usa reservas.
   - La nube anuncia la versión 1.1 en el Sprint 4. Hasta entonces el outbox no existe y nada sale del edge.
   - El tamaño del SSD queda pendiente de U-11 y del BOM.

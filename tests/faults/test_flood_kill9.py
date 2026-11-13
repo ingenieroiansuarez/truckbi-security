@@ -71,10 +71,11 @@ def test_kill9_mid_window_keeps_the_exact_count(tmp_path: Path) -> None:
     for count, seen in zip(counts, expected, strict=True):
         assert seen <= count <= seen + 1
     assert all(count > 0 for count in expected)
-    for acks in per_boot:
-        accepted = [seq for seq, s in acks if s == "accepted"]
-        assert len(accepted) == 20
-        assert set(accepted) <= individual
+    # Los 20 individuales son de la ventana, no del arranque: reiniciar dentro de la misma
+    # ventana no regala otros 20 (ADV-0005-52).
+    accepted = [[seq for seq, s in acks if s == "accepted"] for acks in per_boot]
+    assert [len(a) for a in accepted] == [20] + [0] * (KILLS - 1)
+    assert set(accepted[0]) <= individual
     summary_seqs = {e.sequence for e in summaries}
     first_aggregated = {next(seq for seq, s in acks if s == "aggregated") for acks in per_boot}
     assert summary_seqs == first_aggregated
