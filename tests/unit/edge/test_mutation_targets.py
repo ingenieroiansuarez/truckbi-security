@@ -205,3 +205,11 @@ def test_queued_events_are_batched_up_to_batch_size_without_loss(
     assert sizes == [1, 3, 3, 1]
     assert pipeline.persisted == 8
     assert [e.sequence for e in store.replay()] == list(range(8))
+
+
+def test_report_defaults_to_clean_journal_checks() -> None:
+    report = runner.RunReport("S00", (), (), deterministic=True, pending=())
+    assert report.journal_checks == runner.JournalChecks(
+        0, 0, in_sequence_order=True, integrity_ok=True, conflicts=0
+    )
+    assert report.journal_checks.ok
