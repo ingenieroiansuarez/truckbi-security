@@ -78,10 +78,13 @@ FrozenPayload = Annotated[
 _TRUSTED = object()
 
 
+_OPTIONAL_LINKS = frozenset({"correlation_id", "causation_id"})
+
+
 def _plain_envelope(data: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in data.items():
-        if value is None and key in {"correlation_id", "causation_id"}:
+        if value is None and key in _OPTIONAL_LINKS:
             continue
         out[key] = str(value) if isinstance(value, UUID) else to_plain_json(value)
     return out
@@ -118,7 +121,12 @@ class GuardianEvent(BaseModel):
         """Copia validada: ``update`` pasa por el schema como cualquier entrada."""
         del deep  # el evento es inmutable en profundidad: no hay nada que copiar
         data = _to_json_dict(self)
-        data.update(_plain_envelope(update or {}))
+        update = update or {}
+        # Un ``None`` explícito en un vínculo opcional lo quita (revisión de Codex en el PR #2).
+        for key in _OPTIONAL_LINKS:
+            if key in update and update[key] is None:
+                data.pop(key, None)
+        data.update(_plain_envelope(update))
         return cast(Self, validate_event(data))
 
     schema_version: str

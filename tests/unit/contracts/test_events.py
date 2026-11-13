@@ -88,6 +88,18 @@ def test_model_copy_is_validated(valid_event: Factory) -> None:
         good.model_copy(update={"payload": {"link": "gnss", "pin": "0" * 4}})
 
 
+@pytest.mark.parametrize("key", ["correlation_id", "causation_id"])
+def test_model_copy_with_explicit_none_clears_the_link(valid_event: Factory, key: str) -> None:
+    # Revisión de Codex en el PR #2: un ``None`` explícito tiene que quitar el vínculo,
+    # no dejar el valor anterior en silencio.
+    linked = validate_event(valid_event()).model_copy(update={key: UUID(int=7, version=4)})
+    assert getattr(linked, key) == UUID(int=7, version=4)
+    cleared = linked.model_copy(update={key: None})
+    assert getattr(cleared, key) is None
+    assert key not in json.loads(serialize_event(cleared))
+    assert linked.model_copy(update={"sequence": 3}).model_dump()[key] == UUID(int=7, version=4)
+
+
 @pytest.mark.parametrize("path", sorted((EXAMPLES / "valid").glob("*.json")), ids=lambda p: p.name)
 def test_every_valid_example_round_trips(path: Path) -> None:
     event = parse_event(path.read_bytes())
