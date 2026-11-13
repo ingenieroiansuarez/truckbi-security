@@ -78,7 +78,9 @@ _GENESIS = "0" * 64
 # de eventos P0 se guardan siempre completas (ADR-0012: un P0 nunca se descarta en silencio).
 ANOMALY_FULL_LIMIT = 64
 _ANY_DEVICE = "*"
-_ROLLED_BACK = "la base volvió a un estado anterior a su último cierre"
+# La marca usa ``journal_head`` y ``quarantine``, que llegan con la migración 3.
+_MARK_SINCE = 3
+_ROLLED_BACK = "la base volvió a un estado anterior a su última apertura o cierre"
 
 
 # Sentencias SQL como constantes de módulo: así se leen juntas y el mutation testing (G08)
@@ -94,18 +96,21 @@ _SQL_CREATE_WRITER = "CREATE TABLE IF NOT EXISTS writer (id INTEGER PRIMARY KEY)
 _SQL_CREATE_HIGH_WATER = (
     "CREATE TABLE IF NOT EXISTS high_water (id INTEGER PRIMARY KEY CHECK (id = 1), "
     "rows INTEGER NOT NULL, chain TEXT NOT NULL, received INTEGER NOT NULL, "
-    "anomalies INTEGER NOT NULL)"
+    "anomalies INTEGER NOT NULL, anomaly_chain TEXT NOT NULL)"
 )
-_SQL_HIGH_WATER = "SELECT rows, chain, received, anomalies FROM high_water WHERE id = 1"
+_SQL_HIGH_WATER = (
+    "SELECT rows, chain, received, anomalies, anomaly_chain FROM high_water WHERE id = 1"
+)
 _SQL_SET_HIGH_WATER = (
-    "INSERT OR REPLACE INTO high_water (id, rows, chain, received, anomalies) "
-    "VALUES (1, ?, ?, ?, ?)"
+    "INSERT OR REPLACE INTO high_water (id, rows, chain, received, anomalies, anomaly_chain) "
+    "VALUES (1, ?, ?, ?, ?, ?)"
 )
+# LIMIT -1 en SQLite es "sin límite".
+_SQL_ANOMALY_DIGESTS = "SELECT raw_sha256 FROM anomalies ORDER BY id LIMIT ?"
 _SQL_RECEIVED = (
     "SELECT (SELECT count(*) FROM journal) + (SELECT count(*) FROM inbox) "
     "+ (SELECT count(*) FROM quarantine)"
 )
-_SQL_COUNT_ANOMALY_ROWS = "SELECT count(*) FROM anomalies"
 _SQL_CHAIN_AT = "SELECT chain FROM journal ORDER BY position LIMIT 1 OFFSET ?"
 _SQL_JOURNAL_WAL = "PRAGMA journal_mode=WAL"
 _SQL_SYNCHRONOUS_FULL = "PRAGMA synchronous=FULL"
@@ -618,13 +623,21 @@ class SqliteEventStore:
             inode_lock.close()
             raise
         try:
+            # Antes de que SQLite abra la base: abrirla por un alias aplicaría su WAL (y
+            # al cerrar lo pasaría a la base compartida) aunque después se rechace.
+            _check_alias_mark(path, lock)
+        except BaseException:
+            lock.close()
+            inode_lock.close()
+            raise
+        try:
             conn = _open_main(path, boot_id)
         except BaseException:
             lock.close()
             inode_lock.close()
             raise
         try:
-            rolled_back = _rolled_back(conn, lock)
+            rolled_back = _check_mark(conn, lock)
         except sqlite3.Error as exc:
             for handle in (conn, lock, inode_lock):
                 handle.close()
@@ -646,15 +659,12 @@ class SqliteEventStore:
             self._release()
 
     def _save_high_water(self) -> None:
-        # Solo en un cierre limpio (un store muerto no llega aquí). Si no se puede guardar,
-        # queda la marca anterior, que sigue siendo una cota inferior válida.
+        # Al abrir y en un cierre limpio (un store muerto no llega aquí). Si no se puede
+        # guardar, queda la marca anterior, que sigue siendo una cota inferior válida.
         if self._conn is None or self._lock is None or self._rolled_back:
             return  # una base que volvió atrás conserva la marca que lo prueba
         try:
-            mark = _high_water(self._conn)
-            self._lock.execute(_SQL_BEGIN_EXCLUSIVE)
-            self._lock.execute(_SQL_SET_HIGH_WATER, mark)
-            self._lock.execute(_SQL_COMMIT)
+            _save_mark(self._conn, self._lock)
         except sqlite3.Error:
             return
 
@@ -873,30 +883,68 @@ def _open_main(path: Path, boot_id: UUID) -> sqlite3.Connection:
     return conn
 
 
-def _high_water(conn: sqlite3.Connection) -> tuple[int, str, int, int]:
+def _anomaly_chain(conn: sqlite3.Connection, limit: int = -1) -> tuple[int, str]:
+    # Cadena sobre las huellas de ``anomalies`` en orden de detección: un ``DELETE`` o un
+    # ``UPDATE`` que cambie una fila (por ejemplo, un pánico sustituido por un evento P2
+    # con su huella válida) la cambia (ADV-0004-04, verificador del PR #4 N-01).
+    count, chain = 0, _GENESIS
+    for (digest,) in conn.execute(_SQL_ANOMALY_DIGESTS, (limit,)):
+        chain = _link(chain, str(digest))
+        count += 1
+    return count, chain
+
+
+def _high_water(conn: sqlite3.Connection) -> tuple[int, str, int, int, str]:
     head = conn.execute(_SQL_HEAD).fetchone()
     rows, chain = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
     received = int(conn.execute(_SQL_RECEIVED).fetchone()[0])
-    return rows, chain, received, int(conn.execute(_SQL_COUNT_ANOMALY_ROWS).fetchone()[0])
+    return (rows, chain, received, *_anomaly_chain(conn))
+
+
+def _save_mark(conn: sqlite3.Connection, lock: sqlite3.Connection) -> None:
+    mark = _high_water(conn)
+    lock.execute(_SQL_BEGIN_EXCLUSIVE)
+    lock.execute(_SQL_SET_HIGH_WATER, mark)
+    lock.execute(_SQL_COMMIT)
+
+
+def _check_alias_mark(path: Path, lock: sqlite3.Connection) -> None:
+    # Un nombre con enlaces duros solo abre si su ``.writer`` tiene marca: cada apertura
+    # la deja, así que un ``.writer`` vacío o nuevo junto a un alias no es de un nombre
+    # que haya abierto el store (verificador del PR #4, N-02).
+    if path.stat().st_nlink > 1 and lock.execute(_SQL_HIGH_WATER).fetchone() is None:
+        raise UnsafePath("la base tiene otro nombre (enlace duro)")
+
+
+def _check_mark(conn: sqlite3.Connection, lock: sqlite3.Connection) -> bool:
+    # Devuelve si la base volvió atrás; si no, guarda la marca de esta apertura.
+    if int(conn.execute(_SQL_SCHEMA_VERSION).fetchone()[0]) < _MARK_SINCE:
+        return False  # solo con migraciones recortadas en tests: faltan las tablas
+    if _rolled_back(conn, lock):
+        return True
+    _save_mark(conn, lock)
+    return False
 
 
 def _rolled_back(conn: sqlite3.Connection, lock: sqlite3.Connection) -> bool:
     # Nada se borra del journal, del inbox+journal+cuarentena ni de ``anomalies`` (hasta
-    # la retención del PR B, que tendrá que mover esta marca): lo que había al último
-    # cierre limpio tiene que seguir, con el mismo eslabón en la misma fila. Un WAL viejo
-    # repuesto, una copia vieja de la base o un ``DELETE`` de evidencia lo bajan
-    # (ADV-0004-01, 02 y 04). Quien reescriba también ``<base>.writer`` lo esquiva: es la
-    # manipulación deliberada que cierra el MAC del Sprint 7 (T29).
+    # la retención del PR B, que tendrá que mover esta marca): lo que había en la última
+    # apertura o cierre limpio tiene que seguir, con el mismo eslabón en la misma fila y las
+    # mismas anomalías. Un WAL viejo repuesto, una copia vieja de la base o un ``DELETE`` o
+    # ``UPDATE`` de evidencia lo bajan (ADV-0004-01, 02 y 04; N-01). Quien reescriba
+    # también ``<base>.writer`` lo esquiva: es la manipulación deliberada que cierra el MAC
+    # del Sprint 7 (T29, R22).
     mark = lock.execute(_SQL_HIGH_WATER).fetchone()
     if mark is None:
         return False
-    rows, chain, received, anomalies = int(mark[0]), str(mark[1]), int(mark[2]), int(mark[3])
-    now_rows, _, now_received, now_anomalies = _high_water(conn)
+    rows, chain, received = int(mark[0]), str(mark[1]), int(mark[2])
+    anomalies = (int(mark[3]), str(mark[4]))
+    now_rows, _, now_received, _, _ = _high_water(conn)
     at = conn.execute(_SQL_CHAIN_AT, (rows - 1,)).fetchone() if rows else (_GENESIS,)
     return (
         now_rows < rows
         or now_received < received
-        or now_anomalies < anomalies
+        or _anomaly_chain(conn, anomalies[0]) != anomalies
         or at is None
         or str(at[0]) != chain
     )

@@ -120,7 +120,10 @@ def test_damaged_anomaly_is_counted_and_does_not_hide_the_rest(db: Path, damage:
     conn.commit()
     conn.close()
     with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
-        assert store.p0_conflicts() == PriorityEvidence((good,), 1)  # type: ignore[arg-type]
+        evidence = store.p0_conflicts()
+    assert (evidence.events, evidence.damaged) == ((good,), 1)
+    # Cambiar la huella guardada también cambia la cadena de anomalías de la marca de agua.
+    assert evidence.rolled_back is (damage != "raw")
 
 
 def test_evidence_on_a_closed_store_raises(db: Path) -> None:
@@ -279,6 +282,15 @@ def _mark(db: Path) -> tuple[object, ...] | None:
     conn = sqlite3.connect(_writer(db))
     try:
         return conn.execute("SELECT rows, received, anomalies FROM high_water").fetchone()  # type: ignore[no-any-return]
+    finally:
+        conn.close()
+
+
+def _forget(db: Path) -> None:
+    conn = sqlite3.connect(_writer(db))
+    try:
+        conn.execute("DELETE FROM high_water")
+        conn.commit()
     finally:
         conn.close()
 
@@ -448,3 +460,58 @@ def test_writer_side_file_that_cannot_be_created_is_unsafe(
         SqliteEventStore.open(db, boot_id=BOOT)
     monkeypatch.undo()
     SqliteEventStore.open(db, boot_id=BOOT).close()
+
+
+# ---------- verificador del PR #4: N-01 y N-02 ----------
+
+
+def test_evidence_replaced_by_a_valid_non_p0_row_is_a_rollback(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0))
+        store.receive(_panic(0, 900))  # type: ignore[arg-type]
+        store.process_inbox()
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "UPDATE anomalies SET raw = (SELECT raw FROM journal LIMIT 1), "
+        "raw_sha256 = (SELECT raw_sha256 FROM journal LIMIT 1)"
+    )
+    conn.commit()
+    conn.close()
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        assert store.p0_conflicts() == PriorityEvidence((), 0, rolled_back=True)
+
+
+def test_opening_leaves_a_mark_even_without_a_clean_close(db: Path) -> None:
+    store = SqliteEventStore.open(db, boot_id=BOOT)
+    store.receive(make_event(0))
+    store.process_inbox()
+    store.close()
+    _forget(db)
+    store = SqliteEventStore.open(db, boot_id=OTHER_BOOT)
+    store.receive(make_event(1))
+    store._release()  # como un kill -9: sin cierre limpio
+    assert _mark(db) == (1, 1, 0)  # la que dejó la apertura, no la del cierre
+
+
+@pytest.mark.parametrize("where", ["same_dir", "other_dir"])
+def test_alias_with_an_empty_writer_file_is_unsafe(tmp_path: Path, where: str) -> None:
+    db = tmp_path / "a" / "journal.sqlite3"
+    keep = tmp_path / "wal.copy"
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0))
+        shutil.copyfile(db.with_name(db.name + "-wal"), keep)
+        store.receive(make_event(1))
+    folder = db.parent if where == "same_dir" else tmp_path / "b"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    alias = folder / "alias.sqlite3"
+    os.link(db, alias)
+    _writer(alias).touch(mode=0o600)
+    shutil.copyfile(keep, alias.with_name(alias.name + "-wal"))
+    with pytest.raises(UnsafePath, match="otro nombre"):
+        SqliteEventStore.open(alias, boot_id=OTHER_BOOT)
+    for leftover in (alias, _writer(alias), alias.with_name(alias.name + "-wal")):
+        leftover.unlink()
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:  # todo quedó liberado
+        store.process_inbox()
+        assert [e.sequence for e in store.replay()] == [0, 1]  # el WAL viejo no se aplicó
+        assert not store.p0_conflicts().rolled_back
