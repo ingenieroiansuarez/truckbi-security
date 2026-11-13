@@ -172,10 +172,59 @@ def test_migration_4_backfill_classifies_a_readable_inbox_row(db: Path, clock: C
         assert store.budget().by_class["critical"] == size(panic(0))
 
 
-def test_migration_4_is_the_last_and_runs_its_python_step() -> None:
+def test_migration_4_runs_its_python_step() -> None:
     fourth = MIGRATIONS[3]
     assert (fourth.version, fourth.after) == (4, sqlite_store._backfill_usage)
     assert sqlite_store._MARK_SINCE == 4
+
+
+def test_migration_5_is_the_last_and_charges_rows_at_row_cost() -> None:
+    fifth = MIGRATIONS[-1]
+    assert (fifth.version, fifth.after) == (5, None)
+    assert f"{_retention.ROW_COST} * rows" in fifth.sql
+
+
+def _as_before_migration_5(db: Path) -> None:
+    # Una base que compactó con la versión del PR #5: las filas de la compactación están
+    # y su bucket no (CX-03).
+    conn = sqlite3.connect(db)
+    conn.execute("DELETE FROM usage WHERE bucket = 'compaction'")
+    conn.execute("DELETE FROM schema_migrations WHERE version = 5")
+    conn.commit()
+    conn.close()
+
+
+def test_migration_5_charges_compaction_rows_of_an_older_database(db: Path, clock: Clock) -> None:
+    # CX-03 (revisión externa del PR #6): sin el cobro inicial, fundir rangos que se
+    # compactaron antes devolvía bytes nunca cobrados y el ``CHECK (bytes >= 0)`` deshacía
+    # la compactación.
+    with _open(db, clock) as store:
+        store.receive_many([heartbeat(s) for s in range(0, 10, 2)])
+        store.process_inbox()
+        store.compact_heartbeats()
+    _as_before_migration_5(db)
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT, clock=clock) as store:
+        rows = _compaction_rows(store)
+        assert store.budget().by_class["compaction"] == rows * _retention.ROW_COST
+        store.receive(heartbeat(10))
+        store.process_inbox()
+        store.compact_heartbeats()
+        store.receive_many([heartbeat(s) for s in range(1, 10, 2)])
+        store.process_inbox()
+        assert store.compact_heartbeats() == 5
+        assert store.budget().by_class["compaction"] == (
+            _compaction_rows(store) * _retention.ROW_COST
+        )
+        ranges = store._live().execute("SELECT low, high FROM compacted_ranges").fetchall()
+    assert ranges == [(0, 10)]
+
+
+def test_migration_5_on_a_database_that_never_compacted(db: Path, clock: Clock) -> None:
+    with _open(db, clock) as store:
+        store.receive(make_event(0))
+    _as_before_migration_5(db)
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT, clock=clock) as store:
+        assert store.budget().by_class["compaction"] == 0
 
 
 # ---------------------------------------------------------------- agregación

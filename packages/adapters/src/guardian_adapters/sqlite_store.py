@@ -519,6 +519,21 @@ MIGRATIONS: tuple[Migration, ...] = (
         """,
         after=_backfill_usage,
     ),
+    Migration(
+        5,
+        "compaction_usage_backfill",
+        # Una base que compactó antes de CX-02 tiene esas filas sin cobrar: se cobran a
+        # ``ROW_COST`` (64 B) antes de que un rango fundido devuelva lo suyo (CX-03).
+        """
+        INSERT INTO usage (bucket, bytes)
+        SELECT 'compaction', 64 * rows FROM (
+            SELECT (SELECT count(*) FROM heartbeat_summaries)
+                + (SELECT count(*) FROM journal_gaps)
+                + (SELECT count(*) FROM compacted_ranges)
+                + (SELECT count(*) FROM compactions) AS rows
+        ) WHERE rows > 0
+        """,
+    ),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
 
