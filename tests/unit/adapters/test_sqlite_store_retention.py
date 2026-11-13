@@ -30,6 +30,9 @@ from guardian_contracts import GuardianEvent, serialize_event, validate_event
 from guardian_domain.retention import RetentionClass, RetentionPolicy
 
 S = ReceiptStatus
+SCHEMA_PATH = (
+    Path(__file__).resolve().parents[3] / "packages/contracts/schemas/guardian-event.v1.schema.json"
+)
 OTHER_BOOT = UUID("00000000-0000-4000-8000-0000000000c4")
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -449,7 +452,22 @@ def test_general_space_full_refuses_context_and_keeps_reserves(db: Path, clock: 
         "context": 2 * one,
         "telemetry": 0,
         "anomalies": 0,
+        "compaction": 0,
     }
+
+
+def test_reused_event_id_with_general_full_shares_one_overflow_row(db: Path, clock: Clock) -> None:
+    # Revisión externa (CX-01): con el espacio general lleno, un ``event_id`` reusado con un
+    # ``device_id`` distinto en cada entrega no debe crear una fila de desborde por dispositivo.
+    first = make_event(0)
+    with _open(db, clock, RetentionPolicy(size(first))) as store:
+        assert store.receive(first).status is S.ACCEPTED
+        for i in range(5):
+            reused = make_event(0, eid=1, device_id=f"sim-device-{i + 10:02d}")
+            assert store.receive(reused).status is S.CONFLICT
+        rows = _sql(store, "SELECT kind, device_id, dropped FROM anomaly_overflow")
+        assert store.anomaly_overflow() == 5
+    assert rows == [("event_id_reused", "*", 5)]
 
 
 def test_budget_without_limit_is_never_degraded(db: Path, clock: Clock) -> None:
@@ -806,6 +824,82 @@ def test_compaction_deletes_rows_and_keeps_one_gap_per_run(db: Path, clock: Cloc
     with SqliteEventStore.open(db, boot_id=OTHER_BOOT, clock=clock) as store:
         assert store.p0_conflicts().rolled_back is False
         assert [e.sequence for e in store.replay()] == [2]
+
+
+def _compaction_rows(store: SqliteEventStore) -> int:
+    return int(store._live().execute(_retention._SQL_COMPACTION_ROWS).fetchone()[0])
+
+
+def test_compaction_charges_the_rows_it_leaves(db: Path, clock: Clock) -> None:
+    # CX-02: un resumen, un tramo, un rango y el registro: cuatro filas a ``ROW_COST``.
+    with _open(db, clock) as store:
+        store.receive_many([heartbeat(0), heartbeat(1)])
+        store.process_inbox()
+        assert store.compact_heartbeats() == 2
+        state = store.budget()
+        assert _compaction_rows(store) == 4
+    assert state.by_class["compaction"] == 4 * _retention.ROW_COST
+    assert state.by_class["telemetry"] == 0
+    assert state.used_bytes == 4 * _retention.ROW_COST
+
+
+def test_compaction_refunds_ranges_it_merges(db: Path, clock: Clock) -> None:
+    with _open(db, clock) as store:
+        store.receive_many([heartbeat(0), heartbeat(2), heartbeat(4)])
+        store.process_inbox()
+        store.compact_heartbeats()
+        before = _compaction_rows(store)  # resumen, tramo, tres rangos y un registro
+        store.receive_many([heartbeat(1), heartbeat(3)])
+        store.process_inbox()
+        store.compact_heartbeats()
+        after = _compaction_rows(store)  # los rangos se funden en uno; un registro más
+        state = store.budget()
+    assert (before, after) == (6, 5)
+    assert state.by_class["compaction"] == after * _retention.ROW_COST
+
+
+def test_endless_heartbeats_stay_inside_the_budget(db: Path, clock: Clock) -> None:
+    # CX-02: con un presupuesto chico y latidos sin fin, la compactación se repite; lo que
+    # deja cuenta, así que la base no crece fuera del presupuesto: al final se rechaza.
+    total = 40 * size(heartbeat(0))
+    policy = RetentionPolicy(total, heartbeat_window_s=60)
+    statuses = []
+    with _open(db, clock, policy) as store:
+        for seq in range(4000):
+            statuses.append(store.receive(_at(heartbeat(seq), 60 * seq)).status)
+            store.process_inbox()
+        state = store.budget()
+        rows = _compaction_rows(store)
+    assert state.used_bytes <= total
+    assert rows * _retention.ROW_COST <= total
+    assert S.REFUSED in statuses
+
+
+def test_compaction_never_raises_used_bytes() -> None:
+    # V3-04: una llamada deja como mucho tres filas por latido (resumen, tramo y rango) más
+    # su registro. Mientras eso cueste menos que el latido más chico posible, compactar
+    # siempre baja ``used_bytes`` y la compactación disparada por ``fits()`` nunca invade
+    # las reservas P0. Latido mínimo (V4-01): identificadores de un carácter y, en cada
+    # estado, el valor más corto del enum del schema.
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))["$defs"]
+    shortest = {f: min(schema[f]["enum"], key=len) for f in _retention._STATE_FIELDS}
+    payload = {"uptime_s": 0, "config_version": 0, "outbox_backlog": 0, **shortest}
+    raw = json.loads(serialize_event(heartbeat(0)))
+    raw.update(tenant_id="t", device_id="d", vehicle_id="v", payload=payload)
+    smallest = size(validate_event(raw))
+    assert smallest == 457  # si el schema cambia, se revisa el margen
+    assert smallest > 4 * _retention.ROW_COST
+
+
+def test_compacting_one_isolated_heartbeat_frees_space(db: Path, clock: Clock) -> None:
+    with _open(db, clock) as store:
+        store.receive_many([heartbeat(0), panic(1)])
+        store.process_inbox()
+        before = store.budget().used_bytes
+        assert store.compact_heartbeats() == 1
+        after = store.budget().used_bytes
+    assert after == before - size(heartbeat(0)) + 4 * _retention.ROW_COST
+    assert after < before
 
 
 def test_compacted_ranges_merge_both_sides(db: Path, clock: Clock) -> None:
