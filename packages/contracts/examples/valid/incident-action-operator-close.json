@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "event_id": "a2451842-35d2-4c56-8a9d-bf62c6f6a121",
+  "event_id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f",
   "tenant_id": "demo-tenant",
   "device_id": "guardian-virtual-001",
   "vehicle_id": "kenworth-t880-virtual",
   "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
-  "sequence": 42,
+  "sequence": 51,
   "occurred_at": "2026-11-12T20:00:00Z",
   "clock_uncertainty_ms": 100,
   "source": "edge",

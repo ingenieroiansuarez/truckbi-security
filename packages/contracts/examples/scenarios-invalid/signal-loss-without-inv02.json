@@ -1,0 +1,66 @@
+{
+  "scenario_version": "1.0",
+  "id": "S06",
+  "name": "dual_signal_loss_not_theft",
+  "description": "Se pierden GNSS y celular con el camión en marcha y el conductor autenticado. La conectividad pasa a OFFLINE; sin evidencia independiente la seguridad se queda en NORMAL y nunca llega a ALERT ni a INCIDENT.",
+  "seed": 123,
+  "invariants": [
+    "INV-01",
+    "INV-04"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": false,
+    "maintenance_window": false,
+    "driver_authenticated": true
+  },
+  "events": [
+    {
+      "at_seconds": 10,
+      "event_type": "connectivity.gnss_lost",
+      "payload": {
+        "link": "gnss",
+        "signal_dbm": null
+      }
+    },
+    {
+      "at_seconds": 12,
+      "event_type": "connectivity.cellular_lost",
+      "payload": {
+        "link": "cellular",
+        "signal_dbm": null
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "OFFLINE",
+      "power": "MAIN"
+    },
+    "security_never": [
+      "RECOVERY"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 10,
+        "dimension": "connectivity",
+        "to": "DEGRADED"
+      },
+      {
+        "at_seconds": 12,
+        "dimension": "connectivity",
+        "to": "OFFLINE"
+      }
+    ],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

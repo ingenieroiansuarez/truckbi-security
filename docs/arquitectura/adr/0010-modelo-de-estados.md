@@ -49,4 +49,4 @@ Reglas base (el detalle exacto se fija con tests de especificación en el Sprint
 
 ## Cómo se verifica
 
-Tests unitarios de cada transición; propiedades de INV-02/03/04; escenarios S01–S20.
+Tests unitarios de cada transición; propiedades de INV-02/03/04; escenarios S01–S21.

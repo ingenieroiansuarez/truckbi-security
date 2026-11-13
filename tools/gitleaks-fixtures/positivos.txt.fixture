@@ -1,0 +1,10 @@
+Este archivo es una regresión de las reglas propias de gitleaks. El CI lo copia fuera
+del repo y exige que gitleaks encuentre exactamente las 7 líneas de abajo. Los valores
+son sintéticos.
+"pin": "4821"
+"driver_ref": "04a2b3c4d5e680"
+CC 1032456789
+cc1032456789
+cc: 1032456789
+cc-1032456789-conductor
+cédula 1032456789

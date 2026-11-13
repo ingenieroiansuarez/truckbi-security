@@ -158,9 +158,9 @@ FASE 3 · Del hardware al camión (piloto)
 - **Carga:** 10 clips concurrentes cifrándose mientras la ingesta corre a P1; presupuesto de disco al llenarse.
 - **Salida:** F1-10 demostrado.
 
-### Sprint 8: Biblioteca completa de escenarios y campaña de fallas
+### Sprint 8: Biblioteca completa de escenarios y campaña de fallas (zona crítica)
 
-- **Objetivo:** los 20 escenarios pasan y el sistema sobrevive a todo lo que se le puede hacer en simulación.
+- **Objetivo:** los 21 escenarios pasan y el sistema sobrevive a todo lo que se le puede hacer en simulación.
 - **Entregables:** S15, S16, S17 y cualquier escenario faltante de S01–S21; modelo de reloj con deriva e incertidumbre; batería baja; campaña de 1 000 kill -9; 200 secuencias aleatorias por propiedad.
 - **Unitarios:** manejo de deriva e incertidumbre del reloj; estados de energía.
 - **Integración:** fallas combinadas (crash + red caída + disco casi lleno).
@@ -170,7 +170,7 @@ FASE 3 · Del hardware al camión (piloto)
 - **Carga:** P5 (soak de 8 h).
 - **Salida:** F1-01, F1-02, F1-04, F1-05 demostrados.
 
-### Sprint 9: Empaquetado ARM64 y endurecimiento
+### Sprint 9: Empaquetado ARM64 y endurecimiento (zona crítica)
 
 - **Objetivo:** el software está listo para pasar a la Raspberry Pi sin sorpresas.
 - **Entregables:** imágenes Docker linux/amd64 y linux/arm64; Compose de demo; configuración versionada (`ConfigurationProvider`); diagnósticos del dispositivo; README de demo para Windows + WSL2; usuario no-root, sistema de archivos de solo lectura donde aplique.
@@ -230,7 +230,7 @@ Necesita historial de taller de 6 a 24 meses (U-09). No bloquea la Fase 1.
 
 Cada sprint de Fase 2 mantiene las compuertas de la Fase 1 y agrega tests HIL (L8). Las pruebas de carga se hacen **en la Pi**.
 
-### Sprint H0: BOM, compra y armado del banco
+### Sprint H0: BOM, compra y armado del banco (zona crítica)
 
 - **Objetivo:** tener el banco armado de forma segura.
 - **Entregables:** BOM de banco con costos y proveedores en Colombia (aprobada por ian); compra; armado; diseño de acondicionamiento de señales (optoacopladores o divisores con protección, nunca señal directa a GPIO de 3,3 V); plan de revisión eléctrica.
@@ -310,7 +310,7 @@ Cada sprint de Fase 2 mantiene las compuertas de la Fase 1 y agrega tests HIL (L
 
 ## FASE 3: Del hardware al camión (piloto)
 
-### Sprint C0: Preparación legal, operativa y de instalación
+### Sprint C0: Preparación legal, operativa y de instalación (zona crítica)
 
 - **Entregables:** revisión legal de datos y grabación (U-06); formato de consentimiento de conductores; protocolo de respuesta con el operador de monitoreo (U-08); diseño de arnés e instalación para el camión con protecciones automotrices (fusibles, protección contra transitorios, DC-DC automotriz); procedimiento de instalación, desinstalación y recuperación probado en banco; plan de comunicación con conductores.
 - **Pruebas:** procedimiento de instalación y desinstalación ensayado en banco con el arnés real; prueba eléctrica del arnés.
@@ -319,7 +319,7 @@ Cada sprint de Fase 2 mantiene las compuertas de la Fase 1 y agrega tests HIL (L
 - **Carga:** P6 con el arnés y la fuente automotriz definitivos en banco.
 - **Salida:** requisitos para instalar en un camión cumplidos (MVP_Y_FASES, Fase 3).
 
-### Sprint C1: Camión 1 en modo sombra
+### Sprint C1: Camión 1 en modo sombra (zona crítica)
 
 - **Entregables:** instalación en un camión por técnico calificado; modo sombra (detecta y registra, no alerta) durante ≥ 2 semanas; telemetría de salud.
 - **Pruebas:** checklist post-instalación; simulacros pactados con el conductor; conciliación edge ↔ nube diaria.

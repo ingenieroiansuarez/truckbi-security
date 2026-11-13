@@ -10,7 +10,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 
 - **Máquina de referencia de Fase 1:** una máquina fija (la de ian o un runner propio) cuyas especificaciones (CPU, RAM, disco, SO, versión de Docker) se registran en `perf/REFERENCIA.md` en el Sprint 2. Se decide junto con U-11.
 - En PR, la carga de humo corre en el runner alojado con umbrales holgados (2× el umbral) solo para detectar regresiones gruesas.
-- **Regresión:** se compara la mediana de 5 repeticiones contra la línea base; falla si empeora más de 10 % y el intervalo de confianza del 95 % no se superpone con el de la línea base.
+- **Regresión:** se compara la mediana de 5 repeticiones contra la línea base; falla si empeora más de 10 % y el intervalo de confianza del 95 % no se superpone con el de la línea base. *Esta regla y el ×2 en runner alojado reemplazan la regla original "> 10 % en p95" de este mismo PR; como es una relajación, requiere aprobación de ian (decisión 7 del PR). En la máquina de referencia el umbral sigue siendo 1×.*
 - P5 (8 h) corre solo en la máquina de referencia.
 - En Fase 2 la referencia es la Raspberry Pi del banco, con umbrales P6 fijados en el Sprint H0 a partir de los NFR, antes de medir.
 

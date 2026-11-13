@@ -11,6 +11,9 @@ for f in "${files[@]}"; do
   exp="${f%.json}.expect"
   if [ ! -f "$exp" ]; then echo "::error file=$f::Falta $exp con el error esperado"; status=1; continue; fi
   want_path=$(sed -n 1p "$exp"); want_msg=$(sed -n 2p "$exp")
+  if [ -z "$want_path" ] || [ -z "$want_msg" ]; then
+    echo "::error file=$exp::El .expect necesita dos líneas no vacías: ruta JSON y fragmento del mensaje"; status=1; continue
+  fi
   out=$(uvx check-jsonschema==0.39.0 --output-format json --schemafile "$schema" "$f" 2>/dev/null)
   if ! echo "$out" | jq -e '.parse_errors | length == 0' > /dev/null; then
     echo "::error file=$f::Error de parseo, no de validación"; status=1; continue

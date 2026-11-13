@@ -164,7 +164,7 @@ Instalar el sistema en camiones reales, operarlo de forma segura y medir su dese
 1. Sin corte de motor, sin inhibición de arranque, sin bloqueo de puertas, sin interferencia RF, sin escrituras CAN, sin órdenes al Teltonika ni llamadas a la inmovilización de TruckBI (INV-01).
 2. La pérdida de señal, por sí sola, nunca produce una alerta ni confirma un robo; se reporta como conectividad degradada y se correlaciona con evidencia independiente (INV-02).
 3. Reglas deterministas antes que ML; el ML solo aporta evidencia, nunca decide ni actúa (INV-06).
-4. Ninguna detección depende de la nube (INV-06). Un incidente solo lo cierra un operador; sin nube, sigue abierto.
+4. Ninguna decisión de seguridad depende de la nube (INV-06). La única excepción va en la dirección segura: un incidente solo lo cierra un operador; sin nube, sigue abierto.
 5. El conductor nunca cierra un incidente: así una persona que lo coaccione no puede obligarlo a borrar la alerta (ADR-0010).
 6. Ninguna puerta queda bloqueada contra la salida; nada detiene un vehículo en movimiento.
 7. No se afirma precisión real sin datos de campo.

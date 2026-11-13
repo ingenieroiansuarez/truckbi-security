@@ -20,7 +20,7 @@ packages/
   adapters/      implementaciones de puertos: simuladas y físicas
   vision/        experimento de visión (opcional)
   maintenance/   línea M
-scenarios/       escenarios S01–S20 (JSON)
+scenarios/       escenarios S01–S21 (JSON)
 tests/           e2e/, security/, load/, architecture/, faults/
 perf/baselines/  líneas base de carga
 docs/            esta documentación

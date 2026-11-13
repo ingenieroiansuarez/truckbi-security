@@ -1260,7 +1260,15 @@
           "then": {
             "required": [
               "action_event_id"
-            ]
+            ],
+            "properties": {
+              "security_state": {
+                "enum": [
+                  "RECOVERY",
+                  "NORMAL"
+                ]
+              }
+            }
           }
         }
       ],
@@ -1498,8 +1506,32 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "dimension": {
+                "const": "security"
+              },
+              "from_state": {
+                "const": "INCIDENT"
+              }
+            },
+            "required": [
+              "dimension",
+              "from_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "to_state": {
+                "const": "RECOVERY"
+              }
+            }
+          }
         }
-      ]
+      ],
+      "description": "De INCIDENT solo se sale a RECOVERY (ADR-0010 regla 5)."
     },
     "payload_maintenance_opened": {
       "type": "object",

@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: docs-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # En main nunca se cancela una corrida: así un push directo no queda oculto por el siguiente.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CHECK_JSONSCHEMA: check-jsonschema==0.39.0
@@ -71,8 +72,29 @@ jobs:
           docker run --rm -v "$PWD:/repo" \
             zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
             git /repo --config /repo/.gitleaks.toml --redact --verbose --exit-code 1
+      - name: Regresión de las reglas propias (deben detectar los 7 positivos)
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          chmod 777 "$tmp"
+          cp tools/gitleaks-fixtures/positivos.txt.fixture "$tmp/positivos.txt"
+          cp .gitleaks.toml "$tmp/config.toml"
+          set +e
+          docker run --rm -v "$tmp:/scan" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir /scan/positivos.txt --config /scan/config.toml --report-format json --report-path /scan/r.json --exit-code 1
+          rc=$?
+          set -e
+          n=$(jq length "$tmp/r.json")
+          echo "exit=$rc hallazgos=$n"
+          if [ "$rc" -ne 1 ] || [ "$n" -ne 7 ]; then
+            echo "::error::Las reglas propias de gitleaks no detectaron los 7 positivos esperados"
+            exit 1
+          fi
 
   main-via-pr:
+    # Control de DETECCIÓN, no de prevención: un push directo puede modificar este mismo
+    # workflow. Mientras no haya protección de ramas (U-11), la revisión de ian es el control.
     name: main solo por PR fusionado por ian
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

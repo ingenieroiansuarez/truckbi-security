@@ -14,7 +14,7 @@ Estás trabajando en un sistema de seguridad para camiones donde un error puede 
 2. La pérdida de señal (o la ausencia de latidos) por sí sola **nunca** produce `ALERT`, `INCIDENT` ni un robo confirmado.
 3. El conductor nunca cierra un incidente; solo un operador por canal remoto firmado (ADR-0010).
 4. Reglas deterministas antes que ML. El ML solo aporta evidencia; nunca decide ni actúa.
-5. Ninguna detección de seguridad depende de la nube.
+5. Ninguna decisión de seguridad depende de la nube. La única excepción es en la dirección segura: cerrar un incidente requiere al operador; sin nube, sigue abierto.
 6. Nunca uses credenciales ni datos de producción de TruckBI. Nunca pongas secretos, PIN, UID de NFC ni datos personales reales en el repo, en eventos o en logs.
 7. No afirmes precisión real con datos sintéticos. Registra licencia y procedencia de cualquier modelo.
 

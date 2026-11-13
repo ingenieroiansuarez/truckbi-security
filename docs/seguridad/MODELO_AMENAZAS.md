@@ -53,11 +53,11 @@ En la columna *Tests*, "Sprint N" es un sprint del roadmap y "SNN" un escenario.
 | T19 | API de inyección del simulador expuesta en un dispositivo real | Elevación | La API de inyección solo existe en modo simulación; test que lo verifica; build de producción sin ese módulo | Sprint 5 |
 | T20 | Secretos o datos personales en el repositorio o en logs | Divulgación | gitleaks con reglas propias para PIN, UID de NFC y cédula (G14, desde Sprint 0); tests que buscan PIN y UID inyectados en eventos y logs (desde Sprint 6). Las reglas son heurísticas: mitigan, no garantizan | G14, Sprint 6 |
 | T21 | Dependencia maliciosa o vulnerable | Manipulación | Archivos de bloqueo, pip-audit/osv-scanner, SBOM, revisión de dependencias nuevas | G16, G22 |
+| T22 | Agente de IA que introduce código inseguro o rutas a actuadores | Manipulación | Revisión adversarial obligatoria, INV-01 automático, solo ian fusiona | Todo PR |
 | T23 | Configuración remota maliciosa o comprometida (ventana de mantenimiento permanente, umbrales que suprimen alertas) | Manipulación | Configuración firmada y versionada (`config.applied`), límites duros en el edge que la nube no puede relajar (ADR-0010 regla 7), auditoría de cambios | Sprint 4, Sprint 6 |
 | T24 | Repudio: negar quién cerró un incidente, abrió una ventana de mantenimiento o cambió la configuración | Repudio | Toda acción humana es un evento `incident.action` o `maintenance.*` con actor seudónimo, sesión y canal; acciones de operador firmadas; registro de auditoría con hash encadenado | Sprint 4, Sprint 6 |
-| T25 | Agotar la reserva de disco P0 (por ejemplo, con miles de `identity.failed` desde el teclado) antes de un pánico | Disponibilidad | Sub-reserva exclusiva para pánico e incidentes; agregación de `identity.failed` repetidos; límite de intentos (ADR-0012) | Sprint 2, Sprint 6 |
+| T25 | Agotar la reserva de disco P0 (por ejemplo, con miles de `identity.failed` desde el teclado) antes de un pánico | Disponibilidad | Sub-reserva exclusiva para pánico e incidentes; bloqueo progresivo de intentos que acota el volumen (ADR-0012) | Sprint 2, Sprint 6 |
 | T26 | Cadena de suministro del CI (acción o imagen re-etiquetada que desactiva un gate o roba el token) | Manipulación | Acciones fijadas por SHA, imágenes por digest, `persist-credentials: false`, permisos mínimos, revisión adversarial de cambios al CI (zona crítica) | Sprint 0 (docs-ci.yml) |
-| T22 | Agente de IA que introduce código inseguro o rutas a actuadores | Manipulación | Revisión adversarial obligatoria, INV-01 automático, solo ian fusiona | Todo PR |
 
 ## 4. Privacidad
 

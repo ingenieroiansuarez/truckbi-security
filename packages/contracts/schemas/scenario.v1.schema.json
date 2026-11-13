@@ -869,6 +869,45 @@
     {
       "if": {
         "properties": {
+          "id": {
+            "enum": [
+              "S04",
+              "S05",
+              "S06",
+              "S15",
+              "S20"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "invariants": {
+            "contains": {
+              "const": "INV-02"
+            }
+          },
+          "expect": {
+            "properties": {
+              "final": {
+                "properties": {
+                  "security": {
+                    "const": "NORMAL"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "Los escenarios de pérdida de señal (S04, S05, S06, S15, S20) declaran INV-02 y terminan en NORMAL."
+    },
+    {
+      "if": {
+        "properties": {
           "invariants": {
             "contains": {
               "const": "INV-02"
