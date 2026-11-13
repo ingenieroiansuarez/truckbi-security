@@ -1,0 +1,171 @@
+name: ci
+
+# Compuertas de código vigentes desde el Sprint 1 (QUALITY_GATES §1):
+# G01, G02, G04, G05, G06, G07, G09, G10, G13, G15, G16, G17, G19 (línea base de validación)
+# y los tests bats de tools/. G14, G18 y G23 siguen en docs-ci.yml.
+# Todas las acciones y binarios están fijados por SHA o por hash (amenaza T26).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.11.32"
+  PYTHON_VERSION: "3.12"
+  UV_FROZEN: "1"
+
+jobs:
+  static:
+    name: G01 G02 G04 estático
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: G01 ruff check
+        run: uv run ruff check .
+      - name: G01 ruff format
+        run: uv run ruff format --check .
+      - name: G02 mypy --strict
+        run: uv run mypy
+      - name: G04 import-linter
+        run: uv run lint-imports
+
+  unit:
+    name: G05 G06 G07 unitarios y cobertura (solo L1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      # L1 = tests/unit (autor) + tests/spec (especificador). La cobertura se mide solo aquí.
+      - name: L1 con cobertura de líneas y ramas al 100 %
+        run: uv run pytest tests/unit tests/spec --cov --cov-branch --cov-report=term-missing --cov-fail-under=100
+
+  integration:
+    name: G09 integración (L2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - run: uv run pytest tests/integration
+      - name: Matriz de trazabilidad completa
+        run: uv run python tools/check_traceability.py
+
+  scenarios:
+    name: G10 escenarios y E2E de la CLI (L3), G13 invariantes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: G10 cada escenario × 3 replays con la misma secuencia
+        run: |
+          set -euo pipefail
+          for f in scenarios/S[0-9][0-9]_*.json; do uv run guardian scenario run "$f"; done
+      - name: L3 E2E de la CLI
+        run: uv run pytest tests/e2e
+      - name: G13 invariantes vigentes (INV-01 a, INV-06 arquitectura, INV-07 schema)
+        run: uv run pytest tests/invariants
+
+  security:
+    name: G15 G16 G17 seguridad y fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SEMGREP_RULES_SHA: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2
+      OSV_VERSION: v2.3.8
+      OSV_SHA256: bc98e15319ed0d515e3f9235287ba53cdc5535d576d24fd573978ecfe9ab92dc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: G15 bandit (falla con severidad media o mayor)
+        run: uvx bandit==1.9.4 -r packages apps tools --severity-level medium
+      - name: G15 semgrep (reglas fijadas por commit)
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/semgrep/semgrep-rules.git "$RUNNER_TEMP/rules"
+          git -C "$RUNNER_TEMP/rules" checkout --quiet "$SEMGREP_RULES_SHA"
+          uvx semgrep==1.185.0 scan --metrics=off --error \
+            --config "$RUNNER_TEMP/rules/python/lang" \
+            --config "$RUNNER_TEMP/rules/generic/secrets" \
+            packages apps tools
+      - name: G16 pip-audit (todas las dependencias, incluidas las de desarrollo)
+        run: |
+          uv export --all-groups --no-emit-workspace --no-hashes > "$RUNNER_TEMP/req.txt"
+          uvx pip-audit==2.10.1 --strict -r "$RUNNER_TEMP/req.txt"
+      - name: G16 osv-scanner sobre uv.lock
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/osv" \
+            "https://github.com/google/osv-scanner/releases/download/$OSV_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv"
+          "$RUNNER_TEMP/osv" scan source --lockfile uv.lock
+      - name: G17 licencias
+        run: uv run pip-licenses --format=json | uv run python tools/check_licenses.py
+      - name: L6 abuso y fuzzing del validador (hypothesis, perfil ci)
+        run: uv run pytest tests/security
+
+  load:
+    name: G19 carga de humo (línea base de validación)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - run: uv run pytest tests/load
+
+  tools:
+    name: tests bats de tools/
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Instalar bats 1.13.0
+        run: npm install --global --ignore-scripts bats@1.13.0
+      - run: bats tests/tools
