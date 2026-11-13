@@ -1,0 +1,62 @@
+name: docs-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: G18 contratos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Metaschema
+        run: uvx check-jsonschema==0.39.0 --check-metaschema packages/contracts/schemas/*.json
+      - name: Ejemplos válidos
+        run: uvx check-jsonschema==0.39.0 --schemafile packages/contracts/schemas/guardian-event.v1.schema.json packages/contracts/examples/valid/*.json
+      - name: Escenarios
+        run: uvx check-jsonschema==0.39.0 --schemafile packages/contracts/schemas/scenario.v1.schema.json scenarios/*.json
+      - name: Ejemplos inválidos deben fallar
+        run: |
+          status=0
+          for f in packages/contracts/examples/invalid/*.json; do
+            if uvx check-jsonschema==0.39.0 --schemafile packages/contracts/schemas/guardian-event.v1.schema.json "$f" > /dev/null 2>&1; then
+              echo "::error file=$f::El ejemplo inválido pasó la validación"
+              status=1
+            else
+              echo "ok (rechazado): $f"
+            fi
+          done
+          exit $status
+
+  markdown:
+    name: G23 documentación
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DavidAnson/markdownlint-cli2-action@v20
+      - name: Enlaces relativos
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --no-progress --include-fragments './**/*.md'
+          fail: true
+
+  secrets:
+    name: G14 secretos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --verbose --exit-code 1

@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "clock_uncertainty_ms": 100,
+  "source": "simulation",
+  "event_id": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7",
+  "sequence": 46,
+  "occurred_at": "2026-11-12T20:02:00Z",
+  "event_type": "connectivity.cellular_lost",
+  "payload": { "link": "gnss" }
+}

@@ -1,0 +1,13 @@
+# ADR-0009: Sin microservicios prematuros
+
+- Estado: Propuesto
+- Fecha: 2026-11-13
+- Decisores: ian
+
+## Decisión
+
+Un proceso en el edge (con trabajadores supervisados si hace falta para video y cifrado), un servicio mock-cloud y una UI web simple. Se divide en servicios solo con una necesidad medida y una ADR.
+
+## Cómo se verifica
+
+Revisión de arquitectura en cada sprint; las métricas de carga justifican cualquier división.

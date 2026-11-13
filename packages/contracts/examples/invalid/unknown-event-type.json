@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "clock_uncertainty_ms": 100,
+  "source": "simulation",
+  "event_id": "6b7c8d9e-afb0-4c12-93d4-e5f6a7b8c9d0",
+  "sequence": 49,
+  "occurred_at": "2026-11-12T20:04:00Z",
+  "event_type": "engine.stop",
+  "payload": {}
+}

@@ -1,0 +1,964 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GuardianEvent",
+  "description": "Evento normalizado de TruckBI Guardian, versión mayor 1. Ver docs/contratos/PROTOCOLO_EVENTOS.md. En el Sprint 0 se mantiene a mano; en el Sprint 1 este archivo pasa a ser la fuente de verdad de los modelos Pydantic y de los tipos TypeScript.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "tenant_id",
+    "device_id",
+    "vehicle_id",
+    "boot_id",
+    "sequence",
+    "occurred_at",
+    "clock_uncertainty_ms",
+    "event_type",
+    "source",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "event_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "tenant_id": {
+      "$ref": "#/$defs/id",
+      "description": "Informativo. El servidor determina el tenant por la credencial del dispositivo y rechaza el lote si no coincide."
+    },
+    "device_id": {
+      "$ref": "#/$defs/id"
+    },
+    "vehicle_id": {
+      "$ref": "#/$defs/id"
+    },
+    "boot_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "occurred_at": {
+      "$ref": "#/$defs/utc"
+    },
+    "clock_uncertainty_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 31536000000
+    },
+    "event_type": {
+      "enum": [
+        "door.opened",
+        "door.closed",
+        "identity.authenticated",
+        "identity.failed",
+        "panic.pressed",
+        "tamper.detected",
+        "power.main_lost",
+        "power.main_restored",
+        "power.low_battery",
+        "connectivity.cellular_lost",
+        "connectivity.gnss_lost",
+        "connectivity.restored",
+        "motion.changed",
+        "ignition.changed",
+        "device.sensor_fault",
+        "camera.person_detected",
+        "incident.created",
+        "incident.updated",
+        "evidence.ready",
+        "device.heartbeat"
+      ]
+    },
+    "source": {
+      "enum": [
+        "simulation",
+        "teltonika",
+        "sensor_board",
+        "camera",
+        "edge"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    },
+    "correlation_id": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "causation_id": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "door.opened"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_door"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "door.closed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_door"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "identity.authenticated"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_identity_authenticated"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "identity.failed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_identity_failed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "panic.pressed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_panic"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "tamper.detected"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_tamper"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "power.main_lost"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_power"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "power.main_restored"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_power"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "power.low_battery"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_power"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "connectivity.cellular_lost"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/payload_connectivity"
+              },
+              {
+                "properties": {
+                  "link": {
+                    "const": "cellular"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "connectivity.gnss_lost"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/payload_connectivity"
+              },
+              {
+                "properties": {
+                  "link": {
+                    "const": "gnss"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "connectivity.restored"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_connectivity"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "motion.changed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_motion"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "ignition.changed"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_ignition"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "device.sensor_fault"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_sensor_fault"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "camera.person_detected"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_person_detected"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "incident.created"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_incident"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "incident.updated"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_incident"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "evidence.ready"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_evidence_ready"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "device.heartbeat"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_heartbeat"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "format": "uuid"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+    },
+    "security_state": {
+      "enum": [
+        "NORMAL",
+        "SUSPICIOUS",
+        "ALERT",
+        "INCIDENT",
+        "RECOVERY"
+      ]
+    },
+    "connectivity_state": {
+      "enum": [
+        "ONLINE",
+        "DEGRADED",
+        "OFFLINE"
+      ]
+    },
+    "power_state": {
+      "enum": [
+        "MAIN",
+        "BACKUP",
+        "LOW_POWER"
+      ]
+    },
+    "health_state": {
+      "enum": [
+        "HEALTHY",
+        "DEGRADED",
+        "FAULT"
+      ]
+    },
+    "payload_door": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "door",
+        "sensor_id"
+      ],
+      "properties": {
+        "door": {
+          "enum": [
+            "driver",
+            "passenger",
+            "sleeper",
+            "cargo",
+            "other"
+          ]
+        },
+        "sensor_id": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "payload_identity_authenticated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "driver_ref",
+        "method",
+        "session_id"
+      ],
+      "properties": {
+        "driver_ref": {
+          "$ref": "#/$defs/id",
+          "description": "Referencia seudónima del conductor. Nunca UID crudo de NFC, nombre ni documento."
+        },
+        "method": {
+          "enum": [
+            "nfc_pin",
+            "nfc",
+            "pin"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "payload_identity_failed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "reason",
+        "attempt_count"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "nfc_pin",
+            "nfc",
+            "pin"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "bad_pin",
+            "unknown_credential",
+            "challenge_failed",
+            "replay_detected",
+            "locked_out"
+          ]
+        },
+        "attempt_count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "payload_panic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_id",
+        "mode"
+      ],
+      "properties": {
+        "input_id": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "silent",
+            "audible"
+          ]
+        }
+      }
+    },
+    "payload_tamper": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensor_id",
+        "kind"
+      ],
+      "properties": {
+        "sensor_id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "enclosure_open",
+            "wire_cut",
+            "camera_occluded",
+            "device_moved",
+            "other"
+          ]
+        }
+      }
+    },
+    "payload_power": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "main_voltage_mv",
+        "backup_soc_pct"
+      ],
+      "properties": {
+        "main_voltage_mv": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "backup_soc_pct": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "payload_connectivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "link"
+      ],
+      "properties": {
+        "link": {
+          "enum": [
+            "cellular",
+            "gnss"
+          ]
+        },
+        "signal_dbm": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": -200,
+          "maximum": 0
+        }
+      }
+    },
+    "payload_motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "moving",
+        "speed_kph"
+      ],
+      "properties": {
+        "moving": {
+          "type": "boolean"
+        },
+        "speed_kph": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 250
+        }
+      }
+    },
+    "payload_ignition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ignition_on"
+      ],
+      "properties": {
+        "ignition_on": {
+          "type": "boolean"
+        }
+      }
+    },
+    "payload_sensor_fault": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensor_id",
+        "fault"
+      ],
+      "properties": {
+        "sensor_id": {
+          "$ref": "#/$defs/id"
+        },
+        "fault": {
+          "enum": [
+            "stuck",
+            "missing",
+            "out_of_range",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "payload_person_detected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "camera_id",
+        "confidence",
+        "bbox",
+        "model_id"
+      ],
+      "properties": {
+        "camera_id": {
+          "$ref": "#/$defs/id"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bbox": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "payload_incident": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incident_id",
+        "kind",
+        "severity",
+        "status",
+        "security_state",
+        "rule_id",
+        "rule_version",
+        "source_event_ids"
+      ],
+      "properties": {
+        "incident_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "kind": {
+          "enum": [
+            "panic",
+            "unauthorized_entry",
+            "tamper",
+            "power_cut",
+            "other"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        "status": {
+          "enum": [
+            "open",
+            "acknowledged",
+            "recovery",
+            "closed"
+          ]
+        },
+        "security_state": {
+          "$ref": "#/$defs/security_state"
+        },
+        "rule_id": {
+          "type": "string",
+          "pattern": "^R-[0-9]{3}$"
+        },
+        "rule_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_event_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
+        }
+      }
+    },
+    "payload_evidence_ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incident_id",
+        "evidence_id",
+        "media_type",
+        "size_bytes",
+        "sha256",
+        "encrypted",
+        "key_ref"
+      ],
+      "properties": {
+        "incident_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "evidence_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "media_type": {
+          "enum": [
+            "video/mp4",
+            "image/jpeg"
+          ]
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "encrypted": {
+          "const": true
+        },
+        "key_ref": {
+          "type": "string",
+          "pattern": "^key-[a-z0-9-]{1,64}$"
+        }
+      }
+    },
+    "payload_heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uptime_s",
+        "security_state",
+        "connectivity_state",
+        "power_state",
+        "health_state",
+        "config_version",
+        "outbox_backlog"
+      ],
+      "properties": {
+        "uptime_s": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "security_state": {
+          "$ref": "#/$defs/security_state"
+        },
+        "connectivity_state": {
+          "$ref": "#/$defs/connectivity_state"
+        },
+        "power_state": {
+          "$ref": "#/$defs/power_state"
+        },
+        "health_state": {
+          "$ref": "#/$defs/health_state"
+        },
+        "config_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outbox_backlog": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

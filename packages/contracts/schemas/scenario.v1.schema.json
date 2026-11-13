@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GuardianScenario",
+  "description": "Escenario determinista para el runner. Ver docs/simulador/ESCENARIOS.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scenario_version",
+    "id",
+    "name",
+    "description",
+    "seed",
+    "initial",
+    "events",
+    "expect"
+  ],
+  "properties": {
+    "scenario_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^S[0-9]{2}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{3,64}$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "invariants": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^INV-0[1-7]$"
+      },
+      "uniqueItems": true
+    },
+    "initial": {
+      "allOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "security": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+            },
+            "connectivity": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/connectivity_state"
+            },
+            "power": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/power_state"
+            },
+            "health": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/health_state"
+            }
+          }
+        },
+        {
+          "required": [
+            "security",
+            "connectivity",
+            "power",
+            "health"
+          ]
+        }
+      ]
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parked": {
+          "type": "boolean"
+        },
+        "maintenance_window": {
+          "type": "boolean"
+        },
+        "driver_authenticated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at_seconds",
+          "event_type"
+        ],
+        "properties": {
+          "at_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "event_type": {
+            "enum": [
+              "door.opened",
+              "door.closed",
+              "identity.authenticated",
+              "identity.failed",
+              "panic.pressed",
+              "tamper.detected",
+              "power.main_lost",
+              "power.main_restored",
+              "power.low_battery",
+              "connectivity.cellular_lost",
+              "connectivity.gnss_lost",
+              "connectivity.restored",
+              "motion.changed",
+              "ignition.changed",
+              "device.sensor_fault",
+              "camera.person_detected",
+              "incident.created",
+              "incident.updated",
+              "evidence.ready",
+              "device.heartbeat"
+            ]
+          },
+          "payload": {
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "simulation",
+              "teltonika",
+              "sensor_board",
+              "camera",
+              "edge"
+            ]
+          },
+          "fault": {
+            "enum": [
+              "duplicate",
+              "out_of_order",
+              "crash_before_commit",
+              "crash_after_commit",
+              "clock_jump"
+            ],
+            "description": "Falla inyectada por el runner al entregar este evento."
+          }
+        }
+      }
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "final",
+        "incidents",
+        "vehicle_actuator_commands"
+      ],
+      "properties": {
+        "final": {
+          "allOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "security": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+                },
+                "connectivity": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/connectivity_state"
+                },
+                "power": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/power_state"
+                },
+                "health": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/health_state"
+                }
+              }
+            },
+            {
+              "minProperties": 1
+            }
+          ]
+        },
+        "security_never": {
+          "type": "array",
+          "items": {
+            "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+          },
+          "uniqueItems": true
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dimension",
+              "to"
+            ],
+            "properties": {
+              "at_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dimension": {
+                "enum": [
+                  "security",
+                  "connectivity",
+                  "power",
+                  "health"
+                ]
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "incidents": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "count"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "panic",
+                  "unauthorized_entry",
+                  "tamper",
+                  "power_cut",
+                  "other"
+                ]
+              }
+            }
+          }
+        },
+        "outbox_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vehicle_actuator_commands": {
+          "const": 0
+        }
+      }
+    }
+  }
+}
