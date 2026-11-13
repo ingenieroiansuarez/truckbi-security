@@ -171,7 +171,8 @@ OWN_PACKAGES = ("guardian_domain", "guardian_contracts", "guardian_adapters", "g
 # o procesos.
 FORBIDDEN_CALLS = frozenset(
     {"__import__", "eval", "exec", "compile", "open", "getattr", "setattr", "delattr"}
-    | {"globals", "vars", "breakpoint", "FileIO", "ImportString"}
+    | {"globals", "vars", "breakpoint", "FileIO", "ImportString", "FileType"}
+    | {"get_type_hints", "ForwardRef", "urlopen"}
 )
 FORBIDDEN_ATTRS = frozenset(
     {"os", "io", "socket", "_socket", "subprocess", "builtins", "importlib", "ctypes"}
@@ -179,7 +180,12 @@ FORBIDDEN_ATTRS = frozenset(
     | {"write_bytes", "write_text", "__builtins__", "__import__", "__globals__"}
     | {"__subclasses__", "__dict__", "__code__", "__getattribute__", "FileIO"}
     | {"posix_spawn", "posix_spawnp", "fork", "execv", "execve", "spawnv"}
+    | {"_getframe", "f_builtins", "f_globals", "f_locals", "f_back", "__annotations__"}
+    | {"get_type_hints", "ForwardRef", "FileType", "ImportString", "urlopen"}
+    | {"raw", "buffer", "__stdout__", "__stderr__", "__stdin__", "cell_contents"}
 )
+# Builtins peligrosos que un módulo permitido podría reexportar con otro nombre.
+_DANGEROUS_BUILTINS = (open, eval, exec, compile, __import__, getattr, setattr, delattr)
 _WRITE_MODE = re.compile(r"[wax+]")
 # Archivos permitidos en ``src/`` además de ``.py``: un ``.pyc`` sin fuente, un ``.so``
 # o un ``.pth`` no se inspeccionan y se importan igual (verificación 3, n10).
@@ -203,9 +209,32 @@ def _imported_name_offense(module: str, name: str) -> str | None:
         value = getattr(importlib.import_module(module), name)
     except (ImportError, AttributeError):
         return None  # lo resuelve el import real; aquí no hay nada que inspeccionar
-    if isinstance(value, ModuleType) and value.__name__ not in ALLOWED_MODULES:
-        return f"from {module} import {name} (módulo {value.__name__})"
+    reason = _value_offense(value)
+    return None if reason is None else f"from {module} import {name} ({reason})"
+
+
+def _value_offense(value: object) -> str | None:
+    if isinstance(value, ModuleType):
+        return None if value.__name__ in ALLOWED_MODULES else f"módulo {value.__name__}"
+    if any(value is b for b in _DANGEROUS_BUILTINS):
+        return "builtin peligroso"
+    # Una función o clase reexportada desde fuera de la lista positiva (por ejemplo
+    # ``from jsonschema.validators import urlopen``, verificación 4, a1).
+    origin = getattr(value, "__module__", None)
+    if isinstance(origin, str) and not _origin_allowed(origin):
+        return f"definido en {origin}"
     return None
+
+
+_ORIGIN_ROOTS = (
+    {m.split(".", maxsplit=1)[0] for m in ALLOWED_MODULES}
+    | set(OWN_PACKAGES)
+    | {"builtins", "pydantic_core", "_collections_abc", "_decimal"}
+)
+
+
+def _origin_allowed(origin: str) -> bool:
+    return origin.split(".", maxsplit=1)[0] in _ORIGIN_ROOTS
 
 
 def _open_mode(call: ast.Call) -> ast.expr | None:
@@ -232,6 +261,10 @@ def _module_attribute_offense(node: ast.Attribute, modules: dict[str, str]) -> s
     módulo fuera de la lista positiva."""
     if not (isinstance(node.value, ast.Name) and node.value.id in modules):
         return None
+    if node.attr.startswith("_") and not _is_own(modules[node.value.id]):
+        # Atributo privado de la stdlib o de un tercero (``uuid._get_command_stdout``,
+        # ``sys._getframe``; verificación 4, a2 y a6).
+        return f"{node.value.id}.{node.attr} (privado)"
     try:
         value = getattr(importlib.import_module(modules[node.value.id]), node.attr)
     except (ImportError, AttributeError):
@@ -279,6 +312,15 @@ def _capability_offenses(source: str) -> list[tuple[int, str]]:
             and node.func.attr == "open"
         ):
             offenses.append(_open_offense(node))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Call)
+            and isinstance(node.func.func, ast.Name)
+            and node.func.func.id == "type"
+        ):
+            # ``type(obj)(...)`` construye una clase obtenida de un objeto (FileIO sin
+            # nombrarlo; verificación 4, a8). ``type(x).__name__`` sigue permitido.
+            offenses.append("type(...)(...)")
         found += [(line, o) for o in offenses if o is not None]
     return found
 
@@ -288,7 +330,15 @@ def test_src_trees_contain_only_inspected_files() -> None:
     for root in SOURCE_ROOTS:
         for src in root.glob("*/src"):
             for path in src.rglob("*"):
-                if path.is_dir() or "__pycache__" in path.parts:
+                if path.is_dir():
+                    continue
+                if "__pycache__" in path.parts:
+                    # Solo la caché de un ``.py`` hermano (verificación 4, n10b): un
+                    # ``.pyc`` sin fuente se importaría como espacio de nombres.
+                    stem = path.name.split(".")[0]
+                    if path.suffix == ".pyc" and (path.parent.parent / f"{stem}.py").is_file():
+                        continue
+                    offenders.append(str(path.relative_to(ROOT)))
                     continue
                 if path.suffix == ".py" or path.name in ALLOWED_DATA_NAMES:
                     continue
@@ -340,6 +390,15 @@ def test_production_code_only_uses_allowed_capabilities() -> None:
         "import sys\ntype(sys).__getattribute__(sys, 'x')",
         "from pathlib import Path\nf = Path('x').open\nf('wb')",
         "import json\njson.decoder.scanner",
+        "from jsonschema.validators import urlopen",
+        "import uuid\nuuid._get_command_stdout('x')",
+        "import pydantic\npydantic.TypeAdapter(pydantic.ImportString)",
+        "import typing\ntyping.get_type_hints(f)",
+        "def f(): pass\nf.__annotations__ = {}",
+        "import sys\nsys._getframe().f_builtins['x']",
+        "import argparse\nargparse.FileType('wb')('x')",
+        "import sys\ntype(sys.__stdout__.buffer.raw)('x', 'w')",
+        "x = type(y)('z')",
     ],
 )
 def test_capability_scan_catches_stdlib_bypasses(snippet: str) -> None:

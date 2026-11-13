@@ -14,10 +14,47 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 _PROBE = r"""
-import io, json, os, sys
+import sys
+
+
+def _install():
+    # El hook se instala ANTES de importar ``guardian_*`` (verificación 4: lo que corre
+    # al importar era invisible) y sus reglas son constantes del cierre, no globales
+    # que el código bajo prueba pueda reescribir.
+    import os
+    forbidden = (
+        "socket.", "subprocess.", "os.posix_spawn", "os.exec", "os.system", "os.fork",
+        "os.spawn", "ctypes.", "fcntl.", "mmap.", "urllib.",
+    )
+    # La stdlib usa estos durante los imports (dataclasses, enum, typing); después de
+    # importar, en la fase de ejecución, no tienen por qué aparecer.
+    after_import = ("import", "compile", "exec", "sys._getframe")
+    write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+    seen = []
+    phase = ["import"]
+
+    def hook(event, args):
+        if event == "open":
+            _path, mode, flags = args
+            if (mode and any(c in mode for c in "wax+")) or (flags and flags & write_flags):
+                seen.append(f"open-escritura {args[0]!r}")
+        elif event.startswith(forbidden):
+            seen.append(event)
+        elif phase[0] == "run" and event in after_import:
+            seen.append(f"{event} {str(args[0])[:60]}")
+
+    sys.addaudithook(hook)
+    return seen, phase
+
+
+SEEN, PHASE = _install()
+
+import io, json
 from pathlib import Path
 
 from guardian_contracts import parse_event, serialize_event
@@ -25,33 +62,15 @@ from guardian_edge.cli import main
 
 root = Path(sys.argv[1])
 scenarios = sorted(str(p) for p in (root / "scenarios").glob("S[0-9][0-9]_*.json"))
-examples = sorted((root / "packages/contracts/examples/valid").glob("*.json"))
-raw = [p.read_bytes() for p in examples]
-
-FORBIDDEN = (
-    "socket.", "subprocess.", "os.posix_spawn", "os.exec", "os.system", "os.fork",
-    "os.spawn", "ctypes.", "_ctypes", "import",
-)
-WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
-seen = []
-
-
-def hook(event, args):
-    if event == "open":
-        _path, mode, flags = args
-        if (mode and any(c in mode for c in "wax+")) or (flags and flags & WRITE_FLAGS):
-            seen.append(f"open-escritura {args[0]!r}")
-    elif event.startswith(FORBIDDEN):
-        seen.append(event)
-
-
-sys.addaudithook(hook)
+raw = [p.read_bytes() for p in sorted((root / "packages/contracts/examples/valid").glob("*.json"))]
+CONTROL = None  # el test de control reemplaza esta línea
+PHASE[0] = "run"
 out = io.StringIO()
 codes = [main(["scenario", "validate", *scenarios], out=out)]
 codes += [main(["scenario", "run", s, "--json"], out=out) for s in scenarios]
 for data in raw:
     serialize_event(parse_event(data))
-sys.stdout.write(json.dumps({"codes": codes, "seen": seen, "n": len(scenarios)}))
+sys.stdout.write(json.dumps({"codes": codes, "seen": SEEN, "n": len(scenarios)}))
 """
 
 
@@ -75,16 +94,18 @@ def test_scenarios_run_without_system_capabilities() -> None:
     assert report["seen"] == []
 
 
-def test_probe_detects_a_forbidden_capability() -> None:
-    # Control: el mismo hook sí ve un socket y una escritura, así que el verde de arriba
-    # no es un hook que no mira nada.
-    probe = _PROBE.replace(
-        "sys.addaudithook(hook)\n",
-        "sys.addaudithook(hook)\n"
-        "import socket\n"
-        "socket.socket(socket.AF_INET, socket.SOCK_DGRAM).close()\n"
-        "open(os.devnull, 'wb').close()\n",
-    )
+CONTROLS = {
+    "socket": "import socket\nsocket.socket(socket.AF_INET, socket.SOCK_DGRAM).close()",
+    "escritura": "import os\nopen(os.devnull, 'wb').close()",
+    "proceso": "import subprocess\nsubprocess.run([sys.executable, '-c', ''], check=True)",
+    "import tardío": "PHASE[0] = 'run'\nimport wave",
+    "exec": "PHASE[0] = 'run'\nexec('1')",
+    "frames": "PHASE[0] = 'run'\nsys._getframe()",
+    "al importar": "",
+}
+
+
+def _run(probe: str) -> list[str]:
     result = subprocess.run(
         [sys.executable, "-B", "-c", probe, str(ROOT)],
         capture_output=True,
@@ -94,6 +115,21 @@ def test_probe_detects_a_forbidden_capability() -> None:
         env={"PYTHONDONTWRITEBYTECODE": "1", "PATH": ""},
     )
     assert result.returncode == 0, result.stderr[-2000:]
-    seen = json.loads(result.stdout)["seen"]
-    assert "socket.__new__" in seen
-    assert any(s.startswith("open-escritura") for s in seen)
+    return json.loads(result.stdout)["seen"]  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize("kind", sorted(CONTROLS))
+def test_probe_detects_each_forbidden_capability(kind: str) -> None:
+    # Controles: el mismo hook sí ve cada capacidad, así que el verde de arriba no es
+    # un hook que no mira nada.
+    if kind == "al importar":
+        # Lo que pasa al importar también se ve: el hook se instala antes del import.
+        probe = _PROBE.replace(
+            "import io, json\n", "import io, json\nimport socket\nsocket.socket().close()\n"
+        )
+    else:
+        probe = _PROBE.replace(
+            "CONTROL = None  # el test de control reemplaza esta línea", CONTROLS[kind]
+        )
+    assert probe != _PROBE
+    assert _run(probe), kind
