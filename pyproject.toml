@@ -133,6 +133,10 @@ forbidden_modules = [
     "cffi",
     "importlib",
 ]
+# R21 (decisión de ian, 2026-11-13): el store toma ``flock`` sobre el inodo de la base.
+# Solo ese módulo, y solo ``flock``/``LOCK_EX``/``LOCK_NB`` (test_inv01_no_actuation.py
+# ``test_fcntl_is_only_flock``); ``ioctl`` y ``fcntl.fcntl`` siguen prohibidos.
+ignore_imports = ["guardian_adapters.sqlite_store -> fcntl"]
 allow_indirect_imports = true
 
 # ---------- G08 (mutación) ----------

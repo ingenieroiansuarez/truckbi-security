@@ -48,9 +48,22 @@ def store(db: Path) -> Iterator[SqliteEventStore]:
 
 
 def _filled(db: Path, count: int) -> None:
+    """Base con ``count`` eventos en el journal y **sin marca de cierre limpio**, como tras
+    un kill -9: así estos tests prueban la cadena y la última secuencia, que son la defensa
+    cuando no hay marca. Con marca, la vuelta atrás se ve antes (ADV-0004, otro archivo)."""
     with SqliteEventStore.open(db, boot_id=BOOT) as s:
         s.receive_many([make_event(n) for n in range(count)])
         s.process_inbox()
+    _forget_high_water(db)
+
+
+def _forget_high_water(db: Path) -> None:
+    conn = sqlite3.connect(db.with_name(db.name + ".writer"))
+    try:
+        conn.execute("DELETE FROM high_water")
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _raw(db: Path, sql: str, params: tuple[object, ...] = ()) -> list[tuple[object, ...]]:
@@ -165,6 +178,7 @@ def test_chain_is_read_in_chunks(db: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(sqlite_store, "_READ_CHUNK", 2)
     _filled(db, 5)
     assert _replay(db) == [0, 1, 2, 3, 4]
+    _forget_high_water(db)
     _raw(db, "DELETE FROM journal WHERE sequence = 4")
     with pytest.raises(JournalCorrupted, match=CHAIN_BROKEN):
         _replay(db)
@@ -414,9 +428,9 @@ def test_hard_linked_database_opens_under_the_name_with_the_wal(tmp_path: Path) 
     SqliteEventStore.open(db, boot_id=BOOT).close()
     (tmp_path / "alias.sqlite3").hardlink_to(db)
     (tmp_path / "j.sqlite3-wal").write_bytes(b"x")  # basta que tenga datos para el chequeo
-    sqlite_store._check_hard_links(db)
+    sqlite_store._check_hard_links(db, known_name=True)
     with pytest.raises(UnsafePath):
-        sqlite_store._check_hard_links(tmp_path / "alias.sqlite3")
+        sqlite_store._check_hard_links(tmp_path / "alias.sqlite3", known_name=True)
 
 
 def test_relative_path_is_made_absolute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

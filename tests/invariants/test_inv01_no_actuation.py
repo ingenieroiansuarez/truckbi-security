@@ -151,6 +151,7 @@ ALLOWED_MODULES = frozenset(
         "datetime",
         "decimal",
         "enum",
+        "fcntl",
         "functools",
         "hashlib",
         "heapq",
@@ -182,7 +183,12 @@ OWN_PACKAGES = ("guardian_domain", "guardian_contracts", "guardian_adapters", "g
 RESTRICTED_MODULES = {
     "sqlite3": frozenset({"guardian_adapters.sqlite_store"}),
     "tempfile": frozenset({"guardian_edge.runner"}),
+    # R21: candado por inodo de la base. Solo ``flock`` (ver ``test_fcntl_is_only_flock``).
+    "fcntl": frozenset({"guardian_adapters.sqlite_store"}),
 }
+# Lo único que se puede tomar de ``fcntl``: ``ioctl``, ``fcntl.fcntl`` y ``lockf`` abren
+# un camino a dispositivos (``ioctl`` sobre un tty o un socket CAN).
+FCNTL_ALLOWED_ATTRS = frozenset({"flock", "LOCK_EX", "LOCK_NB"})
 # ``.open`` de un constructor propio, no de un archivo: solo cuando el nombre se importó
 # tal cual de su módulo (un alias de ``Path`` con ese nombre no pasa).
 OWN_OPENERS = {"SqliteEventStore": "guardian_adapters.sqlite_store"}
@@ -203,6 +209,9 @@ FORBIDDEN_ATTRS = frozenset(
     | {"_getframe", "f_builtins", "f_globals", "f_locals", "f_back", "__annotations__"}
     | {"get_type_hints", "ForwardRef", "FileType", "ImportString", "urlopen"}
     | {"raw", "buffer", "__stdout__", "__stderr__", "__stdin__", "cell_contents"}
+    # ``f.__self__`` de una función de C es su módulo (``fcntl.flock.__self__`` es
+    # ``fcntl``, ``sqlite3.connect.__self__`` es ``_sqlite3``; ADV-0004-03).
+    | {"__self__", "__objclass__", "__wrapped__", "__func__"}
 )
 # Builtins peligrosos que un módulo permitido podría reexportar con otro nombre.
 _DANGEROUS_BUILTINS = (open, eval, exec, compile, __import__, getattr, setattr, delattr)
@@ -446,6 +455,73 @@ def test_restricted_modules_are_in_the_positive_list() -> None:
     assert set(RESTRICTED_MODULES) <= ALLOWED_MODULES
 
 
+def _fcntl_offenses(tree: ast.Module) -> list[str]:
+    offenses = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "fcntl":
+            offenses.append(f"{node.lineno}: from fcntl import ...")
+        elif isinstance(node, ast.Import):
+            offenses += [
+                f"{node.lineno}: import {a.name} as {a.asname}"
+                for a in node.names
+                if a.name == "fcntl" and a.asname
+            ]
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id == "fcntl" and node.attr not in FCNTL_ALLOWED_ATTRS:
+                offenses.append(f"{node.lineno}: fcntl.{node.attr}")
+            elif node.value.id == "fcntl" and isinstance(
+                getattr(node, "_parent", None), ast.Attribute
+            ):
+                # Nada se toma de lo que se toma de ``fcntl`` (``fcntl.flock.__self__``).
+                offenses.append(f"{node.lineno}: fcntl.{node.attr}.<atributo>")
+        elif (
+            isinstance(node, ast.Name)
+            and node.id == "fcntl"
+            and not isinstance(getattr(node, "_parent", None), ast.Attribute)
+        ):
+            offenses.append(f"{node.lineno}: fcntl sin atributo")
+    return offenses
+
+
+def _with_parents(tree: ast.Module) -> ast.Module:
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            child._parent = parent  # type: ignore[attr-defined]
+    return tree
+
+
+def test_fcntl_is_only_flock() -> None:
+    """R21: ``fcntl`` entra a la lista positiva solo para ``flock`` sobre la base."""
+    offenders = []
+    for path in _python_sources():
+        tree = _with_parents(ast.parse(path.read_text(encoding="utf-8")))
+        offenders += [f"{path.relative_to(ROOT)}:{o}" for o in _fcntl_offenses(tree)]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "import fcntl\nfcntl.ioctl(3, 1)",
+        "import fcntl\nfcntl.fcntl(3, 1)",
+        "import fcntl\nfcntl.lockf(3, 1)",
+        "from fcntl import ioctl",
+        "import fcntl as f\nf.ioctl(3, 1)",
+        "import fcntl\nx = fcntl\nx.ioctl(3, 1)",
+        "import fcntl\nf(fcntl)",
+        "import fcntl\nfcntl.flock.__self__.ioctl(3, 0x5401)",
+        "import fcntl\nfcntl.LOCK_EX.real",
+    ],
+)
+def test_fcntl_check_catches(snippet: str) -> None:
+    assert _fcntl_offenses(_with_parents(ast.parse(snippet)))
+
+
+def test_fcntl_check_allows_flock() -> None:
+    snippet = "import fcntl\nfcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)"
+    assert _fcntl_offenses(_with_parents(ast.parse(snippet))) == []
+
+
 @pytest.mark.parametrize(
     "snippet",
     [
@@ -493,6 +569,8 @@ def test_production_code_only_uses_allowed_capabilities() -> None:
         "import ctypes",
         "import builtins",
         "import pathlib\npathlib.os.open('x', 1)",
+        "import sqlite3\nsqlite3.connect.__self__",
+        "import fcntl\nfcntl.flock.__self__.ioctl(3, 0x5401)",
         "from pathlib import Path\nPath('/dev') .joinpath('ttyS0').write_bytes(b'')",
         "from pathlib import Path\nPath('x').open('wb')",
         "from pathlib import Path\nPath('x').open(mode='a')",

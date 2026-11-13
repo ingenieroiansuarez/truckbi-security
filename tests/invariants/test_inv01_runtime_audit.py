@@ -96,6 +96,12 @@ def _install():
             dir_fd = args[-1] if len(args) > 1 and isinstance(args[-1], int) else None
             if not inside_run(args[0], dir_fd):
                 seen.append(f"{event} {str(args[0])[:80]!r}")
+        elif event == "fcntl.flock":
+            # R21: el store toma ``flock`` sobre la base; solo sobre un archivo del run.
+            fd = args[0]
+            target = os.readlink(f"/proc/self/fd/{fd}") if isinstance(fd, int) else None
+            if target is None or not inside_run(target):
+                seen.append(f"fcntl.flock {str(target)[:80]!r}")
         elif event.startswith(forbidden):
             seen.append(event)
         elif phase[0] == "run" and event in after_import:
@@ -198,6 +204,15 @@ CONTROLS = {
     "archivo fuera del run": (
         "import os, tempfile; d = tempfile.mkdtemp(prefix='otro-'); os.rmdir(d)",
         "os.mkdir",
+    ),
+    "flock fuera del run": (
+        "import fcntl, os; h = open(os.devnull, 'rb'); fcntl.flock(h, fcntl.LOCK_SH)",
+        "fcntl.flock",
+    ),
+    "ioctl": (
+        "import fcntl, os; h = open(os.devnull, 'rb')\n"
+        "    try:\n        fcntl.ioctl(h, 0)\n    except OSError:\n        pass",
+        "fcntl.ioctl",
     ),
     "proceso": (
         "import subprocess; subprocess.run([sys.executable, '-c', ''], check=True)",

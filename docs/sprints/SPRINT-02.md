@@ -1,6 +1,6 @@
 # Informe de Sprint 2: Journal SQLite, inbox y replay (zona crítica)
 
-- Estado: **en curso.** Este informe cubre el PR A (#3, rama `feat/sprint-02-journal-inbox-replay`), que espera las decisiones de ian. El PR B (presupuesto de disco y retención de ADR-0012) está pendiente.
+- Estado: **en curso.** El PR A (#3) se fusionó el 2026-11-13 con ADV-0003-58 en rojo. ian pidió "toma la mejor decisión" y el PR #4 (rama `fix/sprint-02-adv58-r21`) cierra ADV-0003-58 (evidencia para el reducer) y R21 (`flock` por inodo y marca de agua de la última apertura o cierre), con su propia revisión adversarial ([PR-0004](../revisiones/PR-0004.md)). Las ambigüedades del especificador y la excepción de tamaño del PR #3 quedan aprobadas como se implementaron (fusión más esa respuesta). El PR B (presupuesto de disco y retención de ADR-0012) está pendiente.
 - Objetivo (ROADMAP): journal local SQLite WAL con un solo escritor, inbox con deduplicación, replay ordenado, migraciones, `integrity_check` y harness de fallas; S11 y S12 a nivel journal.
 - Plan: [SPRINT-02-PLAN.md](SPRINT-02-PLAN.md).
 
@@ -39,6 +39,5 @@ Ver [PR-0003.md](../revisiones/PR-0003.md). Hubo un especificador independiente,
 
 ## Pendiente
 
-- Decisiones de ian: ADV-0003-58, R21, las 8 ambigüedades del especificador, la excepción de tamaño y las 7 decisiones del PR #2 registradas como aprobadas (descripción del PR #3).
-- PR B: presupuesto de disco y sub-reservas, compactación de latidos, agregación de `identity.failed` y `tamper.detected`, schema 1.1 e inundación por motivo, incluida la de P0 en conflicto.
-- Sprint 3: el reducer debe leer la cuarentena y las anomalías P0 para fijar la salud (`DEGRADED`).
+- PR B: presupuesto de disco y sub-reservas, compactación de latidos, agregación de `identity.failed` y `tamper.detected`, schema 1.1 e inundación por motivo, incluida la de P0 en conflicto. La retención tendrá que mover la marca de agua en la misma operación (ADR-0014 §10).
+- Sprint 3: el reducer debe leer `quarantined()` y `p0_conflicts()` (eventos, `damaged` y `rolled_back`) para fijar la salud (`DEGRADED`), según ROADMAP.
