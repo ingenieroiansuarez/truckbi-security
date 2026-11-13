@@ -276,15 +276,18 @@ def test_r21_inode_lock_stops_a_live_alias_in_another_directory(tmp_path: Path) 
             SqliteEventStore.open(alias, boot_id=BOOT3)
 
 
-def test_r21_author_live_alias_test_is_stopped_by_the_name_rule_not_the_flock(
+def test_r21_live_alias_in_the_same_directory_is_stopped_by_the_flock(
     tmp_path: Path,
 ) -> None:
-    """Muestra qué excepción ve el test del autor (documenta ADV-0004-05)."""
+    """ADV-0004-05: con el escritor vivo, un alias en el MISMO directorio (con copia del
+    WAL) tiene que chocar con el candado por inodo, no con la regla de "dos nombres". En
+    882f049 lo frenaba la regla de nombres (``UnsafePath`` "dos nombres") y el ``flock``
+    quedaba sin probar por un nombre distinto; este test exige ``StoreLocked``."""
     db = tmp_path / "data" / "journal.sqlite3"
     with SqliteEventStore.open(db, boot_id=BOOT) as store:
         store.receive(make_event(0))
         alias = db.with_name("alias.sqlite3")
         os.link(db, alias)
         shutil.copyfile(_wal(db), _wal(alias))
-        with pytest.raises(UnsafePath, match="dos nombres"):
+        with pytest.raises(StoreLocked, match="misma base"):
             SqliteEventStore.open(alias, boot_id=BOOT3)
