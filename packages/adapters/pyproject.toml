@@ -1,0 +1,18 @@
+[project]
+name = "guardian-adapters"
+version = "0.1.0"
+description = "Adaptadores de Guardian (simulados en Fase 1)"
+requires-python = ">=3.12,<3.13"
+license = "LicenseRef-Proprietary"
+dependencies = ["guardian-domain", "guardian-contracts"]
+
+[tool.uv.sources]
+guardian-domain = { workspace = true }
+guardian-contracts = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/guardian_adapters"]

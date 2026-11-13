@@ -1,0 +1,9 @@
+{
+  "name": "truckbi-guardian",
+  "private": true,
+  "description": "Workspace pnpm para el código TypeScript (ADR-0006). En el Sprint 1 solo existe la estructura.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  }
+}

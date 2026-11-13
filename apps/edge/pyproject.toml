@@ -1,0 +1,22 @@
+[project]
+name = "guardian-edge"
+version = "0.1.0"
+description = "Proceso edge de Guardian: runner de escenarios y CLI"
+requires-python = ">=3.12,<3.13"
+license = "LicenseRef-Proprietary"
+dependencies = ["guardian-domain", "guardian-contracts", "guardian-adapters"]
+
+[project.scripts]
+guardian = "guardian_edge.cli:main"
+
+[tool.uv.sources]
+guardian-domain = { workspace = true }
+guardian-contracts = { workspace = true }
+guardian-adapters = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/guardian_edge"]

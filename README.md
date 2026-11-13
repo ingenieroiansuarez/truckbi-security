@@ -6,7 +6,7 @@ Guardian **detecta y documenta**; nunca actúa sobre el vehículo. No corta el m
 
 ## Estado
 
-**Fase 1, Sprint 0: Fundación.** Todavía no hay código de aplicación. El primer código llega en el Sprint 1.
+**Fase 1, Sprint 1: esqueleto, contratos y reloj virtual.** Hay validación de contratos, reloj virtual, IDs deterministas, fuente simulada y un runner de escenarios con CLI. Todavía no hay journal, reducer ni reglas (Sprints 2 y 3).
 
 | Fase | Qué es | Estado |
 |---|---|---|
@@ -20,6 +20,20 @@ Guardian **detecta y documenta**; nunca actúa sobre el vehículo. No corta el m
 - [CLAUDE.md](CLAUDE.md): reglas para agentes de IA (y buenas reglas para personas).
 - [CONTRIBUTING.md](CONTRIBUTING.md): cómo contribuir.
 - [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md): qué sigue.
+
+## Desarrollo
+
+Requisitos: [uv](https://docs.astral.sh/uv/) 0.11 o superior (descarga Python 3.12 solo). En Windows, trabajar dentro de WSL2: el paquete de contratos usa un enlace simbólico a `packages/contracts/schemas/`.
+
+```bash
+uv sync                                    # entorno con dependencias fijadas en uv.lock
+uv run guardian scenario run S06           # reproduce S06 en el reloj virtual, 3 replays
+uv run pytest tests/unit tests/spec --cov  # L1 con cobertura (exige 100 %)
+uv run pytest tests/integration tests/e2e tests/invariants tests/security tests/load
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports
+```
+
+Las compuertas completas están en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) y en [QUALITY_GATES.md](docs/metodologia/QUALITY_GATES.md).
 
 ## Validar los contratos localmente
 

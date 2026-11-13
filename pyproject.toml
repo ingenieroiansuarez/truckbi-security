@@ -1,0 +1,133 @@
+[project]
+name = "truckbi-guardian"
+version = "0.1.0"
+description = "TruckBI Guardian: monorepo (raíz del workspace, no se publica)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "guardian-domain",
+  "guardian-contracts",
+  "guardian-adapters",
+  "guardian-edge",
+]
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "hypothesis==6.170.15",
+  "ruff==0.17.5",
+  "mypy==2.4.1",
+  "import-linter==2.16",
+  "pip-licenses==5.5.5",
+  "types-jsonschema==4.26.0.20261006",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/domain", "packages/contracts", "packages/adapters", "apps/edge"]
+
+[tool.uv.sources]
+guardian-domain = { workspace = true }
+guardian-contracts = { workspace = true }
+guardian-adapters = { workspace = true }
+guardian-edge = { workspace = true }
+
+# ---------- G01 ----------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["packages/domain/src", "packages/contracts/src", "packages/adapters/src", "apps/edge/src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "BLE", "A", "C4", "SIM", "RUF", "PL", "PT", "TRY", "ERA"]
+ignore = ["TRY003", "PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "PLR0913", "PLC0415"]
+# Fuzzing: el patrón try/except + assert es deliberado (solo ContractViolation es aceptable).
+"tests/security/test_fuzz_*.py" = ["PT017"]
+
+# ---------- G02 ----------
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+mypy_path = ["packages/domain/src", "packages/contracts/src", "packages/adapters/src", "apps/edge/src"]
+packages = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+
+# ---------- pruebas ----------
+[tool.pytest.ini_options]
+minversion = "9.0"
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+markers = [
+  "spec: test de especificación escrito por el especificador (el autor no lo modifica)",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+precision = 2
+fail_under = 100
+
+# ---------- G04 (ADR-0006, INV-01 a, INV-06) ----------
+[tool.importlinter]
+root_packages = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Capas: edge > adapters > domain"
+type = "layers"
+layers = ["guardian_edge", "guardian_adapters", "guardian_domain"]
+
+[[tool.importlinter.contracts]]
+name = "INV-06 y ADR-0006: el dominio es puro (sin adaptadores, nube, visión ni E/S)"
+type = "forbidden"
+source_modules = ["guardian_domain"]
+forbidden_modules = [
+  "guardian_adapters", "guardian_edge",
+  "pydantic", "jsonschema",
+  "sqlite3", "socket", "ssl", "http", "urllib", "subprocess", "asyncio",
+  "requests", "httpx", "fastapi", "serial", "onnxruntime", "cv2",
+]
+
+[[tool.importlinter.contracts]]
+name = "Los contratos no dependen del resto del repo"
+type = "forbidden"
+source_modules = ["guardian_contracts"]
+forbidden_modules = ["guardian_domain", "guardian_adapters", "guardian_edge"]
+
+[[tool.importlinter.contracts]]
+name = "INV-01 (a): ningún módulo importa librerías de escritura CAN/J1939 o de comandos"
+type = "forbidden"
+source_modules = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+forbidden_modules = [
+    "can",
+    "cantools",
+    "canmatrix",
+    "j1939",
+    "udsoncan",
+    "isotp",
+    "pymodbus",
+    "socket",
+    "serial",
+    "scapy",
+    "canopen",
+    "pyvit",
+    "caringcaribou",
+    "_socket",
+    "fcntl",
+    "termios",
+    "ctypes",
+    "cffi",
+    "importlib",
+]
+allow_indirect_imports = true

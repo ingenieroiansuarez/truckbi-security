@@ -10,7 +10,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 
 - **Máquina de referencia de Fase 1:** una máquina fija (la de ian o un runner propio) cuyas especificaciones (CPU, RAM, disco, SO, versión de Docker) se registran en `perf/REFERENCIA.md` en el Sprint 2. Se decide junto con U-11.
 - En PR, la carga de humo corre en el runner alojado con umbrales holgados (2× el umbral) solo para detectar regresiones gruesas.
-- **Regresión:** se compara la mediana de 5 repeticiones contra la línea base; falla si empeora más de 10 % y el intervalo de confianza del 95 % no se superpone con el de la línea base. *Esta regla y el ×2 en runner alojado reemplazan la regla original "> 10 % en p95" de este mismo PR; como es una relajación, requiere aprobación de ian (decisión 7 del PR). En la máquina de referencia el umbral sigue siendo 1×.*
+- **Regresión:** se compara la mediana de 5 repeticiones contra la línea base; falla si empeora más de 10 % y el intervalo de confianza del 95 % no se superpone con el de la línea base. *Esta regla y el ×2 en runner alojado reemplazan la regla original "> 10 % en p95" de este mismo PR; como es una relajación, se presentó a ian, que la aprobó el 13 de noviembre de 2026 (decisión 7 del PR #1). En la máquina de referencia el umbral sigue siendo 1×.*
 - P5 (8 h) corre solo en la máquina de referencia.
 - En Fase 2 la referencia es la Raspberry Pi del banco, con umbrales P6 fijados en el Sprint H0 a partir de los NFR, antes de medir.
 
@@ -32,7 +32,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 | G12 | E2E de sistema (L5) | Playwright + httpx sobre Docker Compose | 100 % pasan | Sprint 4 (API), Sprint 5 (UI) |
 | G13 | Invariantes INV-01..07 | tests dedicados | 100 % de las invariantes vigentes pasan | Según la columna *Desde* de METODOLOGIA §9 |
 | G14 | Secretos y datos personales | gitleaks con reglas propias (`.gitleaks.toml`: PIN, UID de NFC, cédula) | 0 hallazgos | Sprint 0 |
-| G15 | SAST | bandit, semgrep (reglas `p/python`, `p/typescript`, `p/secrets`) | 0 hallazgos altos/críticos | Sprint 1 |
+| G15 | SAST | bandit, semgrep (reglas `python/lang` y `generic/secrets` del repositorio semgrep-rules fijado por commit, porque semgrep.dev no es alcanzable desde todos los entornos; `typescript` desde que exista código TS) | 0 hallazgos altos/críticos | Sprint 1 |
 | G16 | Dependencias | pip-audit, osv-scanner, `npm audit` | 0 vulnerabilidades altas/críticas sin excepción aprobada | Sprint 1 |
 | G17 | Licencias de dependencias | pip-licenses, license-checker | Solo licencias de la lista permitida (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0); GPL/AGPL requieren ADR | Sprint 1 |
 | G18 | Contratos | check-jsonschema + `tools/check-invalid-examples.sh` | Schemas válidos; ejemplos válidos y escenarios pasan; cada ejemplo inválido falla **con su error esperado** (archivo `.expect`) | Sprint 0 |

@@ -2,7 +2,7 @@
 
 Este documento es el mapa de principio a fin. Toda sesión que trabaje en el repo empieza aquí: busca el **sprint activo**, lee su objetivo y criterios de salida, y no hace trabajo de sprints futuros sin acuerdo de ian.
 
-**Sprint activo: Sprint 0 (Fundación).**
+**Sprint activo: Sprint 1 (Esqueleto, contratos y reloj virtual).** El Sprint 0 se cerró con el PR #1, fusionado por ian el 13 de noviembre de 2026.
 
 ## Cómo leer este roadmap
 
@@ -19,8 +19,8 @@ Este documento es el mapa de principio a fin. Toda sesión que trabaje en el rep
 
 ```text
 FASE 1 · MVP de software
-  Sprint 0  Fundación (documentación y CI de docs)          ← este PR
-  Sprint 1  Esqueleto, contratos y reloj virtual
+  Sprint 0  Fundación (documentación y CI de docs)          ✓ PR #1
+  Sprint 1  Esqueleto, contratos y reloj virtual            ← en curso
   Sprint 2  Journal SQLite, inbox y replay
   Sprint 3  Reducer de estados y motor de reglas
   Sprint 4  Outbox, sincronización y nube mock
@@ -62,7 +62,7 @@ FASE 3 · Del hardware al camión (piloto)
 - **Tests:** no hay código de aplicación. CI valida schemas y ejemplos (G18), secretos (G14) y documentación (G23).
 - **Adv (zona crítica):** H (documentación), C (invariantes) y G (contratos), con dos adversarios independientes y un verificador distinto.
 - **Seguridad:** gitleaks con reglas propias para PIN, UID y cédula; acciones del CI fijadas por SHA; modelo de amenazas inicial; ataque adversarial a los schemas (enfoques C, E, G).
-- **Carga:** no hay código que medir. **Exención solicitada** en el PR del sprint; vale solo si ian la aprueba.
+- **Carga:** no hay código que medir. Exención de carga **aprobada por ian el 13 de noviembre de 2026** (decisión 1 del PR #1).
 - **Salida:** PR revisado adversarialmente, hallazgos cerrados y fusionado por ian.
 
 ### Sprint 1: Esqueleto, contratos y reloj virtual (zona crítica)
@@ -76,7 +76,7 @@ FASE 3 · Del hardware al camión (piloto)
   - Fuente de sensores simulada (`SimulatedSensorSource`) que produce eventos válidos.
   - Runner de escenarios mínimo (carga, valida, reproduce eventos en el reloj virtual).
   - Tests de arquitectura INV-01 (a) e INV-06; test de schema INV-07.
-  - Tests en `bats` para `tools/check-invalid-examples.sh` (excepción del Sprint 0).
+  - Tests en `bats` para `tools/check-invalid-examples.sh` (excepción del Sprint 0, aprobada por ian el 13 de noviembre de 2026).
   - Matriz de trazabilidad inicial `docs/trazabilidad/MATRIZ.md`.
 - **Unitarios:** reloj virtual (avance, orden, empates), validación de cada tipo de evento, generador de IDs.
 - **Integración:** fuente simulada → validación → lista de eventos; runner carga escenarios desde disco.
@@ -178,7 +178,7 @@ FASE 3 · Del hardware al camión (piloto)
 - **Integración:** la suite L2 dentro del contenedor amd64 y arm64 (QEMU).
 - **E2E:** demo completa con Compose desde un clon limpio.
 - **Adv:** D, E, G.
-- **Seguridad:** trivy sin críticos, SBOM, hardening del contenedor (capabilities, seccomp).
+- **Seguridad:** trivy sin críticos, SBOM, hardening del contenedor (capabilities, seccomp): el proceso del edge corre sin `CAP_NET_RAW` y sin nodos `/dev` de bus CAN ni serial salvo los de solo lectura que declare un ADR, como defensa en ejecución de INV-01 (residuo de INV-01 a, PR #2).
 - **Carga:** P1 en arm64 por QEMU (indicativo, no vinculante; el vinculante es P6 en la Pi en el Sprint H1).
 - **Salida:** G20 en verde; F1-11 y F1-12 demostrados.
 

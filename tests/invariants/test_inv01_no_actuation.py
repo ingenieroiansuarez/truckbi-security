@@ -1,0 +1,509 @@
+"""INV-01 (a): no existe ningún módulo, símbolo ni dependencia de actuación sobre el vehículo.
+
+(b) y (c) se agregan en el Sprint 4 (puerto de salida instrumentado y lista negativa de
+rutas). Ver METODOLOGIA §9 y ADR-0007.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import importlib.util
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE_ROOTS = [ROOT / "packages", ROOT / "apps"]
+
+# Palabras que delatan una ruta de actuación (inglés y español). Incluye CAN crudo de la
+# biblioteca estándar (``socket.AF_CAN``), relés, salidas digitales y corte de combustible
+# o encendido (ADV-0002-50).
+FORBIDDEN_WORDS = re.compile(
+    r"actuat|immobili[sz]|inmoviliz|engine[_ ]?cut|cut[_ ]?engine|kill[_ ]?engine|"
+    r"starter[_ ]?inhibit|inhibit[_ ]?start|start[_ ]?inhibit|inhib|door[_ ]?lock|lock[_ ]?door|"
+    r"jamm(er|ing)|cort(e|ar)[_ ]?(de[_ ]?)?motor|bloque(o|ar)[_ ]?(de[_ ]?)?puerta|"
+    r"can[_ ]?write|write[_ ]?can|send[_ ]?can|can[_ ]?send|[ap]f_can|can_raw|"
+    r"j1939[_ ]?write|teltonika[_ ]?command|send[_ ]?command|setdigout|"
+    r"set[_ ]?dig(ital)?[_ ]?out|digital[_ ]?out|(?<![a-z])relay|kill[_ ]?switch|"
+    r"fuel[_ ]?cut|cut[_ ]?fuel|(stop|shutdown|kill)[_ ]?engine|engine[_ ]?(stop|off|kill)|"
+    r"(disable|cut|kill)[_ ]?ignition|ignition[_ ]?(cut|kill|disable)|"
+    # Dispositivos de bus o serial y carga dinámica de módulos (verificador, N1).
+    r"/dev/+(tty|can|vcan|serial|gpio|spidev|i2c)|(?<![a-z])vcan\d|__import__|"
+    r"(?<![a-z0-9_])(eval|exec)(?![a-z0-9_])|"
+    # Resolución de nombres desde texto, también en anotaciones de cadena (verif. 5, a4).
+    r"importstring|get_type_hints|forwardref",
+    re.IGNORECASE,
+)
+# Librerías que escriben en CAN/J1939 o mandan comandos a equipos de campo.
+FORBIDDEN_PACKAGES = {
+    "python-can",
+    "cantools",
+    "canmatrix",
+    "j1939",
+    "can-j1939",
+    "udsoncan",
+    "can-isotp",
+    "pymodbus",
+    "pyvit",
+    "caringcaribou",
+    "scapy",
+    "canopen",
+    "pyserial",
+}
+
+
+def _python_sources() -> list[Path]:
+    return sorted(p for root in SOURCE_ROOTS for p in root.rglob("*.py") if ".venv" not in p.parts)
+
+
+def test_sources_exist() -> None:
+    assert len(_python_sources()) >= 10
+
+
+def test_no_actuator_package_or_module_names() -> None:
+    for root in SOURCE_ROOTS:
+        for path in root.rglob("*"):
+            rel = path.relative_to(ROOT)
+            assert not FORBIDDEN_WORDS.search(path.name), f"nombre prohibido: {rel}"
+    assert not (ROOT / "packages" / "actuators").exists()
+
+
+def _docstring_nodes(tree: ast.Module) -> set[int]:
+    ids = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        first = node.body[0] if node.body else None
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            ids.add(id(first.value))
+    return ids
+
+
+def _identifiers(source: str) -> list[tuple[int, str]]:
+    """Nombres, atributos, definiciones, imports y cadenas del código (sin comentarios ni
+    docstrings). Se analiza con ``ast``: un ``#`` dentro de una cadena no corta nada
+    (ADV-0002-51)."""
+    tree = ast.parse(source)
+    skip = _docstring_nodes(tree)
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.Name):
+            found.append((line, node.id))
+        elif isinstance(node, ast.Attribute):
+            found.append((line, node.attr))
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            found.append((line, node.name))
+        elif isinstance(node, ast.arg):
+            found.append((line, node.arg))
+        elif isinstance(node, ast.keyword):
+            found.append((line, node.arg or ""))
+        elif isinstance(node, ast.alias):
+            found.append((line, node.name))
+            if node.asname:
+                found.append((line, node.asname))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.append((line, node.module))
+        elif (
+            isinstance(node, ast.Constant)
+            and id(node) not in skip
+            and isinstance(node.value, str | bytes)
+        ):
+            text = node.value if isinstance(node.value, str) else node.value.decode("latin-1")
+            found.append((line, text))
+    return found
+
+
+def test_no_actuation_identifiers_in_code() -> None:
+    # Sin excepciones por archivo: solo los docstrings y comentarios quedan fuera.
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line}: {name}"
+        for path in _python_sources()
+        for line, name in _identifiers(path.read_text(encoding="utf-8"))
+        if FORBIDDEN_WORDS.search(name)
+    ]
+    assert offenders == []
+
+
+# Lista POSITIVA de módulos (nombre completo, no solo la raíz) que el código de
+# producción puede importar (verificaciones 2 y 3, R2): una lista negativa siempre deja
+# otra vía de la stdlib, y un submódulo privado de un paquete permitido reexporta
+# ``os`` o ``subprocess`` (``pydantic._internal._git``). Agregar un módulo aquí es un
+# cambio revisable en un PR. Los paquetes ``guardian_*`` se aceptan con sus submódulos.
+ALLOWED_MODULES = frozenset(
+    {
+        "__future__",
+        "argparse",
+        "collections",
+        "collections.abc",
+        "dataclasses",
+        "datetime",
+        "decimal",
+        "functools",
+        "hashlib",
+        "heapq",
+        "json",
+        "math",
+        "pathlib",
+        "re",
+        "sys",
+        "types",
+        "typing",
+        "uuid",
+        "jsonschema",
+        "jsonschema.exceptions",
+        "jsonschema.validators",
+        "pydantic",
+        "referencing",
+        "referencing.jsonschema",
+    }
+)
+OWN_PACKAGES = ("guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge")
+# Llamadas, atributos y nombres importados que reabren lo que la lista positiva cierra:
+# carga dinámica, acceso a módulos por atributo (``pathlib.os``), escritura de archivos
+# o procesos.
+FORBIDDEN_CALLS = frozenset(
+    {"__import__", "eval", "exec", "compile", "open", "getattr", "setattr", "delattr"}
+    | {"globals", "vars", "breakpoint", "FileIO", "ImportString", "FileType"}
+    | {"get_type_hints", "ForwardRef", "urlopen"}
+)
+FORBIDDEN_ATTRS = frozenset(
+    {"os", "io", "socket", "_socket", "subprocess", "builtins", "importlib", "ctypes"}
+    | {"fcntl", "termios", "modules", "system", "popen", "import_module", "exec_module"}
+    | {"write_bytes", "write_text", "__builtins__", "__import__", "__globals__"}
+    | {"__subclasses__", "__dict__", "__code__", "__getattribute__", "FileIO"}
+    | {"posix_spawn", "posix_spawnp", "fork", "execv", "execve", "spawnv"}
+    | {"_getframe", "f_builtins", "f_globals", "f_locals", "f_back", "__annotations__"}
+    | {"get_type_hints", "ForwardRef", "FileType", "ImportString", "urlopen"}
+    | {"raw", "buffer", "__stdout__", "__stderr__", "__stdin__", "cell_contents"}
+)
+# Builtins peligrosos que un módulo permitido podría reexportar con otro nombre.
+_DANGEROUS_BUILTINS = (open, eval, exec, compile, __import__, getattr, setattr, delattr)
+_WRITE_MODE = re.compile(r"[wax+]")
+# Archivos permitidos en ``src/`` además de ``.py``: un ``.pyc`` sin fuente, un ``.so``
+# o un ``.pth`` no se inspeccionan y se importan igual (verificación 3, n10).
+ALLOWED_DATA_SUFFIXES = {".json"}
+ALLOWED_DATA_NAMES = {"py.typed"}
+
+
+def _is_own(module: str) -> bool:
+    return module.split(".", maxsplit=1)[0] in OWN_PACKAGES
+
+
+def _imported_name_offense(module: str, name: str) -> str | None:
+    """Un nombre importado con ``from module import name`` que reabre una capacidad."""
+    if name in FORBIDDEN_ATTRS or name in FORBIDDEN_CALLS:
+        return f"from {module} import {name}"
+    if _is_own(module):
+        return None
+    if name.startswith("_"):
+        return f"from {module} import {name} (privado)"
+    try:
+        value = getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError):
+        return None  # lo resuelve el import real; aquí no hay nada que inspeccionar
+    reason = _value_offense(value)
+    return None if reason is None else f"from {module} import {name} ({reason})"
+
+
+def _value_offense(value: object) -> str | None:
+    if isinstance(value, ModuleType):
+        return None if value.__name__ in ALLOWED_MODULES else f"módulo {value.__name__}"
+    if any(value is b for b in _DANGEROUS_BUILTINS):
+        return "builtin peligroso"
+    # Una función o clase reexportada desde fuera de la lista positiva (por ejemplo
+    # ``from jsonschema.validators import urlopen``, verificación 4, a1).
+    origin = getattr(value, "__module__", None)
+    if isinstance(origin, str) and not _origin_allowed(origin):
+        return f"definido en {origin}"
+    return None
+
+
+_ORIGIN_ROOTS = (
+    {m.split(".", maxsplit=1)[0] for m in ALLOWED_MODULES}
+    | set(OWN_PACKAGES)
+    | {"builtins", "pydantic_core", "_collections_abc", "_decimal"}
+)
+
+
+def _origin_allowed(origin: str) -> bool:
+    return origin.split(".", maxsplit=1)[0] in _ORIGIN_ROOTS
+
+
+def _open_mode(call: ast.Call) -> ast.expr | None:
+    # ``Path.open(mode)`` lleva el modo primero; ``io.open``/``os.open`` llevan la ruta,
+    # pero esos módulos no se pueden alcanzar (FORBIDDEN_ATTRS).
+    if call.args:
+        return call.args[0]
+    return next((k.value for k in call.keywords if k.arg == "mode"), None)
+
+
+def _import_offenses(node: ast.Import | ast.ImportFrom) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names if a.name not in ALLOWED_MODULES and not _is_own(a.name)]
+    module = node.module or ""
+    if node.level != 0:
+        return []  # import relativo dentro del propio paquete
+    if module not in ALLOWED_MODULES and not _is_own(module):
+        return [module]
+    return [o for a in node.names if (o := _imported_name_offense(module, a.name)) is not None]
+
+
+def _module_attribute_offense(node: ast.Attribute, modules: dict[str, str]) -> str | None:
+    """``json.decoder`` o ``pathlib.os``: un atributo de un módulo importado que es otro
+    módulo fuera de la lista positiva."""
+    if not (isinstance(node.value, ast.Name) and node.value.id in modules):
+        return None
+    if node.attr.startswith("_") and not _is_own(modules[node.value.id]):
+        # Atributo privado de la stdlib o de un tercero (``uuid._get_command_stdout``,
+        # ``sys._getframe``; verificación 4, a2 y a6).
+        return f"{node.value.id}.{node.attr} (privado)"
+    try:
+        value = getattr(importlib.import_module(modules[node.value.id]), node.attr)
+    except (ImportError, AttributeError):
+        return None
+    if isinstance(value, ModuleType) and value.__name__ not in ALLOWED_MODULES:
+        return f"{node.value.id}.{node.attr} (módulo {value.__name__})"
+    return None
+
+
+def _open_offense(node: ast.Call) -> str | None:
+    mode = _open_mode(node)
+    if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
+        return ".open(<modo no literal>)"
+    if _WRITE_MODE.search(mode.value):
+        return f".open({mode.value!r})"
+    return None
+
+
+def _capability_offenses(source: str) -> list[tuple[int, str]]:
+    tree = ast.parse(source)
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    modules = {
+        (a.asname or a.name).split(".")[0]: (a.name if a.asname else a.name.split(".")[0])
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Import)
+        for a in n.names
+    }
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", 0)
+        offenses: list[str | None] = []
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            offenses += _import_offenses(node)
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_CALLS | {"__builtins__"}:
+            offenses.append(node.id)
+        elif isinstance(node, ast.Attribute):
+            if node.attr in FORBIDDEN_ATTRS:
+                offenses.append("." + node.attr)
+            elif node.attr == "open" and id(node) not in called:
+                offenses.append(".open sin llamar (alias)")
+            offenses.append(_module_attribute_offense(node, modules))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "open"
+        ):
+            offenses.append(_open_offense(node))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Call)
+            and isinstance(node.func.func, ast.Name)
+            and node.func.func.id == "type"
+        ):
+            # ``type(obj)(...)`` construye una clase obtenida de un objeto (FileIO sin
+            # nombrarlo; verificación 4, a8). ``type(x).__name__`` sigue permitido.
+            offenses.append("type(...)(...)")
+        found += [(line, o) for o in offenses if o is not None]
+    return found
+
+
+def test_src_trees_contain_only_inspected_files() -> None:
+    offenders = []
+    for root in SOURCE_ROOTS:
+        for src in root.glob("*/src"):
+            for path in src.rglob("*"):
+                if path.is_dir():
+                    continue
+                if "__pycache__" in path.parts:
+                    # Solo la caché de un ``.py`` hermano (verificación 4, n10b): un
+                    # ``.pyc`` sin fuente se importaría como espacio de nombres.
+                    stem = path.name.split(".")[0]
+                    source = path.parent.parent / f"{stem}.py"
+                    # Exactamente la caché de ese ``.py`` para este intérprete (verificación
+                    # 5, n10c: ``__pycache__/simulated.pyc`` sin etiqueta se importaba).
+                    if source.is_file() and Path(importlib.util.cache_from_source(source)) == path:
+                        continue
+                    offenders.append(str(path.relative_to(ROOT)))
+                    continue
+                if path.suffix == ".py" or path.name in ALLOWED_DATA_NAMES:
+                    continue
+                if path.suffix in ALLOWED_DATA_SUFFIXES and "schemas" in path.parts:
+                    continue
+                offenders.append(str(path.relative_to(ROOT)))
+    assert offenders == []
+
+
+def test_production_code_only_uses_allowed_capabilities() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line}: {what}"
+        for path in _python_sources()
+        for line, what in _capability_offenses(path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "import ssl\nssl.socket(29, 3, 1)",
+        "import socketserver",
+        "import subprocess",
+        "import os",
+        "from os import open",
+        "import _socket",
+        "import importlib",
+        "import ctypes",
+        "import builtins",
+        "import pathlib\npathlib.os.open('x', 1)",
+        "from pathlib import Path\nPath('/dev') .joinpath('ttyS0').write_bytes(b'')",
+        "from pathlib import Path\nPath('x').open('wb')",
+        "from pathlib import Path\nPath('x').open(mode='a')",
+        "from pathlib import Path\nm = 'w'\nPath('x').open(m)",
+        "getattr(__builtins__, 'x')",
+        "__import__('soc' + 'ket')",
+        "open('/dev/' + 'tty', 'wb')",
+        "import sys\nsys.modules['socket']",
+        "exec('x')",
+        "from pydantic._internal._git import subprocess",
+        "from pydantic import _internal",
+        "from sys import modules",
+        "from pathlib import io",
+        "from pathlib import os",
+        "from uuid import os",
+        "from argparse import _os",
+        "from pydantic import ImportString",
+        "import sys\ntype(sys).__getattribute__(sys, 'x')",
+        "from pathlib import Path\nf = Path('x').open\nf('wb')",
+        "import json\njson.decoder.scanner",
+        "from jsonschema.validators import urlopen",
+        "import uuid\nuuid._get_command_stdout('x')",
+        "import pydantic\npydantic.TypeAdapter(pydantic.ImportString)",
+        "import typing\ntyping.get_type_hints(f)",
+        "def f(): pass\nf.__annotations__ = {}",
+        "import sys\nsys._getframe().f_builtins['x']",
+        "import argparse\nargparse.FileType('wb')('x')",
+        "import sys\ntype(sys.__stdout__.buffer.raw)('x', 'w')",
+        "x = type(y)('z')",
+    ],
+)
+def test_capability_scan_catches_stdlib_bypasses(snippet: str) -> None:
+    assert _capability_offenses(snippet), snippet
+
+
+def test_capability_scan_allows_current_patterns() -> None:
+    ok = (
+        "from __future__ import annotations\n"
+        "import json\nfrom pathlib import Path\n"
+        "with Path('x').open('rb') as h:\n    h.read(10)\n"
+        "import re\nre.compile('a')\n"
+        "from guardian_contracts import validate_event\n"
+        "from . import cli\n"
+    )
+    assert _capability_offenses(ok) == []
+
+
+def test_identifier_scan_skips_only_comments_and_docstrings() -> None:
+    src = (
+        '"""Prohibido: send_can_frame."""\n'
+        "# immobilize\n"
+        'TAG = "#"; send_can_frame(bus)\n'
+        'def f():\n    """door_lock"""\n    return b\'immobilize\'\n'
+    )
+    hits = [n for _, n in _identifiers(src) if FORBIDDEN_WORDS.search(n)]
+    assert hits == ["send_can_frame", "immobilize"]
+
+
+def test_detector_catches_known_bad_names() -> None:
+    for bad in (
+        "EngineCut",
+        "send_can_frame",
+        "immobilize",
+        "inmovilizar",
+        "door_lock",
+        "SETDIGOUT",
+        "AF_CAN",
+        "CAN_RAW",
+        "can_send",
+        "cortar_motor",
+        "corte_motor",
+        "inhibir_arranque",
+        "bloquear_puertas",
+        "kill_switch",
+        "fuel_cut",
+        "engine_stop",
+        "stop_engine",
+        "disable_ignition",
+        "starter_relay_off",
+        "set_digital_output",
+        "/dev/ttyUSB0",
+        "/dev/can0",
+        "/dev//ttyS0",
+        "vcan0",
+        "__import__",
+        "pydantic.ImportString",
+        "eval",
+        "exec",
+    ):
+        assert FORBIDDEN_WORDS.search(bad), bad
+    for ok in (
+        "candidate",
+        "scan",
+        "cancel",
+        "lockfile",
+        "clock",
+        "door_opened",
+        "stdout",
+        "ignition.off",
+        "canonical_bytes",
+        "evaluate_rules",
+        "executor",
+        "compile",
+        "/dev/null",
+    ):
+        assert not FORBIDDEN_WORDS.search(ok), ok
+
+
+def test_lockfile_has_no_can_or_command_libraries() -> None:
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    names = {pkg["name"].lower() for pkg in lock["package"]}
+    assert len(names) > 5
+    assert names.isdisjoint(FORBIDDEN_PACKAGES), names & FORBIDDEN_PACKAGES
+
+
+def test_import_linter_contracts_hold() -> None:
+    result = subprocess.run(
+        [
+            str(Path(sys.executable).parent / "lint-imports"),
+            "--config",
+            str(ROOT / "pyproject.toml"),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "INV-01 (a)" in result.stdout
+    assert "BROKEN" not in result.stdout
+    assert "0 broken" in result.stdout

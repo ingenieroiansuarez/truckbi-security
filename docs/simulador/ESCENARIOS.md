@@ -13,7 +13,17 @@ El schema impone además:
 - Si el escenario lista INV-02, `security_never` debe incluir `ALERT` e `INCIDENT`.
 - `incidents.count: 0` no admite `kinds`.
 
-El runner completa el sobre de cada evento (IDs deterministas por semilla, secuencia, `boot_id`, `occurred_at` a partir del reloj virtual) para que el escenario solo describa lo que importa.
+Los enteros de un escenario (por ejemplo `seed`) admiten hasta 2^1023 y deben escribirse como enteros (`"seed": 1.0` es inválido, ADV-0002-55); `at_seconds` admite como máximo resolución de 1 µs, la del reloj virtual (ADV-0002-57); los payloads de eventos siguen el tope de ±(2^53 − 1) de PROTOCOLO_EVENTOS §1.
+
+El runner completa el sobre de cada evento (IDs deterministas por semilla, secuencia, `boot_id`, `occurred_at` a partir del reloj virtual) para que el escenario solo describa lo que importa. En el Sprint 1 el sobre usa los identificadores sintéticos `sim-tenant`, `sim-device-01` y `sim-vehicle-01`, la época virtual `2026-01-01T00:00:00Z` y `clock_uncertainty_ms: 0`; los eventos se entregan por `at_seconds` y los empates salen en orden de archivo. Las acciones de operador, la configuración, las ventanas de mantenimiento y la identidad entran por el doble de sus puertos (`SimulatedPortInputs`), nunca por la fuente de sensores, y comparten secuencia y `boot_id` con ella. Mientras no haya reducer (Sprint 3), `expect`, `initial` y `context` se informan como pendientes.
+
+```bash
+uv run guardian scenario validate scenarios/*.json
+uv run guardian scenario run S06            # 3 replays, compara el hash de la secuencia
+uv run guardian scenario run S06 --json
+```
+
+Hasta el Sprint 3 el runner informa `expect` como pendiente, y hasta el Sprint 2 informa cada `fault` como no inyectada. Nunca los da por cumplidos.
 
 ## 2. Biblioteca de escenarios
 
