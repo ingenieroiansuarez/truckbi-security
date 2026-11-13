@@ -106,3 +106,39 @@ def test_cli_writes_a_non_binding_result(profile: str, tmp_path: Path) -> None:
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["binding"] is False
     assert data["profile"] == profile.upper()
+
+
+def test_full_queue_rejects_explicitly_and_loses_nothing(tmp_path: Path) -> None:
+    """ADV-0003-09: la condición "cola acotada sin desborde silencioso" de P2 no depende de
+    la velocidad de la máquina. El escritor se frena dentro del primer commit, la cola se
+    llena exacta y cada oferta de más se rechaza; al soltarlo, todo lo aceptado persiste."""
+    import threading
+
+    from _support.events import BOOT, make_event
+    from guardian_adapters.sqlite_store import SqliteEventStore
+    from guardian_edge.ingest import IngestPipeline
+
+    entered, release = threading.Event(), threading.Event()
+
+    def hold(point: str) -> None:
+        if point == "before_commit" and not entered.is_set():
+            entered.set()
+            assert release.wait(10)
+
+    capacity = 8
+    with SqliteEventStore.open(tmp_path / "j.sqlite3", boot_id=BOOT, fault_hook=hold) as store:
+        pipeline = IngestPipeline(store, capacity=capacity, batch_size=1)
+        pipeline.start()
+        acks: list[object] = []
+        try:
+            assert pipeline.offer(make_event(0), acks.append)
+            assert entered.wait(10)  # el escritor tomó el 0 y quedó frenado en el commit
+            accepted = [pipeline.offer(make_event(s), acks.append) for s in range(1, 21)]
+        finally:
+            release.set()
+            pipeline.stop()
+        assert accepted == [True] * capacity + [False] * (20 - capacity)
+        assert pipeline.rejected_full == 20 - capacity
+        assert pipeline.rejected_stopped == 0
+        assert len(acks) == pipeline.persisted == 1 + capacity
+        assert store.journal_count() == 1 + capacity

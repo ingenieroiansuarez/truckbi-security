@@ -32,7 +32,12 @@ from guardian_adapters.simulated import (
     SimulatedPortInputs,
     SimulatedSensorSource,
 )
-from guardian_adapters.sqlite_store import ReceiptStatus, SqliteEventStore, StoreError
+from guardian_adapters.sqlite_store import (
+    ReceiptStatus,
+    SqliteEventStore,
+    StoreError,
+    UnsafePath,
+)
 from guardian_contracts import (
     ContractViolation,
     GuardianEvent,
@@ -239,7 +244,9 @@ def _deliver_all(run: _Run) -> None:
             held.append((event, spec))
             continue
         run.deliver(event, spec)
-        for late, late_spec in held:
+        # Cada evento retenido sale justo después del siguiente (SPRINT-02-PLAN §4.5): con
+        # fallas seguidas en 0 y 1 el orden es [2, 1, 0] (ADV-0003-04).
+        for late, late_spec in reversed(held):
             run.deliver(late, late_spec)
         held.clear()
     if held:
@@ -274,6 +281,10 @@ def _replay_dir(data_dir: Path | None, number: int) -> Iterator[Path]:
     # replay que no existía antes.
     root = Path(data_dir)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Con permisos para otros, alguien podría renombrar o reemplazar el directorio del
+    # replay aunque este sea 0700 (ADV-0003-55).
+    if root.stat().st_mode & 0o077:
+        raise UnsafePath("el directorio de datos da acceso a grupo u otros (debe ser 0700)")
     yield Path(tempfile.mkdtemp(prefix=f"replay-{number}-", dir=root))
 
 

@@ -17,7 +17,7 @@ El handoff pide un `sequence` monótono por dispositivo pero no dice qué pasa s
 - Si el almacenamiento se pierde o se reemplaza, el dispositivo debe re-aprovisionarse con una **época** nueva (`device_epoch`, entero que sube); la nube ordena por `(device_id, device_epoch, sequence)`. La época se agrega al schema en una versión menor cuando llegue el aprovisionamiento (Fase 2); en Fase 1 la época es 0.
 - `occurred_at` es la mejor estimación UTC; `clock_uncertainty_ms` dice cuánto confiar en ella. El orden dentro de un dispositivo lo da `sequence`, no `occurred_at`.
 - `correlation_id` agrupa eventos de un mismo incidente; `causation_id` apunta al evento que causó este (para eventos derivados como `incident.created`). Ambos son UUID o `null`.
-- Un evento con un `event_id` ya visto se descarta sin efecto (idempotencia). Un evento con `sequence` repetida pero `event_id` distinto es una anomalía de integridad y se registra.
+- Un evento con un `event_id` ya visto se descarta sin efecto (idempotencia). ADR-0014 lo precisa: solo si el contenido es el mismo; un `event_id` repetido con otro contenido es una anomalía de integridad (`event_id_reused`). Un evento con `sequence` repetida pero `event_id` distinto es una anomalía de integridad y se registra.
 
 ## Cómo se verifica
 

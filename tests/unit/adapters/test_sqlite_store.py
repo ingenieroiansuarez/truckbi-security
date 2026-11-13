@@ -127,7 +127,7 @@ def test_symlinked_parent_is_unsafe(tmp_path: Path) -> None:
 
 
 def test_garbage_file_is_corrupted(db: Path) -> None:
-    db.parent.mkdir()
+    db.parent.mkdir(mode=0o700)
     db.write_bytes(b"esto no es una base SQLite" * 200)
     with pytest.raises(JournalCorrupted):
         SqliteEventStore.open(db, boot_id=BOOT)
@@ -394,12 +394,31 @@ def test_replay_detects_row_and_event_mismatch(store: SqliteEventStore) -> None:
         list(store.replay())
 
 
-def test_process_inbox_detects_corrupted_inbox_row(store: SqliteEventStore) -> None:
+def test_process_inbox_quarantines_a_corrupted_inbox_row(store: SqliteEventStore) -> None:
+    # ADV-0003-02/52: la fila dañada se aparta con sus bytes y lo de detrás sigue.
+    store.receive_many([make_event(0), make_event(1)])
+    store._live().execute("UPDATE inbox SET raw = ? WHERE sequence = 0", (b"[]",))
+    assert store.process_inbox() == 1
+    assert store.inbox_pending() == 0
+    assert [e.sequence for e in store.replay()] == [1]
+    assert store.quarantined() == [
+        sqlite_store.Quarantined("una fila no coincide con su huella", b"[]")
+    ]
+
+
+def test_process_inbox_quarantines_a_row_that_breaks_the_contract(
+    store: SqliteEventStore,
+) -> None:
     store.receive(make_event(0))
-    store._live().execute("UPDATE inbox SET raw = ?", (b"[]",))  # huella ya no coincide
-    with pytest.raises(JournalCorrupted):
-        store.process_inbox()
-    assert store.inbox_pending() == 1  # rollback: nada se perdió
+    raw = b'{"no": "valido"}'
+    store._live().execute(
+        "UPDATE inbox SET raw = ?, raw_sha256 = ?", (raw, sqlite_store._sha256(raw))
+    )
+    assert store.process_inbox() == 0
+    assert store.journal_count() == 0
+    assert store.quarantined() == [
+        sqlite_store.Quarantined("una fila guardada no cumple el contrato", raw)
+    ]
 
 
 def test_replay_translates_sqlite_errors(
@@ -581,7 +600,7 @@ def test_migration_n_to_n_plus_one(db: Path, monkeypatch: pytest.MonkeyPatch) ->
             s.anomalies()  # la tabla todavía no existe
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS)
     with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as s:
-        assert s.schema_version() == 2
+        assert s.schema_version() == LATEST_VERSION
         assert s.anomalies() == []
 
 
@@ -603,13 +622,14 @@ def test_changed_migration_is_refused(db: Path, monkeypatch: pytest.MonkeyPatch)
 
 
 def test_failed_migration_rolls_back(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    broken = (*MIGRATIONS, Migration(3, "rota", "CREATE TABLE ok3 (x INT); SELEC mal"))
+    bad = LATEST_VERSION + 1
+    broken = (*MIGRATIONS, Migration(bad, "rota", "CREATE TABLE ok3 (x INT); SELEC mal"))
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", broken)
-    with pytest.raises(MigrationError, match="3"):
+    with pytest.raises(MigrationError, match=f"^falló la migración {bad}$"):
         SqliteEventStore.open(db, boot_id=BOOT)
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS)
     with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as s:
-        assert s.schema_version() == 2
+        assert s.schema_version() == LATEST_VERSION
         assert s._rows("SELECT count(*) FROM sqlite_master WHERE name = 'ok3'")[0][0] == 0
 
 

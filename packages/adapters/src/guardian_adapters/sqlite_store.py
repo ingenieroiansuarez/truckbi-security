@@ -8,6 +8,14 @@ es una anomalía de integridad que se guarda con el evento completo (nunca se pi
 nunca entra al journal). El replay sale ordenado por ``(device_id, device_epoch,
 sequence)`` y cada fila se vuelve a validar contra el contrato.
 
+Cada fila del journal lleva un eslabón de una cadena de hash en orden de llegada, y la
+cabeza de la cadena se guarda aparte: un borrado o una fila colada rompen la cadena y el
+replay falla con ``JournalCorrupted``. La cadena no tiene clave: detecta daño y
+manipulación ingenua, no a quien reescriba la cadena entera (eso llega con las claves del
+dispositivo, ADR-0014 §6). Una fila del inbox que no coincide con su huella o no cumple
+el contrato va a ``quarantine`` con sus bytes, y las demás siguen al journal: una fila
+dañada no bloquea lo que viene detrás.
+
 Un solo escritor: el store toma un candado exclusivo de SQLite sobre un archivo hermano
 ``<base>.writer`` que el sistema operativo libera si el proceso muere. Este es el único
 módulo del repo que importa ``sqlite3`` (import-linter, INV-01 a).
@@ -26,7 +34,7 @@ from typing import Any, Self
 from uuid import UUID
 
 from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
-from guardian_domain.retention import priority_of
+from guardian_domain.retention import Priority, priority_of
 
 __all__ = [
     "LATEST_VERSION",
@@ -35,6 +43,7 @@ __all__ = [
     "JournalCorrupted",
     "Migration",
     "MigrationError",
+    "Quarantined",
     "Receipt",
     "ReceiptStatus",
     "SqliteEventStore",
@@ -52,6 +61,14 @@ _READ_CHUNK = 512
 _DIR_MODE = 0o700
 _FILE_MODE = 0o600
 _SIDE_SUFFIXES = ("-wal", "-shm", ".writer", ".writer-journal")
+_SQLITE_HEADER = b"SQLite format 3\x00"
+# Sistemas de archivos del kernel: un archivo ahí es S_ISREG pero no es un archivo de datos.
+_PSEUDO_ROOTS = frozenset({"proc", "sys", "dev"})
+_GENESIS = "0" * 64
+# Anomalías de eventos que no son P0: después de este número de filas completas por
+# ``(kind, device_id)`` solo se cuentan (una inundación no llena el disco por aquí). Las
+# de eventos P0 se guardan siempre completas (ADR-0012: un P0 nunca se descarta en silencio).
+ANOMALY_FULL_LIMIT = 64
 
 
 # Sentencias SQL como constantes de módulo: así se leen juntas y el mutation testing (G08)
@@ -95,6 +112,12 @@ _SQL_UPSERT_DEVICE = (
     "ON CONFLICT (device_id, device_epoch) DO UPDATE SET "
     "next_sequence = max(next_sequence, excluded.next_sequence)"
 )
+_SQL_COUNT_ANOMALIES = "SELECT count(*) FROM anomalies WHERE kind = ? AND device_id = ?"
+_SQL_COUNT_OVERFLOW = (
+    "INSERT INTO anomaly_overflow (kind, device_id, dropped) VALUES (?, ?, 1) "
+    "ON CONFLICT (kind, device_id) DO UPDATE SET dropped = dropped + 1"
+)
+_SQL_OVERFLOW = "SELECT coalesce(sum(dropped), 0) FROM anomaly_overflow"
 _SQL_INSERT_ANOMALY = (
     "INSERT OR IGNORE INTO anomalies "
     "(kind, event_id, device_id, sequence, raw, raw_sha256, boot_id) "
@@ -111,10 +134,23 @@ _SQL_ANOMALIES = "SELECT kind, event_id, device_id, sequence, raw FROM anomalies
 _SQL_INBOX_BATCH = "SELECT arrival, raw, raw_sha256 FROM inbox ORDER BY arrival LIMIT ?"
 _SQL_MOVE_TO_JOURNAL = (
     "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
-    "priority, raw, raw_sha256) "
-    "SELECT event_id, device_id, device_epoch, sequence, ?, ?, raw, raw_sha256 "
+    "priority, raw, raw_sha256, chain) "
+    "SELECT event_id, device_id, device_epoch, sequence, ?, ?, raw, raw_sha256, ? "
     "FROM inbox WHERE arrival = ?"
 )
+_SQL_MOVE_TO_QUARANTINE = (
+    "INSERT INTO quarantine (arrival, event_id, raw, raw_sha256, reason, boot_id) "
+    "SELECT arrival, event_id, raw, raw_sha256, ?, ? FROM inbox WHERE arrival = ?"
+)
+_SQL_QUARANTINE = "SELECT reason, raw FROM quarantine ORDER BY id"
+_SQL_HEAD = "SELECT rows, chain FROM journal_head WHERE id = 1"
+_SQL_SET_HEAD = (
+    "INSERT INTO journal_head (id, rows, chain) VALUES (1, ?, ?) "
+    "ON CONFLICT (id) DO UPDATE SET rows = excluded.rows, chain = excluded.chain"
+)
+_SQL_CHAIN = "SELECT position, raw_sha256, chain FROM journal ORDER BY position"
+_SQL_SET_CHAIN = "UPDATE journal SET chain = ? WHERE position = ?"
+_SQL_ROW_AT = "SELECT raw, raw_sha256 FROM journal WHERE position = ?"
 _SQL_DELETE_INBOX = "DELETE FROM inbox WHERE arrival = ?"
 _SQL_REPLAY_ALL = (
     "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal "
@@ -159,11 +195,26 @@ class Migration:
     version: int
     name: str
     sql: str
+    # Paso en Python dentro de la misma transacción (lo que SQL no puede calcular, como
+    # un sha256). No entra en la huella: la huella es del SQL.
+    after: Callable[[sqlite3.Connection], None] | None = None
 
     @property
     def sha256(self) -> str:
         """Huella de la migración: detecta una migración aplicada que cambió después."""
         return hashlib.sha256(self.sql.encode("utf-8")).hexdigest()
+
+
+def _backfill_chain(conn: sqlite3.Connection) -> None:
+    # Una base anterior a la migración 3 ya tiene filas en el journal: se encadenan en su
+    # orden de llegada, con la huella que ya tenían.
+    chain, count = _GENESIS, 0
+    for position, digest, _ in conn.execute(_SQL_CHAIN).fetchall():
+        chain = _link(chain, str(digest))
+        conn.execute(_SQL_SET_CHAIN, (chain, position))
+        count += 1
+    if count:
+        conn.execute(_SQL_SET_HEAD, (count, chain))
 
 
 MIGRATIONS: tuple[Migration, ...] = (
@@ -222,6 +273,35 @@ MIGRATIONS: tuple[Migration, ...] = (
         ) STRICT
         """,
     ),
+    Migration(
+        3,
+        "journal_chain_quarantine_overflow",
+        """
+        ALTER TABLE journal ADD COLUMN chain TEXT;
+        CREATE TABLE journal_head (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            rows INTEGER NOT NULL CHECK (rows >= 0),
+            chain TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE quarantine (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            arrival INTEGER NOT NULL,
+            event_id TEXT NOT NULL,
+            raw BLOB NOT NULL,
+            raw_sha256 TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            boot_id TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE anomaly_overflow (
+            kind TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            dropped INTEGER NOT NULL CHECK (dropped >= 1),
+            PRIMARY KEY (kind, device_id)
+        ) STRICT;
+        CREATE INDEX anomalies_by_device ON anomalies (kind, device_id)
+        """,
+        after=_backfill_chain,
+    ),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
 
@@ -253,6 +333,14 @@ class Anomaly:
     raw: bytes
 
 
+@dataclass(frozen=True, slots=True)
+class Quarantined:
+    """Fila del inbox que no se pudo pasar al journal. ``raw`` conserva sus bytes."""
+
+    reason: str
+    raw: bytes
+
+
 def _deny_attach(action: int, *_: object) -> int:
     # Un ``ATTACH`` abriría otro archivo cualquiera (por ejemplo un nodo ``/dev``).
     if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
@@ -269,24 +357,66 @@ def _connect(target: str, *, uri: bool = False) -> sqlite3.Connection:
 
 
 def _check_paths(path: Path) -> None:
-    if path.name in ("", ".", ".."):
+    if path.name in ("", ".", "..") or ".." in path.parts:
         raise UnsafePath("la ruta de la base no nombra un archivo")
-    parent = path.parent
-    if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
-        raise UnsafePath("el directorio de la base no es un directorio real")
+    if len(path.parts) > 1 and path.parts[1] in _PSEUDO_ROOTS:
+        raise UnsafePath("la ruta de la base está en un sistema de archivos del kernel")
+    # Ningún componente de la ruta puede ser un symlink (ADR-0014 §7), no solo el padre.
+    for ancestor in path.parents:
+        if ancestor.is_symlink() or (ancestor.exists() and not ancestor.is_dir()):
+            raise UnsafePath("el directorio de la base no es un directorio real")
     for candidate in (path, *(path.with_name(path.name + s) for s in _SIDE_SUFFIXES)):
         if candidate.is_symlink():
             raise UnsafePath("la base o un archivo auxiliar es un symlink")
         if candidate.exists() and not candidate.is_file():
             raise UnsafePath("la base o un archivo auxiliar no es un archivo regular")
+        if candidate != path and candidate.exists() and candidate.stat().st_nlink > 1:
+            raise UnsafePath("un archivo auxiliar de la base tiene otro nombre (enlace duro)")
+    _check_hard_links(path)
+
+
+def _check_hard_links(path: Path) -> None:
+    # El escritor único y el WAL van por nombre: un enlace duro es un segundo nombre de la
+    # misma base, con otro candado y sin su WAL (ADV-0003-08). Una base con más de un
+    # nombre solo se abre por el que tiene el WAL con datos (el de la última escritura,
+    # por ejemplo tras un kill -9); sin WAL no hay forma de saber cuál es: se rechaza.
+    if not path.exists() or path.stat().st_nlink == 1:
+        return
+    wal = path.with_name(path.name + "-wal")
+    if not wal.exists() or wal.stat().st_size == 0:
+        raise UnsafePath("la base tiene otro nombre (enlace duro)")
+
+
+def _check_header(path: Path) -> None:
+    # Antes de tocar permisos: un archivo ajeno (configuración, ``/etc/...``) no se
+    # modifica ni se le crea un ``.writer`` al lado. Una base nueva tiene tamaño 0.
+    if not path.exists():
+        return
+    with path.open("rb") as handle:
+        header = handle.read(len(_SQLITE_HEADER))
+    if header and header != _SQLITE_HEADER:
+        raise JournalCorrupted("el archivo no es una base SQLite")
+
+
+def _make_dirs(directory: Path) -> None:
+    # ``mkdir(parents=True)`` solo aplica ``mode`` al último: se crea uno por uno.
+    for missing in [d for d in (*reversed(directory.parents), directory) if not d.exists()]:
+        missing.mkdir(mode=_DIR_MODE, exist_ok=True)
+    if directory.stat().st_mode & 0o077:
+        raise UnsafePath("el directorio de la base da acceso a grupo u otros (debe ser 0700)")
 
 
 def _prepare(path: Path) -> None:
+    path = path.absolute()
     _check_paths(path)
-    path.parent.mkdir(mode=_DIR_MODE, parents=True, exist_ok=True)
-    for candidate in (path, path.with_name(path.name + ".writer")):
-        candidate.touch(mode=_FILE_MODE, exist_ok=True)
-        candidate.chmod(_FILE_MODE)
+    try:
+        _check_header(path)
+        _make_dirs(path.parent)
+        for candidate in (path, path.with_name(path.name + ".writer")):
+            candidate.touch(mode=_FILE_MODE, exist_ok=True)
+            candidate.chmod(_FILE_MODE)
+    except OSError:
+        raise UnsafePath("no se pudo preparar la ruta de la base") from None
 
 
 def _restrict_side_files(path: Path) -> None:
@@ -298,7 +428,9 @@ def _restrict_side_files(path: Path) -> None:
 
 def _translate(exc: sqlite3.Error) -> StoreError:
     try:
-        code = exc.sqlite_errorcode
+        # ``sqlite_errorcode`` es el código extendido (``SQLITE_CORRUPT_INDEX`` = 779); el
+        # byte bajo es el código primario.
+        code = exc.sqlite_errorcode & 0xFF
     except AttributeError:  # error de la librería de Python, no del motor SQLite
         code = None
     if code == sqlite3.SQLITE_FULL:
@@ -357,7 +489,7 @@ class SqliteEventStore:
         arranque."""
         if not isinstance(boot_id, UUID):
             raise TypeError(f"boot_id debe ser UUID, no {type(boot_id).__name__}")
-        path = Path(path)
+        path = Path(path).absolute()
         _prepare(path)
         lock = _take_writer_lock(path)
         try:
@@ -413,7 +545,9 @@ class SqliteEventStore:
             raise ValueError("limit debe ser un entero >= 0 o None")
         with self._mutex:
             conn = self._live()
-            return self._transaction(conn, lambda: _move_inbox(conn, limit), hooked=False)
+            return self._transaction(
+                conn, lambda: _move_inbox(conn, limit, self._boot_id), hooked=False
+            )
 
     def _transaction[T](
         self, conn: sqlite3.Connection, body: Callable[[], T], *, hooked: bool = True
@@ -464,6 +598,11 @@ class SqliteEventStore:
     def _anomaly(
         self, conn: sqlite3.Connection, kind: str, event: GuardianEvent, raw: bytes
     ) -> Receipt:
+        if priority_of(event.event_type) is not Priority.P0:
+            full = conn.execute(_SQL_COUNT_ANOMALIES, (kind, event.device_id)).fetchone()[0]
+            if full >= ANOMALY_FULL_LIMIT:
+                conn.execute(_SQL_COUNT_OVERFLOW, (kind, event.device_id))
+                return Receipt(event.event_id, ReceiptStatus.CONFLICT)
         # Una re-entrega de la misma anomalía no la repite: la tabla no crece sin límite.
         conn.execute(
             _SQL_INSERT_ANOMALY,
@@ -506,6 +645,14 @@ class SqliteEventStore:
         """Anomalías de integridad en orden de detección."""
         rows = self._rows(_SQL_ANOMALIES)
         return [Anomaly(r[0], UUID(r[1]), r[2], int(r[3]), bytes(r[4])) for r in rows]
+
+    def anomaly_overflow(self) -> int:
+        """Anomalías de eventos no P0 que solo se contaron (más de ``ANOMALY_FULL_LIMIT``)."""
+        return int(self._rows(_SQL_OVERFLOW)[0][0])
+
+    def quarantined(self) -> list[Quarantined]:
+        """Filas del inbox apartadas por no coincidir con su huella o con el contrato."""
+        return [Quarantined(str(r[0]), bytes(r[1])) for r in self._rows(_SQL_QUARANTINE)]
 
     def replay(self, device_id: str | None = None) -> Iterator[GuardianEvent]:
         """Journal ordenado por ``(device_id, device_epoch, sequence)``, revalidado.
@@ -568,6 +715,8 @@ def _migrate(conn: sqlite3.Connection, boot_id: UUID) -> None:
     known = {m.version: m for m in MIGRATIONS}
     if any(v not in known for v in applied):
         raise MigrationError("la base tiene migraciones más nuevas que el código")
+    if sorted(applied) != list(range(1, len(applied) + 1)):
+        raise MigrationError("las migraciones aplicadas no son consecutivas desde 1")
     if any(known[v].sha256 != sha for v, sha in applied.items()):
         raise MigrationError("una migración aplicada no coincide con la del código")
     for migration in MIGRATIONS:
@@ -581,6 +730,8 @@ def _apply(conn: sqlite3.Connection, migration: Migration, boot_id: UUID) -> Non
         try:
             for statement in migration.sql.split(";"):
                 conn.execute(statement)
+            if migration.after is not None:
+                migration.after(conn)
             conn.execute(
                 _SQL_RECORD_MIGRATION,
                 (migration.version, migration.name, migration.sha256, str(boot_id)),
@@ -596,20 +747,55 @@ def _apply(conn: sqlite3.Connection, migration: Migration, boot_id: UUID) -> Non
         raise error from None
 
 
-def _move_inbox(conn: sqlite3.Connection, limit: int | None) -> int:
+def _move_inbox(conn: sqlite3.Connection, limit: int | None, boot_id: UUID) -> int:
     rows = conn.execute(_SQL_INBOX_BATCH, (-1 if limit is None else limit,)).fetchall()
+    head = conn.execute(_SQL_HEAD).fetchone()
+    count, chain = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
+    moved = 0
     for arrival, raw, digest in rows:
-        event = _decode(bytes(raw), digest)
-        conn.execute(
-            _SQL_MOVE_TO_JOURNAL,
-            (event.event_type, priority_of(event.event_type).value, arrival),
-        )
+        try:
+            event = _decode(bytes(raw), digest)
+        except JournalCorrupted as exc:
+            # La fila dañada se aparta con sus bytes; las que vienen detrás siguen.
+            conn.execute(_SQL_MOVE_TO_QUARANTINE, (str(exc), str(boot_id), arrival))
+        else:
+            chain = _link(chain, digest)
+            conn.execute(
+                _SQL_MOVE_TO_JOURNAL,
+                (event.event_type, priority_of(event.event_type).value, chain, arrival),
+            )
+            moved += 1
         conn.execute(_SQL_DELETE_INBOX, (arrival,))
-    return len(rows)
+    if moved:
+        conn.execute(_SQL_SET_HEAD, (count + moved, chain))
+    return moved
 
 
 def _sha256(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def _link(previous: str, digest: str) -> str:
+    return _sha256(f"{previous}:{digest}".encode("ascii"))
+
+
+def _verify_chain(reader: sqlite3.Connection) -> None:
+    head = reader.execute(_SQL_HEAD).fetchone()
+    expected = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
+    count, chain = 0, _GENESIS
+    cursor = reader.execute(_SQL_CHAIN)
+    while rows := cursor.fetchmany(_READ_CHUNK):
+        for position, digest, stored in rows:
+            chain = _link(chain, digest)
+            if stored != chain:
+                # Primero se diagnostica la fila (huella o contrato); si está bien, lo que
+                # falta o sobra es una fila: borrado o fila colada.
+                raw, row_digest = reader.execute(_SQL_ROW_AT, (position,)).fetchone()
+                _decode(bytes(raw), row_digest)
+                raise JournalCorrupted("la cadena del journal no coincide")
+            count += 1
+    if (count, chain) != expected:
+        raise JournalCorrupted("la cadena del journal no coincide")
 
 
 def _decode(raw: bytes, digest: str) -> GuardianEvent:
@@ -624,6 +810,7 @@ def _decode(raw: bytes, digest: str) -> GuardianEvent:
 
 
 def _read_journal(reader: sqlite3.Connection, device_id: str | None) -> Iterator[GuardianEvent]:
+    _verify_chain(reader)
     if device_id is None:
         cursor = reader.execute(_SQL_REPLAY_ALL)
     else:

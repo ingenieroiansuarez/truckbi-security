@@ -5,7 +5,9 @@ de mutantes detectados. Detectado: ``killed``, ``timeout``, ``caught by type che
 ``segfault`` (el test hizo caer el proceso). No detectado: ``survived``, ``no tests`` y
 ``suspicious``. ``skipped`` (``# pragma: no mutate``) no cuenta. Un mutante ``not checked``
 significa que la corrida quedó incompleta y hace fallar la compuerta: nunca da verde por
-omisión.
+omisión. Un paquete sin mutantes se informa como "no aplica", nunca como 100 %, y un
+archivo de ``--only`` sin mutantes hace fallar la compuerta salvo que esté en ``EXEMPT``
+con su razón (ADV-0003-10).
 
 Uso: ``uv run python tools/check_mutation.py [--mutants DIR] [--only RUTA ...]``.
 ``--only`` limita la compuerta a esos archivos fuente (PR: archivos cambiados).
@@ -29,6 +31,14 @@ DEFAULT_THRESHOLD = 80.0
 DETECTED = {1, 3, 36, 37, -24, 24, 152, 255, -11, -9}
 UNDETECTED = {0, 5, 33, 35}
 SKIPPED = {34}
+
+# Archivos fuente que mutmut no puede mutar, con la razón y el test que los cubre.
+EXEMPT = {
+    "packages/domain/src/guardian_domain/retention.py": (
+        "tabla a nivel de módulo, que mutmut 3 no muta; la cubre "
+        "tests/spec/test_journal_priority_spec.py tipo por tipo"
+    ),
+}
 
 
 @dataclass
@@ -92,6 +102,19 @@ def scores(mutants: Path, only: Iterable[str] = ()) -> dict[str, Score]:
     return result
 
 
+def files_without_mutants(mutants: Path, only: Iterable[str]) -> list[str]:
+    """Archivos de ``only`` sin ningún mutante medido que no estén en ``EXEMPT``."""
+    missing = []
+    for source in sorted({Path(p).as_posix() for p in only}):
+        if mutant_glob(source) is None or source in EXEMPT:
+            continue
+        meta = mutants / (source + ".meta")
+        codes = json.loads(meta.read_text("utf-8"))["exit_code_by_key"] if meta.exists() else {}
+        if not [c for c in codes.values() if c not in SKIPPED]:
+            missing.append(source)
+    return missing
+
+
 def check(result: dict[str, Score]) -> list[str]:
     if not result:
         return ["no hay resultados de mutmut: ¿se corrió `tools/mutation.py run`?"]
@@ -99,7 +122,7 @@ def check(result: dict[str, Score]) -> list[str]:
     for score in result.values():
         if score.unchecked:
             errors.append(f"{score.package}: {score.unchecked} mutantes sin resultado")
-        if score.percent < score.threshold:
+        if score.total and score.percent < score.threshold:
             errors.append(
                 f"{score.package}: {score.percent:.2f} % < {score.threshold:.0f} % "
                 f"({score.undetected} sin detectar de {score.total})"
@@ -121,11 +144,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     result = scores(args.mutants, args.only)
     for score in result.values():
+        if score.total == 0:
+            print(f"{score.package}: sin mutantes, no aplica (no cuenta como aprobado)")
+            continue
         print(
             f"{score.package}: {score.percent:.2f} % ({score.detected}/{score.total}, "
             f"umbral {score.threshold:.0f} %)"
         )
     errors = check(result)
+    errors += [
+        f"{source}: ningún mutante medido y no está en EXEMPT"
+        for source in files_without_mutants(args.mutants, args.only)
+    ]
     for error in errors:
         print(f"error: {error}", file=sys.stderr)
     return 1 if errors else 0

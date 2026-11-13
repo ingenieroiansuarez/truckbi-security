@@ -46,7 +46,8 @@ def test_persists_in_batches_and_acks_after_commit(store: SqliteEventStore) -> N
 def test_offer_before_start_is_rejected(store: SqliteEventStore) -> None:
     pipeline = IngestPipeline(store, capacity=1, batch_size=1)
     assert pipeline.offer(make_event(0)) is False
-    assert pipeline.rejected_full == 1
+    assert pipeline.rejected_stopped == 1  # ADV-0003-60: no es "cola llena"
+    assert pipeline.rejected_full == 0
     pipeline.stop()  # sin arrancar: no hace nada
 
 
@@ -149,12 +150,19 @@ def test_stop_retries_put_while_queue_is_full(
     assert pipeline.persisted == 2
 
 
+class _AliveThread:
+    """Finge un escritor vivo para que ``offer`` encole sin arrancar el hilo."""
+
+    def is_alive(self) -> bool:
+        return True
+
+
 def test_stop_marker_in_middle_of_batch_drains_what_came_before(
     store: SqliteEventStore,
 ) -> None:
     pipeline = IngestPipeline(store, capacity=10, batch_size=10)
     # Se llena la cola antes de arrancar el hilo: el lote ve los eventos y luego la marca.
-    pipeline._thread = threading.Thread()  # finge "arrancado" para que offer encole
+    pipeline._thread = _AliveThread()  # type: ignore[assignment]  # finge "arrancado"
     assert pipeline.offer(make_event(0))
     assert pipeline.offer(make_event(1))
     pipeline._queue.put(_STOP)

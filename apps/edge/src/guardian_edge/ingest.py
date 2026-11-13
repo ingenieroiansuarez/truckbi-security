@@ -4,7 +4,8 @@ La cola nunca descarta en silencio: si está llena, ``offer`` devuelve ``False``
 evento sigue siendo de la fuente, que no recibió ACK (PROTOCOLO §3, QUALITY_GATES P2).
 El hilo escritor junta hasta ``batch_size`` eventos por transacción (un ``fsync`` por
 lote con ``synchronous=FULL``), los pasa al journal y recién entonces avisa a cada
-evento con su ``Receipt``.
+evento con su ``Receipt``. Un callback que lanza no detiene al escritor: se cuenta en
+``callback_errors`` y los demás eventos del lote reciben su ACK igual.
 """
 
 from __future__ import annotations
@@ -42,8 +43,12 @@ class IngestPipeline:
         self._batch_size = batch_size
         self._queue: queue.Queue[_Item | object] = queue.Queue(maxsize=capacity)
         self._thread: threading.Thread | None = None
+        self._closed = False
         self._counters = threading.Lock()
         self._rejected_full = 0
+        self._rejected_stopped = 0
+        self._callback_errors = 0
+        self._abandoned = 0
         self._persisted = 0
         self._error: BaseException | None = None
 
@@ -52,6 +57,25 @@ class IngestPipeline:
         """Ofertas rechazadas por cola llena (la fuente conserva esos eventos)."""
         with self._counters:
             return self._rejected_full
+
+    @property
+    def rejected_stopped(self) -> int:
+        """Ofertas rechazadas porque el escritor no arrancó, se detuvo o murió."""
+        with self._counters:
+            return self._rejected_stopped
+
+    @property
+    def callback_errors(self) -> int:
+        """Callbacks ``on_persisted`` que lanzaron (el evento sí quedó persistido)."""
+        with self._counters:
+            return self._callback_errors
+
+    @property
+    def abandoned(self) -> int:
+        """Eventos aceptados que quedaron en cola sin ACK porque el escritor falló (la
+        fuente los conserva y los vuelve a ofrecer, PROTOCOLO §3)."""
+        with self._counters:
+            return self._abandoned
 
     @property
     def persisted(self) -> int:
@@ -75,6 +99,9 @@ class IngestPipeline:
         """Drena lo que ya está en cola y detiene el escritor."""
         if self._thread is None:
             return
+        # Desde aquí ``offer`` rechaza; lo que se encole en la carrera lo retira ``offer``
+        # o lo persiste el drenaje de abajo (ADV-0003-05).
+        self._closed = True
         # Si el escritor murió con la cola llena, ``put`` bloquearía para siempre.
         while self._thread.is_alive():
             try:
@@ -84,20 +111,56 @@ class IngestPipeline:
                 continue
         self._thread.join()
         self._thread = None
+        self._drain()
+
+    def _drain(self) -> None:
+        # Lo aceptado que el escritor no alcanzó a tomar se persiste aquí, con su ACK.
+        leftover: list[_Item] = []
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(item, _Item):
+                leftover.append(item)
+        if leftover and (self._error is not None or not self._persist(leftover)):
+            with self._counters:
+                self._abandoned += len(leftover)
 
     def offer(self, event: GuardianEvent, on_persisted: OnPersisted | None = None) -> bool:
         """Encola ``event``; ``False`` si la cola está llena o el escritor se detuvo."""
-        if self._thread is None or self._error is not None:
-            with self._counters:
-                self._rejected_full += 1
-            return False
+        thread = self._thread
+        if self._closed or thread is None or not thread.is_alive() or self._error is not None:
+            return self._reject_stopped()
+        item = _Item(event, on_persisted)
         try:
-            self._queue.put_nowait(_Item(event, on_persisted))
+            self._queue.put_nowait(item)
         except queue.Full:
             with self._counters:
                 self._rejected_full += 1
             return False
+        if self._stopping() and self._withdraw(item):
+            return self._reject_stopped()
         return True
+
+    def _stopping(self) -> bool:
+        # Se vuelve a leer después de encolar: ``stop`` puede haber empezado entretanto.
+        return self._closed
+
+    def _reject_stopped(self) -> bool:
+        with self._counters:
+            self._rejected_stopped += 1
+        return False
+
+    def _withdraw(self, item: _Item) -> bool:
+        # ``stop`` empezó mientras se encolaba: si nadie tomó el ítem, se retira y se
+        # rechaza; si ya lo tomó el escritor o el drenaje, se persiste con su ACK.
+        with self._queue.mutex:
+            try:
+                self._queue.queue.remove(item)
+            except ValueError:
+                return False
+            return True
 
     def _take_batch(self) -> tuple[list[_Item], bool]:
         first = self._queue.get()
@@ -122,14 +185,27 @@ class IngestPipeline:
             batch, stop = self._take_batch()
             if not batch:
                 continue
-            try:
-                receipts = self._store.receive_many([i.event for i in batch])
-                self._store.process_inbox()
-            except BaseException as exc:  # noqa: BLE001 - el error se expone en ``error``
-                self._error = exc
+            if not self._persist(batch):
                 return
+
+    def _persist(self, batch: list[_Item]) -> bool:
+        try:
+            receipts = self._store.receive_many([i.event for i in batch])
+            self._store.process_inbox()
+        except BaseException as exc:  # noqa: BLE001 - el error se expone en ``error``
+            self._error = exc
+            return False
+        with self._counters:
+            self._persisted += len(receipts)
+        for item, receipt in zip(batch, receipts, strict=True):
+            if item.on_persisted is not None:
+                self._notify(item.on_persisted, receipt)
+        return True
+
+    def _notify(self, callback: OnPersisted, receipt: Receipt) -> None:
+        # El ACK es de la fuente: si su callback falla, el escritor sigue con los demás.
+        try:
+            callback(receipt)
+        except Exception:  # noqa: BLE001 - se cuenta en ``callback_errors``
             with self._counters:
-                self._persisted += len(receipts)
-            for item, receipt in zip(batch, receipts, strict=True):
-                if item.on_persisted is not None:
-                    item.on_persisted(receipt)
+                self._callback_errors += 1

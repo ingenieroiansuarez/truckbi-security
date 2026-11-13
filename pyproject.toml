@@ -49,6 +49,8 @@ ignore = ["TRY003", "PLR2004"]
 "tests/**" = ["S101", "S603", "PLR0913", "PLC0415"]
 # Fuzzing: el patrón try/except + assert es deliberado (solo ContractViolation es aceptable).
 "tests/security/test_fuzz_*.py" = ["PT017"]
+# Tests rojos de un adversario: se copian tal cual, sin editar (METODOLOGIA §3.3).
+"tests/adversarial/test_adv_0003_cde.py" = ["SIM105", "PT018"]
 
 # ---------- G02 ----------
 [tool.mypy]

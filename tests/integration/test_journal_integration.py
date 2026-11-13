@@ -57,12 +57,14 @@ def test_migration_from_n_to_n_plus_one_on_a_real_file(
     source = _source(ids)
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS[:1])
     with SqliteEventStore.open(db, boot_id=source.boot_id) as store:
+        # Con la versión 1 solo existen inbox, journal, devices y boots: el evento queda
+        # en el inbox (mover al journal usa tablas de la migración 3).
         store.receive(source.emit("connectivity.gnss_lost", {"link": "gnss"}))
-        store.process_inbox()
         assert store.schema_version() == 1
     monkeypatch.setattr(sqlite_store, "MIGRATIONS", MIGRATIONS)
     with SqliteEventStore.open(db, boot_id=ids.next_uuid()) as store:
         assert store.schema_version() == len(MIGRATIONS)
+        assert store.process_inbox() == 1
         assert [e.sequence for e in store.replay()] == [0]
         assert store.anomalies() == []
 

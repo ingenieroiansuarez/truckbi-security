@@ -115,12 +115,14 @@ def test_store_never_opens_non_regular_files(target: str) -> None:
         SqliteEventStore.open(Path(target), boot_id=BOOT)
 
 
-def test_dot_dot_path_resolves_to_a_regular_file_only(tmp_path: Path) -> None:
+def test_dot_dot_path_is_rejected(tmp_path: Path) -> None:
+    # Un ``..`` detrás de un symlink saldría por el padre del destino del enlace: no se
+    # acepta ninguno (ADV-0003-55).
     (tmp_path / "a").mkdir()
     db = tmp_path / "a" / ".." / "j.sqlite3"
-    with SqliteEventStore.open(db, boot_id=BOOT) as s:
-        s.receive(make_event(0))
-    assert (tmp_path / "j.sqlite3").is_file()
+    with pytest.raises(UnsafePath, match="no nombra un archivo"):
+        SqliteEventStore.open(db, boot_id=BOOT)
+    assert not (tmp_path / "j.sqlite3").exists()
 
 
 def test_attach_through_the_store_connection_is_denied(store: SqliteEventStore) -> None:

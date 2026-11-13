@@ -226,9 +226,11 @@ def test_out_of_order_is_delivered_after_the_next_and_replayed_in_order(
     assert report.journal_checks.ok
 
 
-def test_consecutive_out_of_order_flush_in_original_order(s06: dict[str, Any]) -> None:
+def test_consecutive_out_of_order_each_goes_right_after_its_successor(
+    s06: dict[str, Any],
+) -> None:
     report = run_scenario(_with_faults(s06, "out_of_order", "out_of_order", None), replays=1)
-    assert [e.sequence for e in report.delivered] == [2, 0, 1]
+    assert [e.sequence for e in report.delivered] == [2, 1, 0]
     assert [e.sequence for e in report.journal] == [0, 1, 2]
 
 
@@ -369,3 +371,15 @@ def test_data_dir_keeps_one_base_per_replay(s06: dict[str, Any], tmp_path: Path)
     again = run_scenario(validate_scenario(s06), replays=1, data_dir=tmp_path)
     assert again.journal == report.journal
     assert len(list(tmp_path.glob("replay-1-*"))) == 2
+
+
+def test_data_dir_open_to_others_is_unsafe(s06: dict[str, Any], tmp_path: Path) -> None:
+    # ADV-0003-55: el directorio de datos tiene que ser 0700 como el de cada replay.
+    from guardian_adapters.sqlite_store import UnsafePath
+
+    data = tmp_path / "datos"
+    data.mkdir()
+    data.chmod(0o755)
+    with pytest.raises(UnsafePath, match=r"^el directorio de datos da acceso a grupo u otros"):
+        run_scenario(validate_scenario(s06), replays=1, data_dir=data)
+    assert list(data.iterdir()) == []

@@ -89,3 +89,37 @@ def test_main_globs_prints_one_pattern_per_source(capsys: pytest.CaptureFixture[
     args = ["--globs", "packages/domain/src/guardian_domain/retention.py", "docs/x.md"]
     assert tool.main(args) == 0
     assert capsys.readouterr().out == "guardian_domain.retention.*\n"
+
+
+def test_only_file_without_mutants_fails_unless_exempt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # ADV-0003-10: un archivo cambiado sin mutantes no da 100 % en silencio.
+    empty = "packages/domain/src/guardian_domain/empty.py"
+    _meta(tmp_path, empty, {})
+    _meta(tmp_path, "packages/domain/src/guardian_domain/retention.py", {})
+    missing = "packages/adapters/src/guardian_adapters/missing.py"
+    assert tool.files_without_mutants(tmp_path, [empty, missing, "tools/x.py"]) == [
+        missing,
+        empty,
+    ]
+    assert tool.files_without_mutants(tmp_path, list(tool.EXEMPT)) == []
+    rc = tool.main(["--mutants", str(tmp_path), "--only", empty])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    assert "guardian_domain: sin mutantes, no aplica (no cuenta como aprobado)" in out
+    assert f"error: {empty}: ningún mutante medido y no está en EXEMPT" in err
+
+
+def test_skipped_only_counts_as_without_mutants(tmp_path: Path) -> None:
+    src = "apps/edge/src/guardian_edge/c.py"
+    _meta(tmp_path, src, {"s": 34})
+    assert tool.files_without_mutants(tmp_path, [src]) == [src]
+    _meta(tmp_path, src, {"s": 34, "k": 1})
+    assert tool.files_without_mutants(tmp_path, [src]) == []
+
+
+def test_exempt_entries_name_existing_files_and_a_reason() -> None:
+    for source, reason in tool.EXEMPT.items():
+        assert (ROOT / source).is_file(), source
+        assert "tests/" in reason

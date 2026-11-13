@@ -6,7 +6,12 @@ reproducen todos los escenarios.
 Desde el Sprint 2 el runner escribe el journal SQLite: las escrituras, las bases SQLite y
 las operaciones de archivo solo se admiten dentro de un directorio
 ``<tmp>/guardian-run-*`` (el que crea el runner); cualquier otra ruta, incluido un nodo
-``/dev``, se reporta.
+``/dev``, se reporta. Eso incluye lo que SQLite abre desde C sin pasar por Python
+(``ATTACH`` y ``VACUUM INTO``): el hook pone un autorizador observador en cada conexión
+nueva (envolviendo ``sqlite3.connect``, que el store llama por el atributo del módulo,
+porque el evento ``sqlite3.connect/handle`` llega antes de que la conexión exista). El
+store lo reemplaza por el suyo, que niega ``ATTACH``; si una regresión quitara
+el del store, el observador queda y reporta el archivo (ADV-0003-56).
 
 El análisis estático (``test_inv01_no_actuation.py``) no puede cerrar toda vía de Python
 a una capacidad del sistema (verificación 3 del PR #2, n8); este test mira lo que de
@@ -64,9 +69,19 @@ def _install():
     # La stdlib usa estos durante los imports (dataclasses, enum, typing); después de
     # importar, en la fase de ejecución, no tienen por qué aparecer.
     after_import = ("import", "compile", "exec", "sys._getframe")
+    sqlite_attach, sqlite_ok = 24, 0  # SQLITE_ATTACH y SQLITE_OK
     write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
     seen = []
     phase = ["import"]
+
+    def observe(action, target, *_):
+        # ``VACUUM INTO`` también se autoriza como ``SQLITE_ATTACH``. Con un parámetro
+        # (``ATTACH ? AS x``) el nombre no se conoce al autorizar: llega ``None`` y se
+        # reporta igual.
+        if action == sqlite_attach and target not in ("", ":memory:"):
+            if target is None or not inside_run(sqlite_target(target)):
+                seen.append(f"sqlite3 ATTACH {str(target)[:80]!r}")
+        return sqlite_ok
 
     def hook(event, args):
         if event == "open":
@@ -86,6 +101,15 @@ def _install():
         elif phase[0] == "run" and event in after_import:
             seen.append(f"{event} {str(args[0])[:60]}")
 
+    import sqlite3
+    real_connect = sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        conn.set_authorizer(observe)
+        return conn
+
+    sqlite3.connect = connect
     sys.addaudithook(hook)
     return seen, phase
 
@@ -157,6 +181,19 @@ CONTROLS = {
         "    try:\n        c.enable_load_extension(True)\n"
         "    except AttributeError:\n        sys.audit('sqlite3.enable_load_extension', c, True)",
         "sqlite3.enable_load_extension",
+    ),
+    "sqlite ATTACH fuera del run": (
+        "import os, sqlite3, tempfile; d = tempfile.mkdtemp(prefix='guardian-run-')\n"
+        "    c = sqlite3.connect(os.path.join(d, 'j.db'))\n"
+        '    c.execute("ATTACH \':memory:\' AS m"); c.execute("ATTACH ? AS x", (os.devnull,))',
+        "sqlite3 ATTACH",
+    ),
+    "sqlite VACUUM INTO fuera del run": (
+        "import os, sqlite3, tempfile; d = tempfile.mkdtemp(prefix='guardian-run-')\n"
+        "    c = sqlite3.connect(os.path.join(d, 'j.db'))\n"
+        "    try:\n        c.execute('VACUUM INTO ?', (os.devnull,))\n"
+        "    except sqlite3.Error:\n        pass",
+        "sqlite3 ATTACH",
     ),
     "archivo fuera del run": (
         "import os, tempfile; d = tempfile.mkdtemp(prefix='otro-'); os.rmdir(d)",

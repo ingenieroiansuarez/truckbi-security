@@ -176,7 +176,8 @@ def test_rejections_accumulate(store: SqliteEventStore) -> None:
     pipeline = IngestPipeline(store, capacity=1, batch_size=1)
     assert not pipeline.offer(make_event(0))
     assert not pipeline.offer(make_event(1))
-    assert pipeline.rejected_full == 2
+    assert pipeline.rejected_stopped == 2
+    assert pipeline.rejected_full == 0
 
 
 def test_queued_events_are_batched_up_to_batch_size_without_loss(
