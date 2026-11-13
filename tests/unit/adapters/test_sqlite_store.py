@@ -396,6 +396,15 @@ def test_replay_detects_row_and_event_mismatch(store: SqliteEventStore) -> None:
         list(store.replay())
 
 
+def test_replay_detects_a_changed_sequence_in_a_middle_row(store: SqliteEventStore) -> None:
+    # Verificador 2 (N5): una fila que no es la cola llega al chequeo fila contra evento.
+    store.receive_many([make_event(0), make_event(5)])
+    store.process_inbox()
+    store._live().execute("UPDATE journal SET sequence = 3 WHERE sequence = 0")
+    with pytest.raises(JournalCorrupted, match=r"^una fila no coincide con su evento$"):
+        list(store.replay())
+
+
 def test_replay_detects_a_changed_sequence_column(store: SqliteEventStore) -> None:
     store.receive(make_event(0))
     store.process_inbox()
