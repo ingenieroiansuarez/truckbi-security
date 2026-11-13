@@ -112,6 +112,7 @@ MIGRATIONS: tuple[Migration, ...] = (
             device_epoch INTEGER NOT NULL,
             sequence INTEGER NOT NULL CHECK (sequence >= 0),
             raw BLOB NOT NULL,
+            raw_sha256 TEXT NOT NULL,
             UNIQUE (device_id, device_epoch, sequence)
         ) STRICT;
         CREATE TABLE journal (
@@ -123,6 +124,7 @@ MIGRATIONS: tuple[Migration, ...] = (
             event_type TEXT NOT NULL,
             priority TEXT NOT NULL CHECK (priority IN ('P0', 'P1', 'P2')),
             raw BLOB NOT NULL,
+            raw_sha256 TEXT NOT NULL,
             UNIQUE (device_id, device_epoch, sequence)
         ) STRICT;
         CREATE TABLE boots (
@@ -195,6 +197,8 @@ def _connect(target: str, *, uri: bool = False) -> sqlite3.Connection:
 
 
 def _check_paths(path: Path) -> None:
+    if path.name in ("", ".", ".."):
+        raise UnsafePath("la ruta de la base no nombra un archivo")
     parent = path.parent
     if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
         raise UnsafePath("el directorio de la base no es un directorio real")
@@ -389,9 +393,9 @@ class SqliteEventStore:
         if taken is not None:
             return self._anomaly(conn, "sequence_reused", event, raw)
         conn.execute(
-            "INSERT INTO inbox (event_id, device_id, device_epoch, sequence, raw) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (event_id, *key, raw),
+            "INSERT INTO inbox (event_id, device_id, device_epoch, sequence, raw, raw_sha256) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (event_id, *key, raw, _sha256(raw)),
         )
         conn.execute(
             "INSERT INTO devices (device_id, device_epoch, next_sequence) VALUES (?, ?, ?) "
@@ -415,7 +419,7 @@ class SqliteEventStore:
                 event.device_id,
                 event.sequence,
                 raw,
-                hashlib.sha256(raw).hexdigest(),
+                _sha256(raw),
                 str(self._boot_id),
             ),
         )
@@ -550,15 +554,15 @@ def _apply(conn: sqlite3.Connection, migration: Migration, boot_id: UUID) -> Non
 
 def _move_inbox(conn: sqlite3.Connection, limit: int | None) -> int:
     rows = conn.execute(
-        "SELECT arrival, raw FROM inbox ORDER BY arrival LIMIT ?",
+        "SELECT arrival, raw, raw_sha256 FROM inbox ORDER BY arrival LIMIT ?",
         (-1 if limit is None else limit,),
     ).fetchall()
-    for arrival, raw in rows:
-        event = _decode(bytes(raw))
+    for arrival, raw, digest in rows:
+        event = _decode(bytes(raw), digest)
         conn.execute(
-            "INSERT INTO journal "
-            "(event_id, device_id, device_epoch, sequence, event_type, priority, raw) "
-            "SELECT event_id, device_id, device_epoch, sequence, ?, ?, raw "
+            "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
+            "priority, raw, raw_sha256) "
+            "SELECT event_id, device_id, device_epoch, sequence, ?, ?, raw, raw_sha256 "
             "FROM inbox WHERE arrival = ?",
             (event.event_type, priority_of(event.event_type).value, arrival),
         )
@@ -566,7 +570,15 @@ def _move_inbox(conn: sqlite3.Connection, limit: int | None) -> int:
     return len(rows)
 
 
-def _decode(raw: bytes) -> GuardianEvent:
+def _sha256(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _decode(raw: bytes, digest: str) -> GuardianEvent:
+    # La huella detecta un byte cambiado que deja JSON válido (integrity_check solo mira
+    # la estructura de la base, no el contenido de las filas).
+    if _sha256(raw) != digest:
+        raise JournalCorrupted("una fila no coincide con su huella")
     try:
         return parse_event(raw)
     except ContractViolation:
@@ -574,15 +586,15 @@ def _decode(raw: bytes) -> GuardianEvent:
 
 
 def _read_journal(reader: sqlite3.Connection, device_id: str | None) -> Iterator[GuardianEvent]:
-    base = "SELECT event_id, device_id, sequence, raw FROM journal"
+    base = "SELECT event_id, device_id, sequence, raw, raw_sha256 FROM journal"
     order = " ORDER BY device_id, device_epoch, sequence"
     if device_id is None:
         cursor = reader.execute(base + order)
     else:
         cursor = reader.execute(base + " WHERE device_id = ?" + order, (device_id,))
     while rows := cursor.fetchmany(_READ_CHUNK):
-        for event_id, row_device, sequence, raw in rows:
-            event = _decode(bytes(raw))
+        for event_id, row_device, sequence, raw, digest in rows:
+            event = _decode(bytes(raw), digest)
             if (str(event.event_id), event.device_id, event.sequence) != (
                 event_id,
                 row_device,

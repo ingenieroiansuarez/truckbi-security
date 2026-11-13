@@ -102,6 +102,12 @@ def test_directory_as_database_is_unsafe(tmp_path: Path) -> None:
         SqliteEventStore.open(tmp_path / "journal.sqlite3", boot_id=BOOT)
 
 
+@pytest.mark.parametrize("name", ["/", ".", ".."])
+def test_path_without_a_file_name_is_unsafe(name: str) -> None:
+    with pytest.raises(UnsafePath):
+        SqliteEventStore.open(Path(name), boot_id=BOOT)
+
+
 def test_device_node_is_unsafe() -> None:
     with pytest.raises(UnsafePath):
         SqliteEventStore.open(Path("/dev/null"), boot_id=BOOT)
@@ -365,8 +371,18 @@ def test_replay_reads_in_chunks(store: SqliteEventStore, monkeypatch: pytest.Mon
 def test_replay_revalidates_rows(store: SqliteEventStore) -> None:
     store.receive(make_event(0))
     store.process_inbox()
-    store._live().execute("UPDATE journal SET raw = ?", (b'{"no": "valido"}',))
-    with pytest.raises(JournalCorrupted):
+    raw = b'{"no": "valido"}'
+    digest = sqlite_store._sha256(raw)
+    store._live().execute("UPDATE journal SET raw = ?, raw_sha256 = ?", (raw, digest))
+    with pytest.raises(JournalCorrupted, match="contrato"):
+        list(store.replay())
+
+
+def test_replay_detects_a_row_that_does_not_match_its_digest(store: SqliteEventStore) -> None:
+    store.receive(make_event(0))
+    store.process_inbox()
+    store._live().execute("UPDATE journal SET raw_sha256 = ?", ("0" * 64,))
+    with pytest.raises(JournalCorrupted, match="huella"):
         list(store.replay())
 
 
@@ -380,7 +396,7 @@ def test_replay_detects_row_and_event_mismatch(store: SqliteEventStore) -> None:
 
 def test_process_inbox_detects_corrupted_inbox_row(store: SqliteEventStore) -> None:
     store.receive(make_event(0))
-    store._live().execute("UPDATE inbox SET raw = ?", (b"[]",))
+    store._live().execute("UPDATE inbox SET raw = ?", (b"[]",))  # huella ya no coincide
     with pytest.raises(JournalCorrupted):
         store.process_inbox()
     assert store.inbox_pending() == 1  # rollback: nada se perdió
