@@ -152,3 +152,36 @@ def test_accepts_frozen_mappings_from_scenarios() -> None:
     source, _ = make()
     event = source.emit("connectivity.gnss_lost", MappingProxyType(GNSS))
     assert event.payload == GNSS
+
+
+def test_first_sequence_continues_a_persisted_sequence() -> None:
+    from datetime import UTC, datetime
+
+    from guardian_adapters.simulated import SIMULATION_IDENTITY, SimulatedSensorSource
+    from guardian_domain.clock import VirtualClock
+    from guardian_domain.ids import DeterministicIdGenerator
+
+    clock: VirtualClock[int] = VirtualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    source = SimulatedSensorSource(
+        SIMULATION_IDENTITY, clock, DeterministicIdGenerator(1), first_sequence=41
+    )
+    assert source.emit("connectivity.gnss_lost", {"link": "gnss"}).sequence == 41
+    assert source.emit("connectivity.gnss_lost", {"link": "gnss"}).sequence == 42
+
+
+@pytest.mark.parametrize("bad", [-1, True, 1.0, "3"])
+def test_first_sequence_must_be_a_non_negative_int(bad: object) -> None:
+    from datetime import UTC, datetime
+
+    from guardian_adapters.simulated import SIMULATION_IDENTITY, SimulatedSensorSource
+    from guardian_domain.clock import VirtualClock
+    from guardian_domain.ids import DeterministicIdGenerator
+
+    clock: VirtualClock[int] = VirtualClock(datetime(2026, 1, 1, tzinfo=UTC))
+    with pytest.raises(ValueError, match="first_sequence"):
+        SimulatedSensorSource(
+            SIMULATION_IDENTITY,
+            clock,
+            DeterministicIdGenerator(1),
+            first_sequence=bad,  # type: ignore[arg-type]
+        )

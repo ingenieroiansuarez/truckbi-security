@@ -10,7 +10,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOMAIN = ROOT / "packages" / "domain" / "src" / "guardian_domain"
-ALLOWED_TOP_LEVEL = {"__future__", "dataclasses", "datetime", "hashlib", "heapq", "typing", "uuid"}
+ALLOWED_TOP_LEVEL = {
+    "__future__",
+    "collections",
+    "dataclasses",
+    "datetime",
+    "enum",
+    "hashlib",
+    "heapq",
+    "types",
+    "typing",
+    "uuid",
+}
 ALLOWED_INTERNAL = {"guardian_domain"}
 
 

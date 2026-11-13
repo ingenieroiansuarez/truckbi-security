@@ -93,6 +93,74 @@ def test_run_nondeterministic_is_failed(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.parametrize(
+    "broken",
+    [
+        {"lost": 1},
+        {"duplicated": 1},
+        {"conflicts": 1},
+        {"in_sequence_order": False},
+        {"integrity_ok": False},
+    ],
+)
+def test_run_with_unhealthy_journal_is_failed(
+    monkeypatch: pytest.MonkeyPatch, broken: dict[str, Any]
+) -> None:
+    import dataclasses
+
+    from guardian_edge import runner
+
+    real = runner.run_scenario
+
+    def fake(scenario: Any, replays: int = 3) -> Any:
+        report = real(scenario, replays=replays)
+        checks = dataclasses.replace(report.journal_checks, **broken)
+        return dataclasses.replace(report, journal_checks=checks)
+
+    monkeypatch.setattr(cli, "run_scenario", fake)
+    code, text = run("scenario", "run", str(S06))
+    assert code == EXIT_FAILED
+    key, value = next(iter(broken.items()))
+    label = {
+        "lost": "perdidos",
+        "duplicated": "duplicados",
+        "conflicts": "conflictos",
+        "in_sequence_order": "en_orden",
+        "integrity_ok": "integro",
+    }[key]
+    assert f"{label}={value}" in text
+    code, text = run("scenario", "run", str(S06), "--json")
+    assert code == EXIT_FAILED
+    assert json.loads(text)["journal_checks"][key] == value
+
+
+def test_run_text_reports_applied_faults(tmp_path: Path) -> None:
+    data = json.loads(S06.read_text(encoding="utf-8"))
+    data["events"][1]["fault"] = "duplicate"
+    path = tmp_path / "S06_dup.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    code, text = run("scenario", "run", str(path))
+    assert code == EXIT_OK
+    assert "falla inyectada: duplicate en events[1]" in text
+    assert "journal: 2 eventos, perdidos=0, duplicados=0, conflictos=0" in text
+
+
+def test_run_json_reports_journal(monkeypatch: pytest.MonkeyPatch) -> None:
+    code, text = run("scenario", "run", str(S06), "--json")
+    report = json.loads(text)
+    assert code == EXIT_OK
+    assert report["journal_checks"] == {
+        "lost": 0,
+        "duplicated": 0,
+        "in_sequence_order": True,
+        "integrity_ok": True,
+        "conflicts": 0,
+    }
+    assert [e["sequence"] for e in report["journal"]] == [0, 1]
+    assert len(set(report["journal_hashes"])) == 1
+    assert report["faults_applied"] == []
+
+
+@pytest.mark.parametrize(
     "argv",
     [
         ("scenario", "run", "S99"),

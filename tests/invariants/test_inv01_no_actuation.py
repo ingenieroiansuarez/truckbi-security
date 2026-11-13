@@ -146,17 +146,23 @@ ALLOWED_MODULES = frozenset(
         "argparse",
         "collections",
         "collections.abc",
+        "contextlib",
         "dataclasses",
         "datetime",
         "decimal",
+        "enum",
         "functools",
         "hashlib",
         "heapq",
         "json",
         "math",
         "pathlib",
+        "queue",
         "re",
+        "sqlite3",
         "sys",
+        "tempfile",
+        "threading",
         "types",
         "typing",
         "uuid",
@@ -169,6 +175,17 @@ ALLOWED_MODULES = frozenset(
     }
 )
 OWN_PACKAGES = ("guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge")
+# Módulos de la lista positiva que dan acceso a archivos: solo los puede importar el
+# módulo indicado (Sprint 2). ``sqlite3.connect`` abre cualquier ruta, incluido un nodo
+# ``/dev``; el store valida la ruta y niega ``ATTACH``. ``tempfile`` crea el directorio de
+# datos del runner. El *audit hook* verifica en ejecución que todo quede dentro de él.
+RESTRICTED_MODULES = {
+    "sqlite3": frozenset({"guardian_adapters.sqlite_store"}),
+    "tempfile": frozenset({"guardian_edge.runner"}),
+}
+# ``.open`` de un constructor propio, no de un archivo: solo cuando el nombre se importó
+# tal cual de su módulo (un alias de ``Path`` con ese nombre no pasa).
+OWN_OPENERS = {"SqliteEventStore": "guardian_adapters.sqlite_store"}
 # Llamadas, atributos y nombres importados que reabren lo que la lista positiva cierra:
 # carga dinámica, acceso a módulos por atributo (``pathlib.os``), escritura de archivos
 # o procesos.
@@ -286,8 +303,45 @@ def _open_offense(node: ast.Call) -> str | None:
     return None
 
 
+def _own_openers(tree: ast.Module) -> set[str]:
+    """Nombres de ``OWN_OPENERS`` importados tal cual de su módulo y nunca reasignados."""
+    imported = {
+        a.name
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and n.level == 0
+        for a in n.names
+        if a.asname is None and OWN_OPENERS.get(a.name) == n.module
+    }
+    rebound: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store | ast.Del):
+            rebound.add(n.id)
+        elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            rebound.add(n.name)
+        elif isinstance(n, ast.arg):
+            rebound.add(n.arg)
+        elif (
+            isinstance(n, ast.alias)
+            and (n.asname or n.name) in OWN_OPENERS
+            and not (n.asname is None and n.name in imported)
+        ):
+            rebound.add(n.asname or n.name)
+    # Un segundo ``from X import SqliteEventStore`` desde otro módulo también cuenta.
+    sources = [
+        n.module
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom)
+        for a in n.names
+        if (a.asname or a.name) in OWN_OPENERS
+    ]
+    if any(m != OWN_OPENERS.get(name) for m in sources for name in imported):
+        return set()
+    return imported - rebound
+
+
 def _capability_offenses(source: str) -> list[tuple[int, str]]:
     tree = ast.parse(source)
+    openers = _own_openers(tree)
     called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     modules = {
         (a.asname or a.name).split(".")[0]: (a.name if a.asname else a.name.split(".")[0])
@@ -313,6 +367,7 @@ def _capability_offenses(source: str) -> list[tuple[int, str]]:
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "open"
+            and not (isinstance(node.func.value, ast.Name) and node.func.value.id in openers)
         ):
             offenses.append(_open_offense(node))
         elif (
@@ -352,6 +407,68 @@ def test_src_trees_contain_only_inspected_files() -> None:
                     continue
                 offenders.append(str(path.relative_to(ROOT)))
     assert offenders == []
+
+
+def _module_name(path: Path) -> str:
+    parts = path.relative_to(ROOT).parts
+    src = parts.index("src")
+    names = list(parts[src + 1 :])
+    names[-1] = names[-1].removesuffix(".py")
+    if names[-1] == "__init__":
+        names.pop()
+    return ".".join(names)
+
+
+def _imported_modules(tree: ast.Module) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [(node.lineno, a.name) for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            found.append((node.lineno, node.module))
+    return found
+
+
+def test_file_capable_modules_only_where_allowed() -> None:
+    offenders = []
+    for path in _python_sources():
+        owner = _module_name(path)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for line, module in _imported_modules(tree):
+            root = module.split(".", maxsplit=1)[0]
+            allowed = RESTRICTED_MODULES.get(root)
+            if allowed is not None and owner not in allowed:
+                offenders.append(f"{path.relative_to(ROOT)}:{line}: {module}")
+    assert offenders == []
+
+
+def test_restricted_modules_are_in_the_positive_list() -> None:
+    assert set(RESTRICTED_MODULES) <= ALLOWED_MODULES
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "from pathlib import Path as SqliteEventStore\nSqliteEventStore.open(p, 'w')",
+        "from guardian_adapters.sqlite_store import SqliteEventStore\n"
+        "SqliteEventStore = Path\nSqliteEventStore.open(p, 'w')",
+        "from guardian_adapters.sqlite_store import SqliteEventStore\n"
+        "def f(SqliteEventStore):\n    SqliteEventStore.open(p, 'w')",
+        "from guardian_adapters.sqlite_store import SqliteEventStore\n"
+        "from pathlib import Path as SqliteEventStore\nSqliteEventStore.open(p, 'w')",
+        "from x import SqliteEventStore\nSqliteEventStore.open(p, 'w')",
+    ],
+)
+def test_own_opener_exception_cannot_be_borrowed(snippet: str) -> None:
+    assert _capability_offenses(snippet), snippet
+
+
+def test_own_opener_exception_allows_the_store() -> None:
+    ok = (
+        "from guardian_adapters.sqlite_store import SqliteEventStore\n"
+        "SqliteEventStore.open(db, boot_id=b)\n"
+    )
+    assert _capability_offenses(ok) == []
 
 
 def test_production_code_only_uses_allowed_capabilities() -> None:
