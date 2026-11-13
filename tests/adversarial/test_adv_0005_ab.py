@@ -246,31 +246,78 @@ def test_adv_0005_05_runner_checks_ignore_aggregated_acks_without_summary(
 
 
 # ---------------------------------------------------------------------------
-# ADV-0005-06 (ROJO): con el espacio general agotado, un `tamper.detected` va directo a
-# AGGREGATED y no aparece en el journal hasta que cierre la ventana (hasta 86 400 s, y
-# nunca si el resumen no cabe). ADR-0012: "Un tamper.detected agregado sigue contando como
-# evidencia para el reducer igual que uno individual". El primer tamper de una ventana no
-# es inundación: debería quedar visible en el journal.
+# ADV-0005-06 (reemplazado en la ronda 4 por la decisión de ian del 2026-11-13: "El reducer
+# lee las ventanas abiertas"). Con el espacio general lleno, un `tamper.detected` va a
+# AGGREGATED sin usar reservas. Lo que la decisión exige y este test verifica:
+# 1. De inmediato, en la misma transacción, el tamper es evidencia en `open_flood_windows()`:
+#    su ventana tiene `aggregated == 1` y su sensor en `sensor_ids`.
+# 2. Nada sale de las sub-reservas aunque haya lugar en ellas (`critical` y `protected`
+#    siguen en 0) y el tamper no entra uno a uno al journal.
+# 3. Al vencer la ventana sin espacio para el resumen, la ventana sigue abierta, contando,
+#    con el sensor visible, y `budget().degraded` es True.
+# 4. Cuando hay espacio (aquí, al reabrir con más presupuesto), llega al journal UN resumen
+#    con `count == 1`, el sensor en `sensor_ids` y cobrado en el bucket `flood`.
 # ---------------------------------------------------------------------------
 
 
-def test_adv_0005_06_first_tamper_with_general_full_is_invisible(tmp_path: Path) -> None:
+def test_adv_0005_06_aggregated_tamper_is_evidence_from_the_open_window(tmp_path: Path) -> None:
     clock: VirtualClock[None] = VirtualClock(T0)
     fill = ev(0, "door.opened")
-    tamper = ev(1, "tamper.detected")
-    policy = RetentionPolicy(
-        total_bytes=size(fill) + 4 * size(tamper),
-        p0_reserve_bytes=4 * size(tamper),
+    sensor = "enclosure-cargo"
+    tamper = ev(1, "tamper.detected", payload={"sensor_id": sensor, "kind": "enclosure_open"})
+    reserve = 4096  # holgada: el tamper cabría en ella, pero no la puede usar
+    tight = RetentionPolicy(
+        total_bytes=size(fill) + reserve, p0_reserve_bytes=reserve, critical_reserve_bytes=0
+    )
+    db = tmp_path / "j.db"
+    with _open(db, tight, clock) as store:
+        assert store.receive(fill).status is ReceiptStatus.ACCEPTED  # general lleno
+        assert store.receive(tamper).status is ReceiptStatus.AGGREGATED
+        # 1. Evidencia inmediata en la ventana abierta.
+        (window,) = store.open_flood_windows()
+        assert (window.event_type, window.reason) == ("tamper.detected", "enclosure_open")
+        assert window.aggregated == 1
+        assert window.stored == 0
+        assert window.started_at == T0
+        assert sensor in window.sensor_ids
+        # 2. Sin reservas y sin entrada uno a uno.
+        state = store.budget()
+        assert state.by_class[RetentionClass.CRITICAL.value] == 0
+        assert state.by_class[RetentionClass.PROTECTED.value] == 0
+        assert state.aggregated == 1
+        _drain(store)
+        assert tamper.event_id not in {e.event_id for e in store.replay()}
+        # 3. Vence sin espacio para el resumen: sigue abierta, contando y degradada.
+        clock.advance(timedelta(seconds=600))
+        store.process_inbox()
+        (window,) = store.open_flood_windows()
+        assert window.aggregated == 1
+        assert sensor in window.sensor_ids
+        assert store.budget().degraded is True
+        assert [e for e in store.replay() if "aggregate" in e.payload] == []
+    roomy = RetentionPolicy(
+        total_bytes=size(fill) + 4096 + reserve,
+        p0_reserve_bytes=reserve,
         critical_reserve_bytes=0,
     )
-    with _open(tmp_path / "j.db", policy, clock) as store:
-        assert store.receive(fill).status is ReceiptStatus.ACCEPTED
-        store.receive(tamper)
+    with _open(db, roomy, clock) as store:
+        # 4. Con espacio, el arranque cierra la ventana y deja un resumen.
+        assert store.open_flood_windows() == []
         _drain(store)
-        journal_types = [e.event_type for e in store.replay()]
-        assert "tamper.detected" in journal_types, (
-            "el único tamper de la ventana no es visible como evidencia"
-        )
+        summaries = [e for e in store.replay() if "aggregate" in e.payload]
+        assert len(summaries) == 1
+        summary = json.loads(serialize_event(summaries[0]))
+        assert summary["event_type"] == "tamper.detected"
+        assert summary["schema_version"] == "1.1"
+        agg = summary["payload"]["aggregate"]
+        assert agg["count"] == 1
+        assert agg["sensor_ids"] == [sensor]
+        assert agg["other_sensor_events"] == 0
+        assert agg["first_occurred_at"] == agg["last_occurred_at"] == tamper.occurred_at
+        state = store.budget()
+        assert state.by_class[RetentionClass.CRITICAL.value] == 0
+        assert state.by_class[RetentionClass.PROTECTED.value] == 0
+        assert state.by_class[RetentionClass.FLOOD.value] == len(serialize_event(summaries[0]))
 
 
 def test_adv_0005_02b_collision_after_journal_blocks_process_inbox(
