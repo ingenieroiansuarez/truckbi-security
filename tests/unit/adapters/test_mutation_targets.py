@@ -115,3 +115,10 @@ def test_first_sequence_error_is_exact() -> None:
         SimulatedSensorSource(
             SIMULATION_IDENTITY, clock, DeterministicIdGenerator(1), first_sequence=-1
         )
+
+
+def test_store_connection_zeroes_deleted_content(tmp_path: Path) -> None:
+    with SqliteEventStore.open(tmp_path / "journal.sqlite3", boot_id=BOOT) as store:
+        assert store._live().execute("PRAGMA secure_delete").fetchone() == (1,)
+        assert store._live().execute("PRAGMA trusted_schema").fetchone() == (0,)
+        assert store._live().execute("PRAGMA synchronous").fetchone() == (2,)  # FULL

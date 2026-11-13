@@ -66,6 +66,7 @@ _SQL_CREATE_WRITER = "CREATE TABLE IF NOT EXISTS writer (id INTEGER PRIMARY KEY)
 _SQL_JOURNAL_WAL = "PRAGMA journal_mode=WAL"
 _SQL_SYNCHRONOUS_FULL = "PRAGMA synchronous=FULL"
 _SQL_TRUSTED_SCHEMA_OFF = "PRAGMA trusted_schema=OFF"
+_SQL_SECURE_DELETE_ON = "PRAGMA secure_delete=ON"
 _SQL_INTEGRITY_CHECK = "PRAGMA integrity_check"
 _SQL_CREATE_MIGRATIONS = (
     "CREATE TABLE IF NOT EXISTS schema_migrations ("
@@ -549,6 +550,9 @@ def _configure(conn: sqlite3.Connection) -> None:
     mode = conn.execute(_SQL_JOURNAL_WAL).fetchone()[0]
     conn.execute(_SQL_SYNCHRONOUS_FULL)
     conn.execute(_SQL_TRUSTED_SCHEMA_OFF)
+    # Lo borrado (filas del inbox ya pasadas al journal, y en el PR B lo que la retención
+    # elimine) se sobrescribe con ceros: no queda en páginas libres, en ningún build de SQLite.
+    conn.execute(_SQL_SECURE_DELETE_ON)
     if str(mode).lower() != "wal":
         raise StoreError("SQLite no aceptó el modo WAL")
 
