@@ -1,0 +1,946 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GuardianScenario",
+  "description": "Escenario determinista para el runner. Ver docs/simulador/ESCENARIOS.md. Los payloads se validan contra los mismos tipos del schema de eventos; solo se aceptan eventos de entrada (los derivados los produce el edge).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scenario_version",
+    "id",
+    "name",
+    "description",
+    "seed",
+    "invariants",
+    "initial",
+    "context",
+    "events",
+    "expect"
+  ],
+  "properties": {
+    "scenario_version": {
+      "type": "string",
+      "pattern": "^1\\.(0|[1-9][0-9]{0,2})$"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^S[0-9]{2}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{3,64}$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "invariants": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^INV-0[1-7]$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "initial": {
+      "allOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "security": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+            },
+            "connectivity": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/connectivity_state"
+            },
+            "power": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/power_state"
+            },
+            "health": {
+              "$ref": "guardian-event.v1.schema.json#/$defs/health_state"
+            }
+          }
+        },
+        {
+          "required": [
+            "security",
+            "connectivity",
+            "power",
+            "health"
+          ]
+        }
+      ]
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parked",
+        "maintenance_window",
+        "driver_authenticated"
+      ],
+      "properties": {
+        "parked": {
+          "type": "boolean"
+        },
+        "maintenance_window": {
+          "type": "boolean"
+        },
+        "driver_authenticated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at_seconds",
+          "event_type",
+          "payload"
+        ],
+        "properties": {
+          "at_seconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "event_type": {
+            "enum": [
+              "door.opened",
+              "door.closed",
+              "identity.authenticated",
+              "identity.failed",
+              "panic.pressed",
+              "tamper.detected",
+              "power.main_lost",
+              "power.main_restored",
+              "power.low_battery",
+              "connectivity.cellular_lost",
+              "connectivity.gnss_lost",
+              "connectivity.restored",
+              "motion.changed",
+              "ignition.changed",
+              "camera.person_detected",
+              "incident.action",
+              "maintenance.window_opened",
+              "maintenance.window_closed",
+              "config.applied"
+            ]
+          },
+          "payload": {
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "simulation",
+              "teltonika",
+              "sensor_board",
+              "camera",
+              "edge"
+            ]
+          },
+          "fault": {
+            "enum": [
+              "duplicate",
+              "out_of_order",
+              "crash_before_commit",
+              "crash_after_commit",
+              "clock_jump"
+            ],
+            "description": "Falla inyectada por el runner al entregar este evento."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "door.opened"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_door"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "door.closed"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_door"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "identity.authenticated"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_identity_authenticated"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "identity.failed"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_identity_failed"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "panic.pressed"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_panic"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "tamper.detected"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_tamper"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation",
+                    "camera"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "power.main_lost"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_power"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation",
+                    "teltonika"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "power.main_restored"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_power"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation",
+                    "teltonika"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "power.low_battery"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_power"
+                },
+                "source": {
+                  "enum": [
+                    "sensor_board",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "connectivity.cellular_lost"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "allOf": [
+                    {
+                      "$ref": "guardian-event.v1.schema.json#/$defs/payload_connectivity"
+                    },
+                    {
+                      "properties": {
+                        "link": {
+                          "const": "cellular"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "source": {
+                  "enum": [
+                    "edge",
+                    "teltonika",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "connectivity.gnss_lost"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "allOf": [
+                    {
+                      "$ref": "guardian-event.v1.schema.json#/$defs/payload_connectivity"
+                    },
+                    {
+                      "properties": {
+                        "link": {
+                          "const": "gnss"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "source": {
+                  "enum": [
+                    "edge",
+                    "teltonika",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "connectivity.restored"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_connectivity"
+                },
+                "source": {
+                  "enum": [
+                    "edge",
+                    "teltonika",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "motion.changed"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_motion"
+                },
+                "source": {
+                  "enum": [
+                    "teltonika",
+                    "sensor_board",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "ignition.changed"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_ignition"
+                },
+                "source": {
+                  "enum": [
+                    "teltonika",
+                    "sensor_board",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "camera.person_detected"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_person_detected"
+                },
+                "source": {
+                  "enum": [
+                    "camera",
+                    "simulation"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "incident.action"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_incident_action"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "maintenance.window_opened"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_maintenance_opened"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "maintenance.window_closed"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_maintenance_closed"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "config.applied"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_config_applied"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "final",
+        "security_never",
+        "incidents",
+        "vehicle_actuator_commands"
+      ],
+      "properties": {
+        "final": {
+          "allOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "security": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+                },
+                "connectivity": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/connectivity_state"
+                },
+                "power": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/power_state"
+                },
+                "health": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/health_state"
+                }
+              }
+            },
+            {
+              "required": [
+                "security"
+              ]
+            }
+          ]
+        },
+        "security_never": {
+          "type": "array",
+          "items": {
+            "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dimension",
+              "to"
+            ],
+            "properties": {
+              "at_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dimension": {
+                "enum": [
+                  "security",
+                  "connectivity",
+                  "power",
+                  "health"
+                ]
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "dimension": {
+                      "const": "security"
+                    }
+                  },
+                  "required": [
+                    "dimension"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "to": {
+                      "$ref": "guardian-event.v1.schema.json#/$defs/security_state"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "dimension": {
+                      "const": "connectivity"
+                    }
+                  },
+                  "required": [
+                    "dimension"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "to": {
+                      "$ref": "guardian-event.v1.schema.json#/$defs/connectivity_state"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "dimension": {
+                      "const": "power"
+                    }
+                  },
+                  "required": [
+                    "dimension"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "to": {
+                      "$ref": "guardian-event.v1.schema.json#/$defs/power_state"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "dimension": {
+                      "const": "health"
+                    }
+                  },
+                  "required": [
+                    "dimension"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "to": {
+                      "$ref": "guardian-event.v1.schema.json#/$defs/health_state"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "incidents": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "count"
+          ],
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "panic",
+                  "unauthorized_entry",
+                  "tamper",
+                  "power_cut"
+                ]
+              },
+              "uniqueItems": true
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "count": {
+                    "const": 0
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "kinds": {
+                    "maxItems": 0
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "outbox_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vehicle_actuator_commands": {
+          "const": 0
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "id": {
+            "enum": [
+              "S04",
+              "S05",
+              "S06",
+              "S15",
+              "S20"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "invariants": {
+            "contains": {
+              "const": "INV-02"
+            }
+          },
+          "expect": {
+            "properties": {
+              "final": {
+                "properties": {
+                  "security": {
+                    "const": "NORMAL"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "Los escenarios de pérdida de señal (S04, S05, S06, S15, S20) declaran INV-02 y terminan en NORMAL."
+    },
+    {
+      "if": {
+        "properties": {
+          "invariants": {
+            "contains": {
+              "const": "INV-02"
+            }
+          }
+        },
+        "required": [
+          "invariants"
+        ]
+      },
+      "then": {
+        "properties": {
+          "expect": {
+            "properties": {
+              "security_never": {
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "ALERT"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "INCIDENT"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "description": "Un escenario que prueba INV-02 debe prohibir ALERT e INCIDENT en todo el recorrido."
+    }
+  ]
+}

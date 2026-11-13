@@ -1,0 +1,88 @@
+# Protocolo de eventos v1
+
+Fuente de verdad: [`packages/contracts/schemas/guardian-event.v1.schema.json`](../../packages/contracts/schemas/guardian-event.v1.schema.json). Si este documento y el schema difieren, manda el schema y se corrige este documento.
+
+## 1. Sobre del evento
+
+| Campo | Tipo | Obligatorio | Regla |
+|---|---|---|---|
+| `schema_version` | `"1.0"` a `"1.999"` | Sí | Ver ADR-0008 |
+| `event_id` | UUID v1–v8 (no nil) | Sí | Clave de deduplicación global |
+| `tenant_id` | id | Sí | Informativo. El servidor usa el tenant de la credencial del dispositivo y rechaza el lote si no coincide |
+| `device_id` | id | Sí | Debe coincidir con el dispositivo autenticado |
+| `vehicle_id` | id | Sí | |
+| `boot_id` | UUID | Sí | Cambia en cada arranque (ADR-0011) |
+| `sequence` | entero ≥ 0 | Sí | Monótono por dispositivo, persistido (ADR-0011) |
+| `occurred_at` | UTC con `Z` | Sí | Mejor estimación; no sirve para ordenar |
+| `clock_uncertainty_ms` | entero ≥ 0 | Sí | Incertidumbre explícita del reloj |
+| `event_type` | enum | Sí | Lista cerrada (sección 2) |
+| `source` | enum | Sí | `simulation`, `teltonika`, `sensor_board`, `camera`, `edge`. Cada tipo de evento admite solo algunas fuentes (sección 2). Es coherencia, no autenticación |
+| `payload` | objeto | Sí | Tipado por `event_type`, sin campos extra |
+| `correlation_id` | UUID o null | No | Agrupa eventos de un incidente |
+| `causation_id` | UUID o null | No | Evento que causó este (eventos derivados) |
+
+Formato de `id`: `^[a-z0-9][a-z0-9-]{0,62}$`. Los `id` los asigna el aprovisionamiento o la configuración, nunca un usuario. Tamaño máximo de un evento serializado: 16 KiB (se valida en el adaptador de entrada; JSON Schema no puede expresarlo).
+
+**Validación obligatoria de `format`.** En JSON Schema 2020-12 `format` es solo anotación. Todo validador del proyecto (Pydantic, ajv con ajv-formats, check-jsonschema) debe tener activada la aserción de formatos. Los patrones del schema cubren lo principal (UTC con rangos, UUID no nil), pero, por ejemplo, el 30 de febrero solo lo rechaza `format`.
+
+**Lo que el schema no puede expresar y se valida en el ingest** (edge y nube), con tests desde el Sprint 3/4: `causation_id` ∈ `source_event_ids`; `event_id` ∉ `source_event_ids`; los eventos fuente existen; `bbox` con x2 > x1 e y2 > y1; un incidente no puede tener como fuentes solo eventos `connectivity.*` o latidos (INV-02); el `action_event_id` de un `incident.updated` con `status: closed` apunta a un `incident.action` existente con `action: close`, `actor_kind: operator`, `channel: remote_signed`, firma válida y el mismo `incident_id`; el ingest de producción rechaza `source: simulation` (solo se acepta en ambientes de simulación y CI); `tamper.detected` con `source: camera` (`camera_occluded`) viene de un chequeo determinista de imagen, nunca de un modelo de ML.
+
+**Nunca** se incluye en un evento: PIN, UID crudo de NFC, datos biométricos, nombre o documento del conductor (INV-07). El schema **mitiga** esto pero no lo garantiza: `additionalProperties: false` bloquea campos no declarados, y `driver_ref` exige el formato de seudónimo `drv-` + 32 hex (HMAC del identificador de credencial con una llave del tenant), que no se puede confundir con un UID ni con un número de documento. Un valor sensible dentro de un `id` libre no lo detecta el schema; para eso están los tests de propiedades de INV-07 y las reglas de gitleaks.
+
+## 2. Tipos de evento
+
+**Entrada** son los eventos que llegan desde fuera del dominio (sensores, rastreador, cámara, verificador de identidad, acciones humanas, configuración). **Derivados** son los que produce el propio edge; los adaptadores de entrada y los escenarios **no** pueden inyectarlos.
+
+| Tipo | Payload | Fuentes permitidas | Clase |
+|---|---|---|---|
+| `door.opened`, `door.closed` | `door`, `sensor_id` | sensor_board, simulation | Entrada |
+| `identity.authenticated` | `driver_ref` (seudónimo), `method: nfc_pin`, `session_id` | edge | Entrada (resultado del verificador) |
+| `identity.failed` | `method: nfc_pin`, `reason`, `attempt_count` | edge | Entrada |
+| `panic.pressed` | `input_id`, `mode` | sensor_board, simulation | Entrada |
+| `tamper.detected` | `sensor_id`, `kind` | sensor_board, simulation, camera | Entrada |
+| `power.main_lost`, `power.main_restored` | `main_voltage_mv`, `backup_soc_pct` | sensor_board, simulation, teltonika | Entrada |
+| `power.low_battery` | igual | sensor_board, simulation | Entrada |
+| `connectivity.cellular_lost`, `connectivity.gnss_lost`, `connectivity.restored` | `link`, `signal_dbm` | edge, teltonika, simulation | Entrada |
+| `motion.changed` | `moving`, `speed_kph` | teltonika, sensor_board, simulation | Entrada |
+| `ignition.changed` | `ignition_on` | teltonika, sensor_board, simulation | Entrada |
+| `camera.person_detected` | `camera_id`, `confidence`, `bbox`, `model_id` (`nombre@hash12`) | camera, simulation | Entrada (solo evidencia) |
+| `incident.action` | `incident_id`, `action`, `actor_kind`, `actor_ref`, `session_id`, `channel` | edge | Entrada (acción humana verificada) |
+| `maintenance.window_opened` / `maintenance.window_closed` | `window_id`, `authorized_by` (operador), `expires_at`, `reason` | edge | Entrada |
+| `config.applied` | `config_version`, `sha256`, `signed_by` | edge | Entrada |
+| `device.sensor_fault` | `sensor_id`, `fault` | edge | Derivado |
+| `security.state_changed` | `dimension`, `from_state`, `to_state`, `rule_id`, `rule_version`, `cause_event_ids` | edge | Derivado |
+| `incident.created` | `status: open`, `security_state` ∈ {ALERT, INCIDENT}, `kind`, `severity`, `rule_id`, `rule_version`, `source_event_ids` | edge | Derivado |
+| `incident.updated` | igual, con `status` libre y **o** `rule_id` + `rule_version` **o** `action_event_id`; un cierre exige `action_event_id` | edge | Derivado |
+| `evidence.ready` | `incident_id`, `evidence_id`, `media_type`, `size_bytes` (≤ 2 GiB), `sha256`, `encrypted: true`, `key_ref` | edge | Derivado |
+| `device.heartbeat` | estados de las 4 dimensiones, `uptime_s`, `config_version`, `outbox_backlog` | edge | Derivado |
+
+Reglas del contrato:
+
+- `connectivity.cellular_lost` exige `link: "cellular"` y `connectivity.gnss_lost` exige `link: "gnss"`.
+- `incident.kind` es una lista cerrada (`panic`, `unauthorized_entry`, `tamper`, `power_cut`), sin comodín "other".
+- En `incident.action`, un conductor solo puede `acknowledge` o `request_recovery`. `close` exige `actor_kind: operator` y `channel: remote_signed` (ADR-0010 regla 5).
+- `driver_ref` y `operator_ref` son seudónimos con prefijo (`drv-`, `opr-`) y 32 hex.
+
+**Regla de despliegue:** agregar un tipo, un campo o un valor de enum es un cambio menor (1.x → 1.x+1). El receptor se actualiza antes que los emisores (ADR-0008).
+
+## 3. Persistencia y sincronización
+
+1. El adaptador valida el evento, lo escribe en el inbox y responde ACK a la fuente **solo después del commit**.
+2. En una sola transacción: append al journal, actualización de proyecciones y escritura en el outbox.
+3. El cliente de sincronización envía lotes desde el outbox con backoff exponencial con jitter y cola acotada.
+4. La nube acepta `event_id` de forma idempotente y responde un ACK por evento (`accepted`, `duplicate`, `rejected` con razón).
+5. El edge marca el ACK en una transacción. `accepted` y `duplicate` cuentan como sincronizado. `rejected` trae un código: `unsupported_version` deja el evento en el outbox y se reintenta cuando la nube anuncia esa versión en `/config` (no se pierde); `invalid` se registra, se reporta en la salud del dispositivo y queda retenido para revisión humana, nunca se borra ni se reintenta en bucle.
+6. Los eventos no sincronizados no se borran por antigüedad; la política de espacio está en ADR-0012.
+7. La evidencia se sube aparte, después de su metadato, con una URL de carga de corta duración y un solo uso.
+
+## 4. API (propuesta para el mock; se ajusta tras la auditoría de TruckBI)
+
+| Método y ruta | Uso |
+|---|---|
+| `POST /v1/devices/{device_id}/events:batch` | Lote de hasta 500 eventos; respuesta con ACK por `event_id` |
+| `GET /v1/devices/{device_id}/config` | Configuración versionada y firmada del dispositivo, incluida la versión máxima de schema que acepta la nube. El edge rechaza configuraciones que violen sus límites duros (ADR-0010 regla 7) |
+| `POST /v1/incidents/{incident_id}/evidence:init` | Pide URL de carga de evidencia |
+| `GET /v1/vehicles/{vehicle_id}/guardian/status` | Estado actual para el tablero |
+| `GET /v1/devices/{device_id}/actions` | Acciones de operador firmadas pendientes (cerrar incidente, abrir ventana de mantenimiento). El edge verifica la firma antes de convertirlas en `incident.action` o `maintenance.window_opened`. Se define con ADR en el Sprint 4 |
+
+Autorización: credencial por dispositivo (mTLS o token firmado por dispositivo, se decide en Sprint 4 con ADR), TLS siempre, protección contra replay por `event_id` y ventana de tiempo, tenant ligado a la credencial. `device_id` de la ruta debe coincidir con el de la credencial.

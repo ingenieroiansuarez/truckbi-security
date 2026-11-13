@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "tenant_id": "demo-tenant",
+  "device_id": "guardian-virtual-001",
+  "vehicle_id": "kenworth-t880-virtual",
+  "boot_id": "6f1c2a3e-9b4d-4e7a-8c21-0d5e6f7a8b90",
+  "clock_uncertainty_ms": 100,
+  "source": "simulation",
+  "event_id": "0b7e4c1d-2f3a-4b5c-9d6e-7f8091a2b3c4",
+  "sequence": 43,
+  "occurred_at": "2026-11-12T20:00:05.250Z",
+  "event_type": "panic.pressed",
+  "payload": { "input_id": "panic-under-dash", "mode": "silent" }
+}

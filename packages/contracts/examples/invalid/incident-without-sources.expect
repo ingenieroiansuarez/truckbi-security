@@ -1,0 +1,2 @@
+$.payload.source_event_ids
+should be non-empty

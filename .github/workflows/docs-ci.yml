@@ -1,0 +1,127 @@
+name: docs-ci
+
+# Compuertas vigentes en el Sprint 0: G14 (secretos), G18 (contratos), G23 (documentación)
+# y control de que todo cambio en main venga de un PR fusionado por ian (QUALITY_GATES §5).
+# Todas las acciones e imágenes están fijadas por SHA o digest (amenaza T26).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Cada push tiene su propio grupo (por SHA): ningún push posterior puede cancelar ni dejar
+  # pendiente la corrida de un push directo a main. En PR, una corrida nueva cancela la anterior.
+  group: docs-ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHECK_JSONSCHEMA: check-jsonschema==0.39.0
+
+jobs:
+  contracts:
+    name: G18 contratos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.32"
+      - name: Metaschema
+        run: uvx "$CHECK_JSONSCHEMA" --check-metaschema packages/contracts/schemas/*.json
+      - name: Ejemplos válidos
+        run: uvx "$CHECK_JSONSCHEMA" --schemafile packages/contracts/schemas/guardian-event.v1.schema.json packages/contracts/examples/valid/*.json
+      - name: Escenarios
+        run: uvx "$CHECK_JSONSCHEMA" --schemafile packages/contracts/schemas/scenario.v1.schema.json scenarios/*.json
+      - name: Eventos inválidos fallan con su error esperado
+        run: bash tools/check-invalid-examples.sh packages/contracts/schemas/guardian-event.v1.schema.json packages/contracts/examples/invalid
+      - name: Escenarios inválidos fallan con su error esperado
+        run: bash tools/check-invalid-examples.sh packages/contracts/schemas/scenario.v1.schema.json packages/contracts/examples/scenarios-invalid
+
+  markdown:
+    name: G23 documentación
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
+      - name: Enlaces relativos y anclas
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --no-progress --include-fragments --exclude-path 'docs/revisiones/PR-[0-9]+/' './**/*.md'
+          fail: true
+
+  secrets:
+    name: G14 secretos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks (historial completo, reglas de .gitleaks.toml)
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore --redact --verbose --exit-code 1
+      - name: Regresión de las reglas propias (cada positivo con su regla)
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          chmod 777 "$tmp"
+          cp tools/gitleaks-fixtures/positivos.txt.fixture "$tmp/positivos.txt"
+          cp .gitleaks.toml "$tmp/config.toml"
+          set +e
+          docker run --rm -v "$tmp:/scan" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir /scan/positivos.txt --config /scan/config.toml --report-format json --report-path /scan/r.json --exit-code 1
+          rc=$?
+          set -e
+          jq -r '.[] | "\(.StartLine):\(.RuleID)"' "$tmp/r.json" | sort -t: -k1,1n > "$tmp/got.txt"
+          echo "exit=$rc hallazgos=$(wc -l < "$tmp/got.txt")"
+          # Se compara cada par línea:regla (sin -u: un duplicado también es una diferencia).
+          if [ "$rc" -ne 1 ] || ! diff -u tools/gitleaks-fixtures/positivos.expected "$tmp/got.txt"; then
+            echo "::error::Las reglas propias de gitleaks no detectaron exactamente los positivos esperados"
+            exit 1
+          fi
+
+  main-via-pr:
+    # Control de DETECCIÓN, no de prevención: un push directo puede modificar este mismo
+    # workflow. Mientras no haya protección de ramas (U-11), la revisión de ian es el control.
+    name: main solo por PR fusionado por ian
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Verificar que el commit viene de un PR fusionado por el dueño
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_LOGIN: ingenieroiansuarez
+        run: |
+          set -euo pipefail
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null) | .number] | join(" ")')
+          if [ -z "$prs" ]; then
+            echo "::error::El commit $GITHUB_SHA llegó a main sin un PR fusionado. Esto es un hallazgo de proceso."
+            exit 1
+          fi
+          for n in $prs; do
+            by=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$n" --jq '.merged_by.login')
+            if [ "$by" = "$OWNER_LOGIN" ]; then
+              echo "ok: PR #$n fusionado por $by"
+              exit 0
+            fi
+          done
+          echo "::error::Ningún PR asociado a $GITHUB_SHA fue fusionado por $OWNER_LOGIN."
+          exit 1
