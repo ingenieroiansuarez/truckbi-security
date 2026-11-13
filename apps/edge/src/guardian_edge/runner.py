@@ -36,6 +36,7 @@ from guardian_adapters.sqlite_store import ReceiptStatus, SqliteEventStore, Stor
 from guardian_contracts import (
     ContractViolation,
     GuardianEvent,
+    Issue,
     Scenario,
     ScenarioEvent,
     serialize_event,
@@ -240,9 +241,12 @@ def _deliver_all(run: _Run) -> None:
             run.deliver(late, late_spec)
         held.clear()
     if held:
-        raise ContractViolation.single(
-            f"$.events[{held[0][1].index}].fault",
-            "out_of_order necesita un evento siguiente con el que intercambiarse",
+        raise ContractViolation(
+            Issue(
+                f"$.events[{spec.index}].fault",
+                "out_of_order necesita un evento siguiente con el que intercambiarse",
+            )
+            for _, spec in held
         )
 
 
@@ -264,12 +268,11 @@ def _replay_dir(data_dir: Path | None, number: int) -> Iterator[Path]:
         with tempfile.TemporaryDirectory(prefix="guardian-run-") as tmp:
             yield Path(tmp)
         return
-    target = Path(data_dir) / f"replay-{number}"
-    try:
-        target.mkdir(mode=0o700, parents=True, exist_ok=False)
-    except FileExistsError:
-        raise ValueError("cada replay necesita una base nueva: el directorio ya existe") from None
-    yield target
+    # Siempre una base nueva, aunque se reutilice ``data_dir``: un directorio propio por
+    # replay que no existía antes.
+    root = Path(data_dir)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    yield Path(tempfile.mkdtemp(prefix=f"replay-{number}-", dir=root))
 
 
 def _replay(

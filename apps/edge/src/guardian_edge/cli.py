@@ -99,8 +99,8 @@ def _report_dict(report: RunReport) -> dict[str, object]:
             "duplicated": report.journal_checks.duplicated,
             "in_sequence_order": report.journal_checks.in_sequence_order,
             "integrity_ok": report.journal_checks.integrity_ok,
-            "conflicts": report.journal_checks.conflicts,
         },
+        "journal_conflicts": report.journal_checks.conflicts,
         "journal": [e.model_dump(mode="json") for e in report.journal],
         "delivered": [e.model_dump(mode="json") for e in report.delivered],
     }

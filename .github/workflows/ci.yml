@@ -1,8 +1,10 @@
 name: ci
 
-# Compuertas de código vigentes desde el Sprint 1 (QUALITY_GATES §1):
-# G01, G02, G04, G05, G06, G07, G09, G10, G13, G15, G16, G17, G19 (línea base de validación)
-# y los tests bats de tools/. G14, G18 y G23 siguen en docs-ci.yml.
+# Compuertas de código vigentes (QUALITY_GATES §1):
+# Sprint 1: G01, G02, G04, G05, G06, G07, G09, G10, G13, G15, G16, G17 y los tests bats de tools/.
+# Sprint 2: G08 mutación, G11 fallas (kill -9, WAL truncado, disco lleno) y G19 carga del journal
+# (P1 de humo y P2). P1 de 600 s y 1000 kills corren en long-runs.yml (workflow_dispatch).
+# G14, G18 y G23 siguen en docs-ci.yml.
 # Todas las acciones y binarios están fijados por SHA o por hash (amenaza T26).
 
 on:
@@ -149,8 +151,53 @@ jobs:
       - name: L6 abuso y fuzzing del validador (hypothesis, perfil ci)
         run: uv run pytest tests/security
 
+  mutation:
+    name: G08 mutation testing sobre lo cambiado (mutmut)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      # Umbrales de QUALITY_GATES G08: >= 90 % en domain, >= 80 % en el resto. En PR se muta
+      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml.
+      - name: G08 mutmut sobre los archivos fuente cambiados
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
+            'packages/*/src/*.py' 'apps/*/src/*.py')
+          mapfile -t globs < <(uv run python tools/check_mutation.py --globs "${files[@]}")
+          if [ "${#globs[@]}" -eq 0 ]; then
+            echo "sin código fuente cambiado: G08 no aplica en este PR"
+            exit 0
+          fi
+          uv run python tools/mutation.py run "${globs[@]}"
+          uv run python tools/check_mutation.py --only "${files[@]}"
+
+  faults:
+    name: G11 inyección de fallas (kill -9, WAL, disco)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - run: uv run pytest tests/faults
+
   load:
-    name: G19 carga de humo (línea base de validación)
+    name: G19 carga del journal (P1 de humo, P2) y validación
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

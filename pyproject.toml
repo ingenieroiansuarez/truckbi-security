@@ -20,6 +20,7 @@ dev = [
   "import-linter==2.16",
   "pip-licenses==5.5.5",
   "types-jsonschema==4.26.0.20261006",
+  "mutmut==3.8.1",
 ]
 
 [tool.uv]
@@ -131,3 +132,17 @@ forbidden_modules = [
     "importlib",
 ]
 allow_indirect_imports = true
+
+# ---------- G08 (mutación) ----------
+# En PR se limita con ``only_mutate`` a los archivos cambiados (tools/mutation.py);
+# al cierre de sprint, todo el código de producción.
+[tool.mutmut]
+source_paths = [
+  "packages/domain/src",
+  "packages/contracts/src",
+  "packages/adapters/src",
+  "apps/edge/src",
+]
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/spec"]
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider", "-x"]
+also_copy = ["scenarios", "docs", "tools", "packages", "apps", "perf"]

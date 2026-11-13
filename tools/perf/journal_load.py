@@ -146,7 +146,7 @@ def run_p1(seconds: float, rate: float = 50.0, warmup_fraction: float = 0.2) -> 
     return result
 
 
-def run_p2(
+def run_p2(  # noqa: PLR0913, PLR0917 - perfil de carga con sus parámetros de la §3
     burst: int = 2000,
     burst_seconds: float = 5.0,
     nominal_rate: float = 50.0,

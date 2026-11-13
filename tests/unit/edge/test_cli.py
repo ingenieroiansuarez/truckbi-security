@@ -130,7 +130,9 @@ def test_run_with_unhealthy_journal_is_failed(
     assert f"{label}={value}" in text
     code, text = run("scenario", "run", str(S06), "--json")
     assert code == EXIT_FAILED
-    assert json.loads(text)["journal_checks"][key] == value
+    report = json.loads(text)
+    checks = report["journal_checks"] | {"conflicts": report["journal_conflicts"]}
+    assert checks[key] == value
 
 
 def test_run_text_reports_applied_faults(tmp_path: Path) -> None:
@@ -153,8 +155,8 @@ def test_run_json_reports_journal(monkeypatch: pytest.MonkeyPatch) -> None:
         "duplicated": 0,
         "in_sequence_order": True,
         "integrity_ok": True,
-        "conflicts": 0,
     }
+    assert report["journal_conflicts"] == 0
     assert [e["sequence"] for e in report["journal"]] == [0, 1]
     assert len(set(report["journal_hashes"])) == 1
     assert report["faults_applied"] == []

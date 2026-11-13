@@ -363,6 +363,9 @@ def test_data_dir_keeps_one_base_per_replay(s06: dict[str, Any], tmp_path: Path)
     report = run_scenario(validate_scenario(s06), replays=2, data_dir=tmp_path)
     assert report.deterministic
     for n in (1, 2):
-        assert (tmp_path / f"replay-{n}" / "journal.sqlite3").is_file()
-    with pytest.raises(ValueError, match="base nueva"):
-        run_scenario(validate_scenario(s06), replays=1, data_dir=tmp_path)
+        (base,) = tmp_path.glob(f"replay-{n}-*/journal.sqlite3")
+        assert base.is_file()
+    # Reutilizar ``data_dir`` crea otra base: nunca mezcla corridas.
+    again = run_scenario(validate_scenario(s06), replays=1, data_dir=tmp_path)
+    assert again.journal == report.journal
+    assert len(list(tmp_path.glob("replay-1-*"))) == 2
