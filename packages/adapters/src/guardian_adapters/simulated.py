@@ -122,13 +122,24 @@ class _EnvelopeStamper:
     __slots__ = ("_boot_id", "_clock", "_identity", "_ids", "_next_sequence")
 
     def __init__(
-        self, identity: DeviceIdentity, clock: Clock, ids: IdGenerator, boot_id: UUID | None
+        self,
+        identity: DeviceIdentity,
+        clock: Clock,
+        ids: IdGenerator,
+        boot_id: UUID | None,
+        first_sequence: int,
     ) -> None:
+        if (
+            isinstance(first_sequence, bool)
+            or not isinstance(first_sequence, int)
+            or first_sequence < 0
+        ):
+            raise ValueError("first_sequence debe ser un entero >= 0")
         self._identity = identity
         self._clock = clock
         self._ids = ids
         self._boot_id = boot_id if boot_id is not None else ids.next_uuid()
-        self._next_sequence = 0
+        self._next_sequence = first_sequence
 
     @property
     def boot_id(self) -> UUID:
@@ -185,8 +196,10 @@ class SimulatedSensorSource:
         clock: Clock,
         ids: IdGenerator,
         boot_id: UUID | None = None,
+        first_sequence: int = 0,
     ) -> None:
-        self._stamper = _EnvelopeStamper(identity, clock, ids, boot_id)
+        # ``first_sequence`` continúa la secuencia persistida tras un reinicio (ADR-0011).
+        self._stamper = _EnvelopeStamper(identity, clock, ids, boot_id, first_sequence)
 
     @property
     def boot_id(self) -> UUID:

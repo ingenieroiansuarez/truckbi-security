@@ -63,6 +63,29 @@ def test_every_scenario_is_deterministic_x3_json(path: Path) -> None:
     assert len(set(report["sequence_hashes"])) == 1
 
 
+@pytest.mark.parametrize("scenario_id", ["S11", "S12"])
+def test_s11_s12_journal_level_expectations(scenario_id: str) -> None:
+    # Sprint 2 (ESCENARIOS §2): sin pérdidas ni duplicados, replay en orden, base íntegra.
+    result = guardian("scenario", "run", scenario_id, "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    data = json.loads(next((ROOT / "scenarios").glob(f"{scenario_id}_*.json")).read_text("utf-8"))
+    assert report["journal_checks"] == {
+        "lost": 0,
+        "duplicated": 0,
+        "in_sequence_order": True,
+        "integrity_ok": True,
+    }
+    assert report["journal_conflicts"] == 0
+    assert len(set(report["journal_hashes"])) == 1
+    assert len(report["journal"]) == len(data["events"])
+    sequences = [e["sequence"] for e in report["journal"]]
+    assert sequences == sorted(sequences) == list(range(len(data["events"])))
+    faults = [e.get("fault") for e in data["events"] if e.get("fault") not in (None, "clock_jump")]
+    assert len(report["faults_applied"]) == len(faults)
+    assert all(any(f in item for f in faults) for item in report["faults_applied"])
+
+
 def test_same_hash_in_two_separate_cli_processes() -> None:
     first = json.loads(guardian("scenario", "run", "S06", "--json").stdout)
     second = json.loads(guardian("scenario", "run", "S06", "--json").stdout)

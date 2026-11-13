@@ -1,0 +1,107 @@
+{
+  "scenario_version": "1.0",
+  "id": "S11",
+  "name": "duplicated_and_out_of_order_events",
+  "description": "Recorrido normal con el conductor autenticado en el que el runner entrega eventos duplicados (mismo event_id dos veces seguidas) y desordenados (un evento llega justo después del siguiente). Sprint 2: el journal guarda una sola vez cada evento y el replay sale en orden de secuencia. Sprint 3: además, el estado final es el mismo que el de la secuencia limpia.",
+  "seed": 1111,
+  "invariants": [
+    "INV-01",
+    "INV-04",
+    "INV-05"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": false,
+    "maintenance_window": false,
+    "driver_authenticated": true
+  },
+  "events": [
+    {
+      "at_seconds": 0,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": true
+      }
+    },
+    {
+      "at_seconds": 5,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": true,
+        "speed_kph": 30
+      },
+      "fault": "duplicate"
+    },
+    {
+      "at_seconds": 10,
+      "event_type": "connectivity.cellular_lost",
+      "payload": {
+        "link": "cellular",
+        "signal_dbm": null
+      },
+      "fault": "out_of_order"
+    },
+    {
+      "at_seconds": 12,
+      "event_type": "connectivity.restored",
+      "payload": {
+        "link": "cellular",
+        "signal_dbm": -85
+      }
+    },
+    {
+      "at_seconds": 20,
+      "event_type": "connectivity.gnss_lost",
+      "payload": {
+        "link": "gnss",
+        "signal_dbm": null
+      },
+      "fault": "duplicate"
+    },
+    {
+      "at_seconds": 25,
+      "event_type": "connectivity.restored",
+      "payload": {
+        "link": "gnss",
+        "signal_dbm": -120
+      }
+    },
+    {
+      "at_seconds": 30,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": false,
+        "speed_kph": 0
+      },
+      "fault": "out_of_order"
+    },
+    {
+      "at_seconds": 31,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": false
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "ALERT",
+      "INCIDENT"
+    ],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

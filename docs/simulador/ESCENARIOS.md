@@ -23,7 +23,7 @@ uv run guardian scenario run S06            # 3 replays, compara el hash de la s
 uv run guardian scenario run S06 --json
 ```
 
-Hasta el Sprint 3 el runner informa `expect` como pendiente, y hasta el Sprint 2 informa cada `fault` como no inyectada. Nunca los da por cumplidos.
+Hasta el Sprint 3 el runner informa `expect`, `initial` y `context` como pendientes; nunca los da por cumplidos. Desde el Sprint 2 cada replay usa un journal SQLite nuevo e inyecta las fallas `duplicate`, `out_of_order`, `crash_before_commit` y `crash_after_commit` (ADR-0014); `clock_jump` queda pendiente hasta el Sprint 8. Un evento con `out_of_order` se entrega justo después del siguiente; con fallas seguidas, cada uno sale justo después de su sucesor (en 0 y 1, el orden de entrega es 2, 1, 0). La salida incluye las fallas aplicadas y las verificaciones del journal (perdidos, duplicados, conflictos, orden e integridad); cualquier verificación fallida da código de salida 1.
 
 ## 2. Biblioteca de escenarios
 

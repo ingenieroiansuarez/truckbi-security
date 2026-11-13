@@ -1,0 +1,44 @@
+$ guardian --help
+usage: guardian [-h] {scenario} ...
+
+TruckBI Guardian (Fase 1)
+
+positional arguments:
+  {scenario}
+    scenario  escenarios deterministas
+
+options:
+  -h, --help  show this help message and exit
+
+$ guardian scenario --help
+usage: guardian scenario [-h] {validate,run} ...
+
+positional arguments:
+  {validate,run}
+    validate      valida escenarios contra el schema
+    run           reproduce un escenario en el reloj virtual
+
+options:
+  -h, --help      show this help message and exit
+
+$ guardian scenario validate --help
+usage: guardian scenario validate [-h] paths [paths ...]
+
+positional arguments:
+  paths
+
+options:
+  -h, --help  show this help message and exit
+
+$ guardian scenario run --help
+usage: guardian scenario run [-h] [--replays REPLAYS] [--json] [--scenarios-dir SCENARIOS_DIR]
+                             target
+
+positional arguments:
+  target                ID (SNN) o ruta a un archivo de escenario
+
+options:
+  -h, --help            show this help message and exit
+  --replays REPLAYS
+  --json                salida JSON
+  --scenarios-dir SCENARIOS_DIR

@@ -20,6 +20,7 @@ dev = [
   "import-linter==2.16",
   "pip-licenses==5.5.5",
   "types-jsonschema==4.26.0.20261006",
+  "mutmut==3.8.1",
 ]
 
 [tool.uv]
@@ -48,6 +49,8 @@ ignore = ["TRY003", "PLR2004"]
 "tests/**" = ["S101", "S603", "PLR0913", "PLC0415"]
 # Fuzzing: el patrón try/except + assert es deliberado (solo ContractViolation es aceptable).
 "tests/security/test_fuzz_*.py" = ["PT017"]
+# Tests rojos de un adversario: se copian tal cual, sin editar (METODOLOGIA §3.3).
+"tests/adversarial/test_adv_0003_cde.py" = ["SIM105", "PT018"]
 
 # ---------- G02 ----------
 [tool.mypy]
@@ -131,3 +134,17 @@ forbidden_modules = [
     "importlib",
 ]
 allow_indirect_imports = true
+
+# ---------- G08 (mutación) ----------
+# En PR se limita con ``only_mutate`` a los archivos cambiados (tools/mutation.py);
+# al cierre de sprint, todo el código de producción.
+[tool.mutmut]
+source_paths = [
+  "packages/domain/src",
+  "packages/contracts/src",
+  "packages/adapters/src",
+  "apps/edge/src",
+]
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/spec"]
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider", "-x"]
+also_copy = ["scenarios", "docs", "tools", "packages", "apps", "perf"]

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import copy
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from guardian_adapters.sqlite_store import Receipt, ReceiptStatus
 from guardian_contracts import ContractViolation, validate_scenario
 from guardian_edge import runner
 from guardian_edge.runner import (
@@ -84,14 +86,27 @@ def test_custom_start(s06: dict[str, Any]) -> None:
     assert report.delivered[0].occurred_at == "2030-06-01T00:00:10Z"
 
 
-def test_faults_are_reported_pending_not_applied(s06: dict[str, Any]) -> None:
+def test_duplicate_fault_is_applied_and_journal_keeps_one(s06: dict[str, Any]) -> None:
     data = copy.deepcopy(s06)
     data["events"][1]["fault"] = "duplicate"
     report = run_scenario(validate_scenario(data), replays=1)
+    assert len(report.delivered) == 3
+    assert report.delivered[1] == report.delivered[2]
+    assert report.faults_applied == ("duplicate en events[1]",)
+    assert len(report.journal) == 2
+    assert report.journal_checks.ok
+    assert report.pending == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
+
+
+def test_clock_jump_stays_pending_and_is_not_applied(s06: dict[str, Any]) -> None:
+    data = copy.deepcopy(s06)
+    data["events"][1]["fault"] = "clock_jump"
+    report = run_scenario(validate_scenario(data), replays=1)
     assert len(report.delivered) == 2
+    assert report.faults_applied == ()
     assert report.pending[:3] == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
-    assert "fault `duplicate` en events[1]" in report.pending[3]
-    assert "Sprint 2" in report.pending[3]
+    assert "fault `clock_jump` en events[1]" in report.pending[3]
+    assert "Sprint 8" in report.pending[3]
 
 
 def test_port_inputs_go_through_the_port_double_and_share_sequence(
@@ -130,9 +145,9 @@ def test_nondeterminism_is_detected(s06: dict[str, Any], monkeypatch: pytest.Mon
     real = runner._replay
     calls = {"n": 0}
 
-    def flaky(scenario: Any, start: datetime) -> Any:
+    def flaky(scenario: Any, start: datetime, workdir: Any) -> Any:
         calls["n"] += 1
-        return real(scenario, start + timedelta(seconds=calls["n"]))
+        return real(scenario, start + timedelta(seconds=calls["n"]), workdir)
 
     monkeypatch.setattr(runner, "_replay", flaky)
     report = run_scenario(validate_scenario(s06))
@@ -175,3 +190,209 @@ def test_decimal_seconds_are_exact_not_float_scaled(
     data["events"] = [{**data["events"][0], "at_seconds": at}]
     report = run_scenario(validate_scenario(data), replays=1)
     assert report.delivered[0].occurred_at == f"2026-01-01T00:00:{expected}Z"
+
+
+# ---------- Sprint 2: journal y fallas inyectadas ----------
+
+
+def _with_faults(s06: dict[str, Any], *faults: str | None) -> Any:
+    data = copy.deepcopy(s06)
+    data["events"] = [
+        {"at_seconds": i + 1, "event_type": "connectivity.gnss_lost", "payload": {"link": "gnss"}}
+        for i in range(len(faults))
+    ]
+    for spec, fault in zip(data["events"], faults, strict=True):
+        if fault is not None:
+            spec["fault"] = fault
+    return validate_scenario(data)
+
+
+def test_clean_run_journal_equals_delivered(s06: dict[str, Any]) -> None:
+    report = run_scenario(validate_scenario(s06), replays=2)
+    assert report.journal == report.delivered
+    assert report.journal_hashes == (sequence_hash(report.journal),) * 2
+    assert report.faults_applied == ()
+    assert report.journal_checks == runner.JournalChecks(0, 0, True, True)
+    assert report.journal_checks.ok
+
+
+def test_out_of_order_is_delivered_after_the_next_and_replayed_in_order(
+    s06: dict[str, Any],
+) -> None:
+    report = run_scenario(_with_faults(s06, "out_of_order", None, None), replays=1)
+    assert [e.sequence for e in report.delivered] == [1, 0, 2]
+    assert [e.sequence for e in report.journal] == [0, 1, 2]
+    assert report.faults_applied == ("out_of_order en events[0]",)
+    assert report.journal_checks.ok
+
+
+def test_consecutive_out_of_order_each_goes_right_after_its_successor(
+    s06: dict[str, Any],
+) -> None:
+    report = run_scenario(_with_faults(s06, "out_of_order", "out_of_order", None), replays=1)
+    assert [e.sequence for e in report.delivered] == [2, 1, 0]
+    assert [e.sequence for e in report.journal] == [0, 1, 2]
+
+
+def test_out_of_order_on_last_event_is_a_contract_violation(s06: dict[str, Any]) -> None:
+    with pytest.raises(ContractViolation) as info:
+        run_scenario(_with_faults(s06, None, "out_of_order"), replays=1)
+    assert info.value.issues[0].path == "$.events[1].fault"
+
+
+def test_crash_before_commit_redelivers_to_a_new_boot(s06: dict[str, Any]) -> None:
+    report = run_scenario(_with_faults(s06, None, "crash_before_commit", None), replays=1)
+    assert report.faults_applied == ("crash_before_commit en events[1]",)
+    # La entrega que murió y la re-entrega son el mismo evento.
+    assert report.delivered[1] == report.delivered[2]
+    assert [e.sequence for e in report.journal] == [0, 1, 2]
+    # Tras el reinicio la fuente tiene otro ``boot_id`` y sigue la secuencia persistida.
+    assert report.journal[2].boot_id != report.journal[0].boot_id
+    assert report.journal_checks.ok
+
+
+def test_crash_after_commit_redelivery_is_a_duplicate(s06: dict[str, Any]) -> None:
+    report = run_scenario(_with_faults(s06, "crash_after_commit", None), replays=1)
+    assert report.delivered[0] == report.delivered[1]
+    assert [e.sequence for e in report.journal] == [0, 1]
+    assert report.journal[1].boot_id != report.journal[0].boot_id
+    assert report.journal_checks.ok
+
+
+def test_faults_are_deterministic_across_replays(s06: dict[str, Any]) -> None:
+    scenario = _with_faults(s06, "crash_before_commit", "duplicate", "out_of_order", None)
+    report = run_scenario(scenario)
+    assert report.deterministic
+    assert len(set(report.journal_hashes)) == 1
+
+
+def test_journal_divergence_breaks_determinism(
+    s06: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = runner._replay
+    calls = {"n": 0}
+
+    def drop_journal(scenario: Any, start: datetime, workdir: Any) -> Any:
+        calls["n"] += 1
+        run, journal, ok = real(scenario, start, workdir)
+        return run, journal[: calls["n"] % 2], ok
+
+    monkeypatch.setattr(runner, "_replay", drop_journal)
+    report = run_scenario(validate_scenario(s06))
+    assert len(set(report.sequence_hashes)) == 1
+    assert report.deterministic is False
+
+
+def test_checks_report_lost_duplicated_and_disorder(s06: dict[str, Any]) -> None:
+    report = run_scenario(validate_scenario(s06), replays=1)
+    a, b = report.journal
+
+    class FakeRun:
+        acked = frozenset({a.event_id, b.event_id})
+        conflicts = 0
+
+    lost = runner._checks(FakeRun(), (a,), True)  # type: ignore[arg-type]
+    assert (lost.lost, lost.ok) == (1, False)
+    dup = runner._checks(FakeRun(), (a, a, b), True)  # type: ignore[arg-type]
+    assert dup.duplicated == 1
+    assert dup.in_sequence_order is False  # la misma secuencia dos veces
+    disorder = runner._checks(FakeRun(), (b, a), True)  # type: ignore[arg-type]
+    assert disorder.in_sequence_order is False
+    corrupt = runner._checks(FakeRun(), (a, b), False)  # type: ignore[arg-type]
+    assert corrupt.ok is False
+    FakeRun.conflicts = 1
+    conflicted = runner._checks(FakeRun(), (a, b), True)  # type: ignore[arg-type]
+    assert (conflicted.conflicts, conflicted.ok) == (1, False)
+
+
+def test_worst_replay_checks_are_reported(
+    s06: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = runner._replay
+    calls = {"n": 0}
+
+    def corrupt_second(scenario: Any, start: datetime, workdir: Any) -> Any:
+        calls["n"] += 1
+        run, journal, ok = real(scenario, start, workdir)
+        return run, journal, ok and calls["n"] != 2
+
+    monkeypatch.setattr(runner, "_replay", corrupt_second)
+    report = run_scenario(validate_scenario(s06))
+    assert report.journal_checks.integrity_ok is False
+
+
+def test_unreadable_journal_reports_integrity_failure(
+    s06: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = runner.SqliteEventStore.open
+    opens = {"n": 0}
+
+    def open_then_fail(path: Any, **kwargs: Any) -> Any:
+        opens["n"] += 1
+        if opens["n"] == 2:  # la reapertura de verificación
+            raise runner.StoreError("corrupta")
+        return real_open(path, **kwargs)
+
+    monkeypatch.setattr(runner.SqliteEventStore, "open", open_then_fail)
+    report = run_scenario(validate_scenario(s06), replays=1)
+    assert report.journal == ()
+    assert report.journal_checks.integrity_ok is False
+    assert report.journal_checks.lost == 2
+
+
+def test_conflicting_delivery_is_counted(s06: dict[str, Any]) -> None:
+    report = run_scenario(validate_scenario(s06), replays=1)
+    first, _ = report.journal
+    # Otra entrega con la misma secuencia y otro ``event_id`` es un conflicto, no un ACK.
+    run_state = runner._Run.__new__(runner._Run)
+    run_state.delivered = []
+    run_state.acked = set()
+    run_state.conflicts = 0
+
+    class Store:
+        def receive(self, _event: Any) -> Any:
+            return Receipt(first.event_id, ReceiptStatus.CONFLICT)
+
+        def process_inbox(self) -> int:
+            return 0
+
+    run_state.store = Store()  # type: ignore[assignment]
+    assert run_state.send(first) is True
+    assert (run_state.conflicts, run_state.acked) == (1, set())
+
+
+def test_data_dir_keeps_one_base_per_replay(s06: dict[str, Any], tmp_path: Path) -> None:
+    report = run_scenario(validate_scenario(s06), replays=2, data_dir=tmp_path)
+    assert report.deterministic
+    for n in (1, 2):
+        (base,) = tmp_path.glob(f"replay-{n}-*/journal.sqlite3")
+        assert base.is_file()
+    # Reutilizar ``data_dir`` crea otra base: nunca mezcla corridas.
+    again = run_scenario(validate_scenario(s06), replays=1, data_dir=tmp_path)
+    assert again.journal == report.journal
+    assert len(list(tmp_path.glob("replay-1-*"))) == 2
+
+
+def test_data_dir_open_to_others_is_unsafe(s06: dict[str, Any], tmp_path: Path) -> None:
+    # ADV-0003-55: el directorio de datos tiene que ser 0700 como el de cada replay.
+    from guardian_adapters.sqlite_store import UnsafePath
+
+    data = tmp_path / "datos"
+    data.mkdir()
+    data.chmod(0o755)
+    with pytest.raises(UnsafePath, match=r"^el directorio de datos da acceso a grupo u otros"):
+        run_scenario(validate_scenario(s06), replays=1, data_dir=data)
+    assert list(data.iterdir()) == []
+
+
+def test_quarantined_rows_make_the_journal_not_intact(
+    s06: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from guardian_adapters.sqlite_store import Quarantined, SqliteEventStore
+
+    monkeypatch.setattr(
+        SqliteEventStore, "quarantined", lambda _self: [Quarantined("motivo", b"x")]
+    )
+    report = run_scenario(validate_scenario(s06), replays=1)
+    assert report.journal_checks.integrity_ok is False
+    assert not report.journal_checks.ok

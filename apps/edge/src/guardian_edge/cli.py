@@ -1,7 +1,8 @@
 """CLI ``guardian``.
 
-Códigos de salida: 0 todo válido y determinista; 1 escenario inválido o no
-determinista; 2 uso incorrecto o escenario no encontrado.
+Códigos de salida: 0 todo válido, determinista y con el journal sano; 1 escenario
+inválido, no determinista o con pérdidas, duplicados, desorden o base no íntegra en el
+journal; 2 uso incorrecto o escenario no encontrado.
 """
 
 from __future__ import annotations
@@ -91,6 +92,16 @@ def _report_dict(report: RunReport) -> dict[str, object]:
         "deterministic": report.deterministic,
         "sequence_hashes": list(report.sequence_hashes),
         "pending": list(report.pending),
+        "faults_applied": list(report.faults_applied),
+        "journal_hashes": list(report.journal_hashes),
+        "journal_checks": {
+            "lost": report.journal_checks.lost,
+            "duplicated": report.journal_checks.duplicated,
+            "in_sequence_order": report.journal_checks.in_sequence_order,
+            "integrity_ok": report.journal_checks.integrity_ok,
+        },
+        "journal_conflicts": report.journal_checks.conflicts,
+        "journal": [e.model_dump(mode="json") for e in report.journal],
         "delivered": [e.model_dump(mode="json") for e in report.delivered],
     }
 
@@ -107,6 +118,15 @@ def _print_text(report: RunReport, out: TextIO) -> None:
     print(f"replays: {len(report.sequence_hashes)}, secuencias {verdict}", file=out)
     for i, digest in enumerate(report.sequence_hashes, start=1):
         print(f"  replay {i}: sha256 {digest}", file=out)
+    for item in report.faults_applied:
+        print(f"falla inyectada: {item}", file=out)
+    checks = report.journal_checks
+    print(
+        f"journal: {len(report.journal)} eventos, perdidos={checks.lost}, "
+        f"duplicados={checks.duplicated}, conflictos={checks.conflicts}, "
+        f"en_orden={checks.in_sequence_order}, integro={checks.integrity_ok}",
+        file=out,
+    )
     for item in report.pending:
         print(f"pendiente: {item}", file=out)
 
@@ -125,7 +145,7 @@ def _cmd_run(args: argparse.Namespace, out: TextIO) -> int:
         print(json.dumps(_report_dict(report), ensure_ascii=False, indent=2), file=out)
     else:
         _print_text(report, out)
-    return EXIT_OK if report.deterministic else EXIT_FAILED
+    return EXIT_OK if report.deterministic and report.journal_checks.ok else EXIT_FAILED
 
 
 def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:

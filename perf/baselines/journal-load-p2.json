@@ -1,0 +1,26 @@
+{
+  "offered": 2010,
+  "persisted_acks": 2010,
+  "accepted": 2010,
+  "journal_count": 2010,
+  "inbox_pending": 0,
+  "p50_s": 0.0047,
+  "p95_s": 0.1183,
+  "p99_s": 0.1807,
+  "max_s": 0.1937,
+  "profile": "P2",
+  "burst": 2000,
+  "burst_seconds": 5.0,
+  "burst_elapsed_s": 5.0,
+  "capacity": 1000,
+  "rejected_full": 0,
+  "source_retries": 0,
+  "recovery_s": 0.21,
+  "machine": {
+    "python": "3.12.3",
+    "platform": "Linux-6.18.44-fc-v445-x86_64-with-glibc2.39",
+    "processor": "x86_64"
+  },
+  "binding": false,
+  "note": "Medido fuera de la máquina de referencia (U-11): orientativo, no vinculante."
+}

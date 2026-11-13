@@ -1,6 +1,6 @@
 # ADR-0013: Validación de contratos en Python: el schema manda
 
-- Estado: Propuesto
+- Estado: Aceptado, aprobado por ian el 2026-11-13 (decisión 1 del PR #2; ver [SPRINT-01.md](../../sprints/SPRINT-01.md#decisiones-de-ian))
 - Fecha: 2026-11-13
 - Decisores: ian
 - Revisión adversarial: [PR-0002](../../revisiones/PR-0002.md)
