@@ -789,11 +789,8 @@ def test_ranges_are_capped_at_256_per_device(db: Path, spec: SimpleNamespace) ->
     with _open(db, spec, 1, policy=policy) as store:
         store.receive(opener)
         assert _statuses(store.receive_many(odd[:256])) == [_aggregated()] * 256
-        assert _ranges_dropped(store) == 0
         assert store.receive(odd[256]).status == _aggregated()  # rango 257
-        assert _ranges_dropped(store) == 1
         assert store.receive(odd[257]).status == _aggregated()
-        assert _ranges_dropped(store) == 2
         assert store.budget().aggregated == 258
         overflow = store.anomaly_overflow()
         # Los huecos no se funden: un evento atrasado con una secuencia del hueco entra.
@@ -801,6 +798,30 @@ def test_ranges_are_capped_at_256_per_device(db: Path, spec: SimpleNamespace) ->
             late = spec.journal_event(n, sequence=sequence, event_type="panic.pressed")
             assert store.receive(late).status == ACCEPTED, sequence
         assert store.anomaly_overflow() == overflow
+
+
+def test_dropped_ranges_are_counted(db: Path, spec: SimpleNamespace) -> None:
+    """§5.5: cada rango descartado suma 1 al total `ranges_dropped`."""
+    feed = Feed(spec)
+    opener = feed.flood(1)[0]
+    odd = [
+        spec.journal_event(
+            1 + i,
+            sequence=2 * i + 1,
+            event_type="identity.failed",
+            payload=flood_payload("identity.failed", "bad_pin"),
+        )
+        for i in range(258)
+    ]
+    policy = RetentionPolicy(flood_individual_limit=1, flood_window_s=86_400)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(opener)
+        store.receive_many(odd[:256])
+        assert _ranges_dropped(store) == 0
+        store.receive(odd[256])
+        assert _ranges_dropped(store) == 1
+        store.receive(odd[257])
+        assert _ranges_dropped(store) == 2
 
 
 # ---------------------------------------------------------------------------

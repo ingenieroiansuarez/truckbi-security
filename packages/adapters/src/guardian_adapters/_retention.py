@@ -237,6 +237,8 @@ class BudgetState:
     refused: int
     aggregated: int
     degraded: bool
+    # Rangos de secuencias agregadas descartados por el tope (ADV-0005-15).
+    ranges_dropped: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -350,6 +352,7 @@ def budget(conn: Connection, policy: RetentionPolicy) -> BudgetState:
         total(conn, _TOTAL_REFUSED),
         total(conn, _TOTAL_AGGREGATED),
         blocked or (general is not None and used_bytes >= general),
+        total(conn, _TOTAL_RANGES_DROPPED),
     )
 
 
