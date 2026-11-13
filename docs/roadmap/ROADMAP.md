@@ -95,7 +95,7 @@ FASE 3 · Del hardware al camión (piloto)
 - **E2E:** S11 y S12 con sus expectativas del Sprint 2 (nivel journal: sin pérdidas, sin duplicados, replay en orden de secuencia). Test de que cada tipo de evento tiene prioridad en ADR-0012.
 - **Adv:** D.
 - **Seguridad:** tests de abuso de persistencia (tamaños, rutas, inyección SQL vía payload); revisión de permisos de archivo de la base.
-- **Carga:** P1 (ingesta sostenida) y P2 (ráfaga) contra el journal en la máquina de referencia (QUALITY_GATES §0, se registra en `perf/REFERENCIA.md`). La medición puede endurecer los umbrales provisionales, nunca relajarlos sin el procedimiento de bajar umbral. Inundación de `identity.failed` contra la sub-reserva de pánico.
+- **Carga:** P1 (ingesta sostenida) y P2 (ráfaga) contra el journal en la máquina de referencia (QUALITY_GATES §0, se registra en `perf/REFERENCIA.md`). La medición puede endurecer los umbrales provisionales, nunca relajarlos sin el procedimiento de bajar umbral. Inundación de `identity.failed`, un test por cada motivo, contra la sub-reserva protegida (ADR-0012, T25).
 - **Salida:** 100 iteraciones de kill -9 en CI sin pérdidas (1 000 en el cierre de fase); P1 y P2 en verde; mutación activada (G08).
 
 ### Sprint 3: Reducer de estados, motor de reglas e incidentes (zona crítica)
@@ -138,7 +138,7 @@ FASE 3 · Del hardware al camión (piloto)
 
 - **Objetivo:** el conductor se autentica sin que un UID copiado o un PIN robado basten, y toda acción de alta severidad queda auditada.
 - **Entregables:** `IdentityVerifier` simulado con reto-respuesta (modelo de credencial tipo DESFire EV3/NTAG 424, ADR pendiente en H4); PIN con argon2id, límite de intentos y bloqueo progresivo; opción de PIN de coacción evaluada en ADR (decisión de ian, U-12); flujo de pánico discreto con cierre solo por operador; ventanas de mantenimiento autorizadas; tamper; registro de auditoría inmutable lógico (hash encadenado); escenarios S08, S14, S19, S20.
-- **Unitarios:** verificación de reto, anti-replay, contadores de intentos, cadena de hashes.
+- **Unitarios:** verificación de reto, anti-replay, contadores de intentos, cadena de hashes, tope duro de duración de la ventana de mantenimiento en el edge (12 h; un `expires_at` mayor se recorta o se rechaza y queda auditado).
 - **Integración:** identidad → reducer → incidente → auditoría.
 - **E2E:** S08, S14, S19, S20; manipulación del log de auditoría detectada.
 - **Adv:** E.
@@ -244,7 +244,7 @@ Cada sprint de Fase 2 mantiene las compuertas de la Fase 1 y agrega tests HIL (L
 ### Sprint H1: Plataforma Raspberry Pi y despliegue (zona crítica)
 
 - **Objetivo:** el software de Fase 1 corre en la Pi igual que en CI.
-- **Entregables:** imagen de SO base reproducible; despliegue de la imagen arm64; SSD USB para datos; arranque automático; watchdog de hardware; sincronización de hora; umbrales de carga propios de la Pi.
+- **Entregables:** imagen de SO base reproducible; despliegue de la imagen arm64; SSD USB para datos; arranque automático; watchdog de hardware; sincronización de hora; medición P6 contra los umbrales fijados en H0 (no se fijan umbrales nuevos en H1).
 - **Unitarios / integración:** los mismos de Fase 1 corriendo en la Pi.
 - **E2E:** S01–S21 en la Pi con fuentes simuladas.
 - **Adv:** D, F.

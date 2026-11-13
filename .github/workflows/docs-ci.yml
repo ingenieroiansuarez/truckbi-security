@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: docs-ci-${{ github.ref }}
-  # En main nunca se cancela una corrida: así un push directo no queda oculto por el siguiente.
+  # Cada push tiene su propio grupo (por SHA): ningún push posterior puede cancelar ni dejar
+  # pendiente la corrida de un push directo a main. En PR, una corrida nueva cancela la anterior.
+  group: docs-ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -72,7 +73,7 @@ jobs:
           docker run --rm -v "$PWD:/repo" \
             zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
             git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore --redact --verbose --exit-code 1
-      - name: Regresión de las reglas propias (deben detectar los 7 positivos)
+      - name: Regresión de las reglas propias (cada positivo con su regla)
         run: |
           set -euo pipefail
           tmp=$(mktemp -d)
@@ -85,10 +86,11 @@ jobs:
             dir /scan/positivos.txt --config /scan/config.toml --report-format json --report-path /scan/r.json --exit-code 1
           rc=$?
           set -e
-          n=$(jq length "$tmp/r.json")
-          echo "exit=$rc hallazgos=$n"
-          if [ "$rc" -ne 1 ] || [ "$n" -ne 7 ]; then
-            echo "::error::Las reglas propias de gitleaks no detectaron los 7 positivos esperados"
+          jq -r '.[] | "\(.StartLine):\(.RuleID)"' "$tmp/r.json" | sort -t: -k1,1n > "$tmp/got.txt"
+          echo "exit=$rc hallazgos=$(wc -l < "$tmp/got.txt")"
+          # Se compara cada par línea:regla (sin -u: un duplicado también es una diferencia).
+          if [ "$rc" -ne 1 ] || ! diff -u tools/gitleaks-fixtures/positivos.expected "$tmp/got.txt"; then
+            echo "::error::Las reglas propias de gitleaks no detectaron exactamente los positivos esperados"
             exit 1
           fi
 

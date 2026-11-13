@@ -20,7 +20,7 @@ Estado: **Obligatoria** desde el Sprint 0. Dueño: ian. Toda sesión de Claude, 
 | L0 | Estático | Formato, lint, tipos, reglas de arquitectura, secretos | ruff, mypy `--strict`, import-linter, gitleaks / eslint, `tsc --strict` | Cada push |
 | L1 | Unitario | Una función o clase aislada. Se permite E/S local efímera (SQLite en memoria, directorio temporal); no se permite red, procesos externos ni servicios | pytest + hypothesis / vitest | Cada push |
 | L2 | Integración | Un caso de uso o adaptador con SQLite real, mock-cloud real o sistema de archivos real | pytest con fixtures reales | Cada push |
-| L3 | Escenario (E2E de dominio) | Un escenario completo (S01–S20) con reloj virtual, replay determinista | runner de escenarios + pytest | Cada push |
+| L3 | Escenario (E2E de dominio) | Un escenario completo (S01–S21) con reloj virtual, replay determinista | runner de escenarios + pytest | Cada push |
 | L4 | Inyección de fallas | Crash en mitad de escritura, disco lleno, red caída, 429/500, reloj desfasado | pytest + harness de fallas | Cada PR |
 | L5 | E2E de sistema | Edge + mock-cloud + simulador web levantados con Docker Compose; flujos de usuario | Playwright, httpx | Cada PR |
 | L6 | Seguridad | SAST, dependencias, contenedores, abuso de API, fuzzing | bandit, semgrep, pip-audit, osv-scanner, trivy, hypothesis/atheris, ZAP | Cada PR y cierre de sprint |

@@ -27,7 +27,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 | G07 | Cobertura de ramas (solo L1) | coverage.py / v8 | **100 %** en `domain` y `contracts`; **≥ 95 %** en el resto | Sprint 1 |
 | G08 | Mutation testing | mutmut / Stryker | **≥ 90 %** en `domain`; **≥ 80 %** en el resto. En PR se corre sobre los archivos cambiados; completo al cierre de sprint | Sprint 2 |
 | G09 | Integración (L2) | pytest | 100 % pasan; todo caso de uso en la matriz de trazabilidad tiene test L2 | Sprint 1 |
-| G10 | Escenarios (L3) | runner de escenarios | Todos los escenarios implementados pasan, **3 replays idénticos** (hash de estado final igual) | Sprint 1 |
+| G10 | Escenarios (L3) | runner de escenarios | Sprint 1–2: todos los escenarios implementados cargan y se reproducen en orden, 3 veces con la misma secuencia entregada. Desde el Sprint 3 (reducer): **3 replays idénticos** (hash de estado final igual) | Sprint 1 |
 | G11 | Inyección de fallas (L4) | harness de fallas | 0 eventos confirmados perdidos, 0 duplicados | Sprint 2 |
 | G12 | E2E de sistema (L5) | Playwright + httpx sobre Docker Compose | 100 % pasan | Sprint 4 (API), Sprint 5 (UI) |
 | G13 | Invariantes INV-01..07 | tests dedicados | 100 % de las invariantes vigentes pasan | Según la columna *Desde* de METODOLOGIA §9 |
@@ -84,7 +84,7 @@ Además de las herramientas automáticas, cada sprint agrega **tests de abuso** 
 GitHub no permite reglas de protección de ramas en repositorios **privados** del plan gratuito (verificado el 2026-11-13: la API responde *"Upgrade to GitHub Pro or make this repository public"*). Hasta que eso cambie (ver incógnita U-11 en [INCOGNITAS.md](../roadmap/INCOGNITAS.md)):
 
 - La regla "todo por PR, solo ian fusiona" se cumple por proceso: ninguna sesión de Claude hace push a `main` ni fusiona PRs.
-- El job `main-via-pr` del CI falla en cualquier push a `main` cuyo commit no esté asociado a un PR fusionado por ian. Excepción única y registrada: el commit inicial `634f5ad` (repo vacío, necesario para poder abrir el primer PR).
+- El job `main-via-pr` del CI falla en cualquier push a `main` cuyo commit no esté asociado a un PR fusionado por ian. Es un control de **detección**, no de prevención: el commit ya está en `main` cuando falla, y ian revierte. Cada push a `main` tiene su propio grupo de concurrencia, así que un push posterior no puede cancelar ni ocultar su corrida. Excepción única y registrada: el commit inicial `634f5ad` (repo vacío, necesario para poder abrir el primer PR).
 - Con GitHub Pro (o repo público) se activan: PR obligatorio, 1 aprobación, checks obligatorios G01–G23 vigentes, sin force-push, historial lineal.
 
 ## 6. Costo de CI
