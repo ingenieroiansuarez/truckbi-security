@@ -45,7 +45,6 @@ Ver [PR-0002.md](../revisiones/PR-0002.md): especificador independiente, dos adv
 
 Texto original de las decisiones:
 
-
 1. ADR-0013 (validación de contratos), en estado *Propuesto*.
 2. Las 24 ambigüedades del especificador (salida literal, §4).
 3. Excepción de tamaño: el PR supera las 400 líneas de código de producción (unas 700 sentencias) porque el sprint entrega a la vez el esqueleto, los contratos y la CLI de punta a punta.
