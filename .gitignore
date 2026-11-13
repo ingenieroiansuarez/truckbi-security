@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.hypothesis/
+mutants/
+
+# Node
+node_modules/
+dist/
+playwright-report/
+test-results/
+
+# Datos locales y secretos (nunca en el repo)
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+evidence/
+var/
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
