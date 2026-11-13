@@ -17,12 +17,19 @@ el contrato va a ``quarantine`` con sus bytes, y las demás siguen al journal: u
 dañada no bloquea lo que viene detrás.
 
 Un solo escritor: el store toma un candado exclusivo de SQLite sobre un archivo hermano
-``<base>.writer`` que el sistema operativo libera si el proceso muere. Este es el único
-módulo del repo que importa ``sqlite3`` (import-linter, INV-01 a).
+``<base>.writer`` y un ``flock`` sobre el inodo de la base (cualquier nombre de la misma
+base, incluido un enlace duro, choca con él; R21). El sistema operativo libera los dos si
+el proceso muere. Este es el único módulo del repo que importa ``sqlite3`` y ``fcntl``
+(import-linter, INV-01 a).
+
+Un evento P0 que recibe ``CONFLICT`` no entra al journal (la fuente numera, ADR-0011),
+pero no se pierde: ``p0_conflicts`` lo devuelve completo y revalidado para que el reducer
+lo use como evidencia y marque ``DEGRADED`` (ADV-0003-58, decisión de ian).
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import sqlite3
 import threading
@@ -30,7 +37,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, BinaryIO, Self
 from uuid import UUID
 
 from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
@@ -43,6 +50,7 @@ __all__ = [
     "JournalCorrupted",
     "Migration",
     "MigrationError",
+    "PriorityEvidence",
     "Quarantined",
     "Receipt",
     "ReceiptStatus",
@@ -133,6 +141,7 @@ _SQL_NEXT_SEQUENCE = (
 _SQL_SCHEMA_VERSION = "SELECT coalesce(max(version), 0) FROM schema_migrations"
 _SQL_BOOTS = "SELECT boot_id FROM boots ORDER BY ordinal"
 _SQL_ANOMALIES = "SELECT kind, event_id, device_id, sequence, raw FROM anomalies ORDER BY id"
+_SQL_ANOMALY_EVIDENCE = "SELECT raw, raw_sha256 FROM anomalies ORDER BY id"
 _SQL_INBOX_BATCH = "SELECT arrival, raw, raw_sha256 FROM inbox ORDER BY arrival LIMIT ?"
 _SQL_MOVE_TO_JOURNAL = (
     "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
@@ -351,6 +360,17 @@ class Anomaly:
 
 
 @dataclass(frozen=True, slots=True)
+class PriorityEvidence:
+    """Eventos P0 que recibieron ``CONFLICT``, en orden de detección, revalidados contra el
+    contrato. ``damaged`` cuenta las anomalías cuyos bytes ya no coinciden con su huella o
+    con el contrato: no se sabe si eran P0, así que el reducer las trata como evidencia de
+    daño (``DEGRADED``), igual que la cuarentena."""
+
+    events: tuple[GuardianEvent, ...]
+    damaged: int
+
+
+@dataclass(frozen=True, slots=True)
 class Quarantined:
     """Fila del inbox que no se pudo pasar al journal. ``raw`` conserva sus bytes."""
 
@@ -402,6 +422,19 @@ def _check_hard_links(path: Path) -> None:
     wal = path.with_name(path.name + "-wal")
     if not wal.exists() or wal.stat().st_size == 0:
         raise UnsafePath("la base tiene otro nombre (enlace duro)")
+    # Si otro nombre de la misma base en el mismo directorio también tiene un WAL con datos
+    # (una copia), no hay forma de saber cuál es el bueno: abrir cualquiera de los dos y
+    # después el otro reescribe páginas con el WAL viejo y pierde ACK (R21, N2).
+    inode = path.stat()
+    for other in path.parent.iterdir():
+        if other.name == path.name or other.is_symlink() or not other.is_file():
+            continue
+        same = other.stat()
+        if (same.st_ino, same.st_dev) != (inode.st_ino, inode.st_dev):
+            continue
+        other_wal = other.with_name(other.name + "-wal")
+        if other_wal.is_file() and other_wal.stat().st_size > 0:
+            raise UnsafePath("dos nombres de la base tienen WAL con datos")
 
 
 def _check_header(path: Path) -> None:
@@ -459,6 +492,22 @@ def _translate(exc: sqlite3.Error) -> StoreError:
     return StoreError(f"error de SQLite: {type(exc).__name__}")
 
 
+def _take_inode_lock(path: Path) -> BinaryIO:
+    # El candado de ``.writer`` va por nombre; este va por inodo: un enlace duro es la misma
+    # base y choca aquí (R21). ``flock`` no se suelta al cerrar otro descriptor del mismo
+    # archivo (a diferencia de los candados POSIX que usa SQLite) y no interfiere con ellos.
+    handle = path.open("rb")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        raise StoreLocked("ya hay otro escritor abierto sobre la misma base") from None
+    except OSError:
+        handle.close()
+        raise StoreError("no se pudo tomar el candado de la base") from None
+    return handle
+
+
 def _take_writer_lock(path: Path) -> sqlite3.Connection:
     lock = _connect(str(path.with_name(path.name + ".writer")))
     try:
@@ -478,19 +527,30 @@ def _take_writer_lock(path: Path) -> sqlite3.Connection:
 class SqliteEventStore:
     """Journal e inbox durables con un solo escritor. Usar ``SqliteEventStore.open``."""
 
-    __slots__ = ("_boot_id", "_conn", "_dead", "_fault_hook", "_lock", "_mutex", "_path")
+    __slots__ = (
+        "_boot_id",
+        "_conn",
+        "_dead",
+        "_fault_hook",
+        "_inode_lock",
+        "_lock",
+        "_mutex",
+        "_path",
+    )
 
     def __init__(
         self,
         path: Path,
         conn: sqlite3.Connection,
-        lock: sqlite3.Connection,
+        locks: tuple[sqlite3.Connection, BinaryIO],
         boot_id: UUID,
         fault_hook: FaultHook | None,
     ) -> None:
+        lock, inode_lock = locks
         self._path = path
         self._conn: sqlite3.Connection | None = conn
         self._lock: sqlite3.Connection | None = lock
+        self._inode_lock: BinaryIO | None = inode_lock
         self._boot_id = boot_id
         self._fault_hook = fault_hook
         self._mutex = threading.Lock()
@@ -508,13 +568,19 @@ class SqliteEventStore:
             raise TypeError(f"boot_id debe ser UUID, no {type(boot_id).__name__}")
         path = Path(path).absolute()
         _prepare(path)
-        lock = _take_writer_lock(path)
+        inode_lock = _take_inode_lock(path)
+        try:
+            lock = _take_writer_lock(path)
+        except BaseException:
+            inode_lock.close()
+            raise
         try:
             conn = _open_main(path, boot_id)
         except BaseException:
             lock.close()
+            inode_lock.close()
             raise
-        return cls(path, conn, lock, boot_id, fault_hook)
+        return cls(path, conn, (lock, inode_lock), boot_id, fault_hook)
 
     def __enter__(self) -> Self:
         return self
@@ -533,6 +599,10 @@ class SqliteEventStore:
                 conn.close()
         self._conn = None
         self._lock = None
+        # Al final: el inodo queda tomado hasta que SQLite soltó la base.
+        if self._inode_lock is not None:
+            self._inode_lock.close()
+        self._inode_lock = None
 
     def _live(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -674,6 +744,23 @@ class SqliteEventStore:
     def anomaly_overflow(self) -> int:
         """Anomalías de eventos no P0 que solo se contaron (más de ``ANOMALY_FULL_LIMIT``)."""
         return int(self._rows(_SQL_OVERFLOW)[0][0])
+
+    def p0_conflicts(self) -> PriorityEvidence:
+        """Eventos P0 que quedaron fuera del journal por un ``CONFLICT`` (secuencia o
+        ``event_id`` ya usados), completos y revalidados. Es la evidencia que el reducer
+        lee para marcar ``DEGRADED`` (ADV-0003-58): un pánico real nunca se descarta en
+        silencio, aunque llegue con una secuencia ocupada."""
+        events: list[GuardianEvent] = []
+        damaged = 0
+        for raw, digest in self._rows(_SQL_ANOMALY_EVIDENCE):
+            try:
+                event = _decode(bytes(raw), str(digest))
+            except JournalCorrupted:
+                damaged += 1
+                continue
+            if priority_of(event.event_type) is Priority.P0:
+                events.append(event)
+        return PriorityEvidence(tuple(events), damaged)
 
     def quarantined(self) -> list[Quarantined]:
         """Filas del inbox apartadas por no coincidir con su huella o con el contrato."""
