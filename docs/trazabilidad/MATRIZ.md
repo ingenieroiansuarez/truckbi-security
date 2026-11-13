@@ -21,3 +21,4 @@ Niveles: L1 unitario y de especificación, L2 integración, L3 escenario o E2E d
 | G17: solo licencias permitidas | `tools/check_licenses.py` | `tests/security/test_check_licenses.py` | | | |
 | G19: línea base de validación | `tools/perf/validation_throughput.py` | `tests/load/test_validation_smoke.py` | | | `perf/baselines/validation-throughput.json` |
 | Reproducciones adversariales del PR #2 (ADV-0002-01 a 10 y 50 a 57), en verde tras las correcciones | varios | `tests/adversarial/test_adv_0002_ab.py`, `tests/adversarial/test_adv_0002_cge.py` | | | G13 |
+| Fuzzing de cierre de sprint con duración mínima de 600 s (QUALITY_GATES §2) | `tools/fuzz_long.sh` | `tests/tools/fuzz_long.bats` | | | L6 |

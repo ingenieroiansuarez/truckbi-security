@@ -13,6 +13,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOTS = [ROOT / "packages", ROOT / "apps"]
 
@@ -126,6 +128,135 @@ def test_no_actuation_identifiers_in_code() -> None:
         if FORBIDDEN_WORDS.search(name)
     ]
     assert offenders == []
+
+
+# Lista POSITIVA de módulos que el código de producción puede importar (segunda
+# verificación, R2): una lista negativa siempre deja fuera otra vía de la stdlib
+# (``ssl.socket``, ``socketserver``, ``subprocess``, ``os``). Agregar un módulo aquí es
+# un cambio revisable en un PR, no un descuido.
+ALLOWED_IMPORTS = frozenset(
+    {
+        "__future__",
+        "argparse",
+        "collections",
+        "dataclasses",
+        "datetime",
+        "decimal",
+        "functools",
+        "hashlib",
+        "heapq",
+        "json",
+        "math",
+        "pathlib",
+        "re",
+        "sys",
+        "types",
+        "typing",
+        "uuid",
+        "jsonschema",
+        "pydantic",
+        "referencing",
+        "guardian_domain",
+        "guardian_contracts",
+        "guardian_adapters",
+        "guardian_edge",
+    }
+)
+# Llamadas y atributos que reabren lo que la lista positiva cierra: carga dinámica,
+# acceso a módulos por atributo (``pathlib.os``), escritura de archivos o procesos.
+FORBIDDEN_CALLS = frozenset(
+    {"__import__", "eval", "exec", "compile", "open", "getattr", "setattr", "delattr"}
+    | {"globals", "vars", "breakpoint"}
+)
+FORBIDDEN_ATTRS = frozenset(
+    {"os", "socket", "_socket", "subprocess", "builtins", "importlib", "ctypes", "fcntl"}
+    | {"termios", "modules", "system", "popen", "import_module", "exec_module"}
+    | {"write_bytes", "write_text", "__builtins__", "__import__", "__globals__"}
+    | {"__subclasses__", "__dict__", "__code__"}
+)
+_WRITE_MODE = re.compile(r"[wax+]")
+
+
+def _capability_offenses(source: str) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(source)):
+        line = getattr(node, "lineno", 0)
+        if isinstance(node, ast.Import):
+            found += [
+                (line, a.name) for a in node.names if a.name.split(".")[0] not in ALLOWED_IMPORTS
+            ]
+        elif isinstance(node, ast.ImportFrom):
+            root = (node.module or "").split(".")[0]
+            if node.level == 0 and root not in ALLOWED_IMPORTS:
+                found.append((line, node.module or ""))
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_CALLS | {"__builtins__"}:
+            found.append((line, node.id))
+        elif isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRS:
+            found.append((line, "." + node.attr))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "open"
+        ):
+            mode = (
+                node.args[0]
+                if node.args
+                else next((k.value for k in node.keywords if k.arg == "mode"), None)
+            )
+            if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
+                found.append((line, ".open(<modo no literal>)"))
+            elif _WRITE_MODE.search(mode.value):
+                found.append((line, f".open({mode.value!r})"))
+    return found
+
+
+def test_production_code_only_uses_allowed_capabilities() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line}: {what}"
+        for path in _python_sources()
+        for line, what in _capability_offenses(path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "import ssl\nssl.socket(29, 3, 1)",
+        "import socketserver",
+        "import subprocess",
+        "import os",
+        "from os import open",
+        "import _socket",
+        "import importlib",
+        "import ctypes",
+        "import builtins",
+        "import pathlib\npathlib.os.open('x', 1)",
+        "from pathlib import Path\nPath('/dev') .joinpath('ttyS0').write_bytes(b'')",
+        "from pathlib import Path\nPath('x').open('wb')",
+        "from pathlib import Path\nPath('x').open(mode='a')",
+        "from pathlib import Path\nm = 'w'\nPath('x').open(m)",
+        "getattr(__builtins__, 'x')",
+        "__import__('soc' + 'ket')",
+        "open('/dev/' + 'tty', 'wb')",
+        "import sys\nsys.modules['socket']",
+        "exec('x')",
+    ],
+)
+def test_capability_scan_catches_stdlib_bypasses(snippet: str) -> None:
+    assert _capability_offenses(snippet), snippet
+
+
+def test_capability_scan_allows_current_patterns() -> None:
+    ok = (
+        "from __future__ import annotations\n"
+        "import json\nfrom pathlib import Path\n"
+        "with Path('x').open('rb') as h:\n    h.read(10)\n"
+        "import re\nre.compile('a')\n"
+        "from guardian_contracts import validate_event\n"
+        "from . import cli\n"
+    )
+    assert _capability_offenses(ok) == []
 
 
 def test_identifier_scan_skips_only_comments_and_docstrings() -> None:
