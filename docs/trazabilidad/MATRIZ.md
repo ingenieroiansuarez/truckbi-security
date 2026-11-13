@@ -14,7 +14,7 @@ Niveles: L1 unitario y de especificación, L2 integración, L3 escenario o E2E d
 | Fuente de sensores simulada; solo eventos de entrada (PROTOCOLO §2); cada puerto emite solo sus tipos (ADV-0002-53) | `guardian_adapters.simulated` | `tests/unit/adapters/test_simulated.py` | `tests/integration/test_source_to_validation.py` | `tests/e2e/test_cli_scenarios.py` | `tests/adversarial/test_adv_0002_cge.py` |
 | Runner mínimo: reproduce en el reloj virtual, 3 replays, expectativas pendientes (G10) | `guardian_edge.runner` | `tests/unit/edge/test_runner.py` | `tests/integration/test_runner_loads_from_disk.py` | `tests/e2e/test_cli_scenarios.py` | |
 | CLI `guardian scenario validate/run` (ROADMAP Sprint 1, E2E) | `guardian_edge.cli` | `tests/unit/edge/test_cli.py` | `tests/integration/test_runner_loads_from_disk.py` | `tests/e2e/test_cli_scenarios.py` | |
-| INV-01 (a): sin módulos, símbolos ni dependencias de actuación | arquitectura | `tests/invariants/test_inv01_no_actuation.py` | | | G04 |
+| INV-01 (a): sin módulos, símbolos ni dependencias de actuación; lista positiva de capacidades y *audit hook* en ejecución | arquitectura | `tests/invariants/test_inv01_no_actuation.py`, `tests/invariants/test_inv01_runtime_audit.py` | | | G04 |
 | INV-06 (arquitectura): dominio sin nube, visión ni adaptadores | arquitectura | `tests/invariants/test_inv06_domain_independent.py` | | | G04 |
 | INV-07 (schema): sin PIN, UID ni documento en eventos | contratos | `tests/invariants/test_inv07_schema.py`, `tests/spec/test_contracts_inv07_spec.py` | | | G14 |
 | G18: el script de inválidos no da verde en falso (ADV-0001-52) | `tools/check-invalid-examples.sh` | `tests/tools/check-invalid-examples.bats` | | | |
