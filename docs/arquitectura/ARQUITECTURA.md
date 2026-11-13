@@ -51,3 +51,20 @@ Windows → WSL2 → Docker Compose para pruebas Linux. CI construye imágenes l
 | 250–1 000 | Ingesta horizontal, OTA por anillos, monitoreo, SLOs, recuperación ante desastres |
 
 La capacidad se planea por eventos/s y carga de clips, no solo por número de vehículos.
+
+## Estructura de los tests (desde el Sprint 1)
+
+ADR-0006 lista `tests/` con `e2e/`, `security/`, `load/`, `architecture/` y `faults/`. El Sprint 1 usa:
+
+| Carpeta | Nivel (METODOLOGIA §2) | Quién la escribe |
+|---|---|---|
+| `tests/unit/` | L1 | Autor |
+| `tests/spec/` | L1, tests de especificación (§3.1) | Especificador; el autor no la modifica |
+| `tests/integration/` | L2 | Autor |
+| `tests/e2e/` | L3 (CLI de punta a punta) | Autor |
+| `tests/invariants/` | G13: INV-01 (a), INV-06 (arquitectura), INV-07 (schema); hace de `architecture/` | Autor |
+| `tests/security/` | L6 | Autor |
+| `tests/load/` | L7 (humo) | Autor |
+| `tests/tools/` | Tests `bats` de los scripts de `tools/` | Autor |
+
+`tests/faults/` llega con el harness de fallas del Sprint 2.
