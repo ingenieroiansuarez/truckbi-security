@@ -986,9 +986,28 @@ def test_contract_rules(  # noqa: PLR0917 - parámetros de pytest
 
 
 def test_identity_failed_never_carries_credential_fields(spec: SimpleNamespace) -> None:
+    """INV-07: el payload es cerrado y solo tiene los campos del resultado del verificador.
+
+    Desde el schema 1.1 (SPRINT-02-PLAN §5.4, ADR-0008) admite además el resumen opcional
+    `aggregate`, que es también un objeto cerrado con solo conteo, instantes y ventana:
+    ninguno de los dos niveles puede llevar un PIN, un UID ni un documento.
+    """
     schema = _payload_schema(spec, "identity.failed")
     assert schema["additionalProperties"] is False
-    assert set(schema["properties"]) == {"method", "reason", "attempt_count"}
+    assert set(schema["properties"]) == {"method", "reason", "attempt_count", "aggregate"}
+    assert set(schema.get("required", [])) == {"method", "reason", "attempt_count"}
+    aggregate = schema["properties"]["aggregate"]
+    if "$ref" in aggregate:
+        name = aggregate["$ref"].rsplit("/", 1)[-1]
+        aggregate = spec.event_schema["$defs"][name]
+    assert aggregate["type"] == "object"
+    assert aggregate["additionalProperties"] is False
+    fields = {"count", "first_occurred_at", "last_occurred_at", "window_started_at", "window_s"}
+    assert set(aggregate["properties"]) == fields
+    assert set(aggregate["required"]) == fields
+    credential_like = ("pin", "uid", "nfc", "driver", "document", "name", "credential")
+    for key in (*schema["properties"], *aggregate["properties"]):
+        assert not any(word in key.lower() for word in credential_like), key
 
 
 # ---------------------------------------------------------------------------

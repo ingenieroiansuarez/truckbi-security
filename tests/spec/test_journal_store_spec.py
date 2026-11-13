@@ -69,10 +69,19 @@ def _reopen(db: Path, spec: SimpleNamespace, n: int) -> SqliteEventStore:
 
 
 def test_receipt_status_values() -> None:
+    """§4.2 fija los tres estados del PR A; §5.4 (PR B) agrega `aggregated` y `refused`."""
     assert ReceiptStatus.ACCEPTED == "accepted"
     assert ReceiptStatus.DUPLICATE == "duplicate"
     assert ReceiptStatus.CONFLICT == "conflict"
-    assert {s.value for s in ReceiptStatus} == {"accepted", "duplicate", "conflict"}
+    assert ReceiptStatus.AGGREGATED == "aggregated"
+    assert ReceiptStatus.REFUSED == "refused"
+    assert {s.value for s in ReceiptStatus} == {
+        "accepted",
+        "duplicate",
+        "conflict",
+        "aggregated",
+        "refused",
+    }
 
 
 def test_receipt_is_immutable(store: SqliteEventStore, spec: SimpleNamespace) -> None:
