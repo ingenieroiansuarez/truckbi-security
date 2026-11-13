@@ -1,4 +1,4 @@
-"""Soporte de los tests de especificación del Sprint 1 (reloj, IDs y contratos).
+"""Soporte de los tests de especificación de los Sprints 1 y 2 (reloj, IDs, contratos y journal).
 
 Escrito por el especificador a partir de la documentación del repo, sin mirar la
 implementación (METODOLOGIA §3.1). El autor no modifica estos tests: si cree que
@@ -24,6 +24,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -296,6 +297,46 @@ def expect_for(path: Path) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
+# Sprint 2: eventos ya validados para el journal (SPRINT-02-PLAN §4)
+# ---------------------------------------------------------------------------
+
+
+def boot_uuid(n: int) -> UUID:
+    """`boot_id` sintético (UUID v4 con ceros) para abrir un store."""
+    return UUID(synth_uuid(0xB000 + n))
+
+
+def journal_event(
+    n: int,
+    *,
+    sequence: int | None = None,
+    device_id: str = "sim-device-01",
+    event_type: str = "ignition.changed",
+    payload: Mapping[str, Any] | None = None,
+    boot: int = 0,
+    event_id: str | None = None,
+    **envelope: Any,
+) -> Any:
+    """`GuardianEvent` válido y sintético; `n` fija el `event_id` y, por defecto, la secuencia.
+
+    Se importa `validate_event` aquí para que el resto de la suite del Sprint 1 no dependa
+    de este helper.
+    """
+    from guardian_contracts import validate_event
+
+    data = make_event(
+        event_type,
+        payload,
+        event_id=event_id if event_id is not None else synth_uuid(0xE000 + n),
+        boot_id=synth_uuid(0xB000 + boot),
+        device_id=device_id,
+        sequence=n if sequence is None else sequence,
+        **envelope,
+    )
+    return validate_event(data)
+
+
+# ---------------------------------------------------------------------------
 # Oráculo independiente: jsonschema con aserción de `format`
 # ---------------------------------------------------------------------------
 
@@ -359,6 +400,9 @@ def spec() -> SimpleNamespace:
         oracle_event_valid=oracle_event,
         oracle_scenario_valid=oracle_scenario,
         s06_path=SCENARIOS_DIR / "S06_dual_signal_loss_not_theft.json",
+        scenarios_dir=SCENARIOS_DIR,
+        journal_event=journal_event,
+        boot_uuid=boot_uuid,
     )
 
 

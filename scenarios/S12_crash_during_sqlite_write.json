@@ -1,0 +1,93 @@
+{
+  "scenario_version": "1.0",
+  "id": "S12",
+  "name": "crash_during_sqlite_write",
+  "description": "El conductor se autentica, abre y cierra la puerta y arranca. El proceso muere varias veces durante la escritura en SQLite, antes y después del commit; tras cada reinicio la fuente vuelve a entregar lo que no recibió ACK. Sprint 2: tras cada reinicio, 0 eventos confirmados perdidos, ninguno duplicado y journal íntegro. Sprint 3: además, el estado es igual al del replay.",
+  "seed": 1212,
+  "invariants": [
+    "INV-01",
+    "INV-04"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 0,
+      "event_type": "identity.authenticated",
+      "payload": {
+        "driver_ref": "drv-00000000000000000000000000000012",
+        "method": "nfc_pin",
+        "session_id": "00000000-0000-4000-8000-000000000012"
+      },
+      "fault": "crash_after_commit"
+    },
+    {
+      "at_seconds": 5,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      },
+      "fault": "crash_before_commit"
+    },
+    {
+      "at_seconds": 15,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    },
+    {
+      "at_seconds": 20,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": true
+      },
+      "fault": "crash_after_commit"
+    },
+    {
+      "at_seconds": 25,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": true,
+        "speed_kph": 20
+      },
+      "fault": "crash_before_commit"
+    },
+    {
+      "at_seconds": 60,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": false,
+        "speed_kph": 0
+      },
+      "fault": "crash_after_commit"
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "ALERT",
+      "INCIDENT"
+    ],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}
