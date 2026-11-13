@@ -8,6 +8,7 @@ corrija el hallazgo ADV-0005-NN.
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -49,6 +50,24 @@ class Clock:
 @pytest.fixture
 def db(tmp_path: Path) -> Path:
     return tmp_path / "data" / "journal.sqlite3"
+
+
+@pytest.fixture(autouse=True)
+def _close_leaked_stores(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Cierra al final del test todo store que un test rojo dejó abierto al fallar."""
+    opened: list[SqliteEventStore] = []
+    real_open = SqliteEventStore.open
+
+    def tracking_open(*args: Any, **kwargs: Any) -> Any:
+        store = real_open(*args, **kwargs)
+        opened.append(store)
+        return store
+
+    monkeypatch.setattr(SqliteEventStore, "open", staticmethod(tracking_open))
+    yield
+    for store in opened:
+        with contextlib.suppress(Exception):
+            store.close()
 
 
 def _boot(n: int) -> UUID:
@@ -170,6 +189,39 @@ def test_adv0005_50c_colliding_summary_id_in_journal_blocks_process_inbox(db: Pa
     store.close()
 
 
+def test_adv0005_59_occupying_every_summary_id_suppresses_the_summary(db: Path) -> None:
+    """Contra la corrección de 50 (rama de trabajo del autor, sin commit): la sal del id
+    del resumen es el primer ``boot_id`` del store, que viaja en el sobre de los eventos
+    (aquí, el ``boot_id`` de los mismos eventos de la fuente), y hay solo 32 intentos.
+    Una fuente que ocupa los 32 ids impide para siempre que el resumen llegue al journal.
+    El pánico sigue entrando (eso sí quedó corregido), pero el conteo de la inundación
+    nunca se vuelve evidencia: solo queda ``degraded``.
+
+    Con el código original del PR este test no aplica (el id no tenía sal) y pasa: es un
+    hallazgo nuevo sobre la corrección."""
+    clock = Clock()
+    policy = RetentionPolicy(flood_individual_limit=1)
+    store = SqliteEventStore.open(db, boot_id=BOOT, policy=policy, clock=clock)
+    store.receive(tamper(0))
+    first_aggregated = tamper(1)
+    assert store.receive(first_aggregated).status is S.AGGREGATED
+    salt = str(first_aggregated.boot_id)  # visible en el sobre de cualquier evento
+    for attempt in range(32):
+        name = f"{salt}:{first_aggregated.event_id}:{attempt}"
+        hostile = door_with_id(2 + attempt, str(uuid5(SUMMARY_NAMESPACE, name)))
+        assert store.receive(hostile).status is S.ACCEPTED
+    clock.advance(601)
+    assert store.receive(panic(40)).status is S.ACCEPTED
+    store.process_inbox()
+    store.close()
+    clock.advance(3_600)
+    with SqliteEventStore.open(db, boot_id=_boot(1), policy=policy, clock=clock) as reopened:
+        reopened.process_inbox()
+        journal = list(reopened.replay())
+    assert any(e.event_type == "panic.pressed" for e in journal)
+    assert any("aggregate" in e.payload for e in journal), "el resumen nunca llegó al journal"
+
+
 # ---------------------------------------------------------------- ADV-0005-51
 
 
@@ -250,7 +302,10 @@ def test_adv0005_53_aggregated_flood_grows_tables_outside_the_budget(db: Path) -
     """Con el espacio general agotado, cada ``identity.failed`` con un ``device_id`` nuevo
     es ``AGGREGATED`` (ACK) y deja una fila en ``aggregated_ranges`` y otra en ``devices``
     que nunca se podan ni se cuentan en el presupuesto: el disco real crece sin límite
-    hasta ``StorageFull`` mientras ``budget()`` no se mueve."""
+    hasta ``StorageFull`` mientras ``budget()`` no se mueve.
+
+    Ajuste tras la corrección: ``REFUSED`` (sin ACK, la fuente conserva el evento) es una
+    respuesta válida cuando la fila nueva no cabe; lo que se exige es la cota."""
     clock = Clock()
     policy = RetentionPolicy(total_bytes=1_000, p0_reserve_bytes=900, flood_individual_limit=1)
     store = SqliteEventStore.open(db, boot_id=BOOT, policy=policy, clock=clock)
@@ -261,7 +316,7 @@ def test_adv0005_53_aggregated_flood_grows_tables_outside_the_budget(db: Path) -
             failed(0, eid=10_000 + i, device_id=f"sim-dev-{i}") for i in range(start, start + 500)
         ]
         statuses = {r.status for r in store.receive_many(batch)}
-        assert statuses <= {S.AGGREGATED, S.ACCEPTED}
+        assert statuses <= {S.AGGREGATED, S.ACCEPTED, S.REFUSED}
     ranges = store._live().execute("SELECT count(*) FROM aggregated_ranges").fetchone()[0]
     devices = store._live().execute("SELECT count(*) FROM devices").fetchone()[0]
     after = store.budget().used_bytes
@@ -272,6 +327,22 @@ def test_adv0005_53_aggregated_flood_grows_tables_outside_the_budget(db: Path) -
     assert devices <= AGGREGATED_RECEIPTS, f"{devices} filas de devices fuera del presupuesto"
 
 
+def test_adv0005_53b_gapped_sequences_of_one_device_grow_ranges_without_bound(db: Path) -> None:
+    """Variante con un solo dispositivo (ya conocido, no paga fila de ``devices``) y
+    secuencias salteadas: cada agregado abre un rango nuevo en ``aggregated_ranges``."""
+    clock = Clock()
+    policy = RetentionPolicy(flood_individual_limit=1)
+    store = SqliteEventStore.open(db, boot_id=BOOT, policy=policy, clock=clock)
+    total = AGGREGATED_RECEIPTS + 2_000
+    for start in range(0, total, 500):
+        batch = [failed(2 * i, eid=20_000 + i) for i in range(start, start + 500)]
+        statuses = {r.status for r in store.receive_many(batch)}
+        assert statuses <= {S.AGGREGATED, S.ACCEPTED, S.REFUSED}
+    ranges = store._live().execute("SELECT count(*) FROM aggregated_ranges").fetchone()[0]
+    store.close()
+    assert ranges <= AGGREGATED_RECEIPTS, f"{ranges} filas de rangos de un solo dispositivo"
+
+
 # ---------------------------------------------------------------- ADV-0005-54
 
 
@@ -279,18 +350,22 @@ def test_adv0005_54_runner_checks_cannot_see_a_lost_aggregate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``JournalChecks.lost`` resta los ``AGGREGATED`` sin comprobar que algún resumen
-    los cuente. Si el cierre de ventanas pierde el conteo (aquí: borra la ventana sin
-    resumen), el runner sigue diciendo ``ok``."""
+    los cuente. Si el cierre de ventanas pierde el conteo (aquí: cierra la ventana pero no
+    guarda el resumen), el runner sigue diciendo ``ok``.
+
+    Ajuste tras la corrección: la versión original borraba ``flood_windows`` en cada
+    transacción, y con el cierre al inicio de cada transacción ya no quedaba ningún
+    ``AGGREGATED`` que perder. Ahora se anula solo el guardado del resumen, después de
+    que los 5 eventos se agregaron, y se exige ese precondicional."""
     import json
 
     from guardian_contracts import validate_scenario
     from guardian_edge.runner import run_scenario
 
-    real = _retention.close_windows
+    real = _retention._store_summary
 
-    def lossy(conn: Any, policy: Any, now: Any, boot_id: Any, *, every: bool = False) -> int:
-        conn.execute("DELETE FROM flood_windows")  # pierde los 5 agregados
-        return 0
+    def lossy(*args: Any, **kwargs: Any) -> None:
+        return None  # la ventana se cierra y el resumen nunca llega al inbox
 
     s06 = Path(__file__).resolve().parents[2] / "scenarios" / "S06_dual_signal_loss_not_theft.json"
     data = json.loads(s06.read_text())
@@ -309,10 +384,13 @@ def test_adv0005_54_runner_checks_cannot_see_a_lost_aggregate(
 
     honest = run_scenario(scenario, replays=1, data_dir=tmp_path / "a")
     assert any("aggregate" in e.payload for e in honest.journal)  # control: hay resumen
-    monkeypatch.setattr(_retention, "close_windows", lossy)
+    monkeypatch.setattr(_retention, "_store_summary", lossy)
     report = run_scenario(scenario, replays=1, data_dir=tmp_path / "b")
-    monkeypatch.setattr(_retention, "close_windows", real)
+    monkeypatch.setattr(_retention, "_store_summary", real)
     assert not any("aggregate" in e.payload for e in report.journal)
+    # Precondición: hubo agregados (solo 20 individuales en el journal de 25 entregados).
+    failed_in_journal = [e for e in report.journal if e.event_type == "identity.failed"]
+    assert len(failed_in_journal) == 20
     assert not report.journal_checks.ok, "5 ACK AGGREGATED perdidos y el runner dice ok"
 
 
@@ -327,30 +405,46 @@ def _tamper_on(seq: int, sensor_id: str, kind: str = "camera_occluded") -> Any:
 def test_adv0005_55_flood_on_one_sensor_masks_a_tamper_on_another(db: Path) -> None:
     """La clave de agregación es ``(tipo, kind)`` y el resumen copia el ``sensor_id`` del
     primer agregado. Quien tapa y destapa la cámara de cabina 21 veces y después tapa la
-    de carga deja un journal donde la cámara de carga no aparece en ningún evento."""
+    de carga deja un journal donde la cámara de carga no aparece en ningún evento.
+
+    Ajuste tras la corrección: el evento de la cámara de carga puede ser ``ACCEPTED``
+    (guardado uno a uno) o ``AGGREGATED``; en los dos casos es ACK. Lo que se exige es que
+    el sensor aparezca en el journal, como ``sensor_id`` de un evento o dentro de
+    ``aggregate.sensor_ids`` de un resumen."""
     clock = Clock()
     store = SqliteEventStore.open(db, boot_id=BOOT, clock=clock)  # N = 20 por defecto
     for seq in range(21):
         store.receive(_tamper_on(seq, "cam-cabin-1"))
-    assert store.receive(_tamper_on(21, "cam-cargo-1")).status is S.AGGREGATED
+    status = store.receive(_tamper_on(21, "cam-cargo-1")).status
+    assert status in {S.ACCEPTED, S.AGGREGATED}
     clock.advance(601)
     store.process_inbox()  # cierra la ventana y pasa el resumen al journal
     journal = list(store.replay())
     store.close()
-    sensors = {e.payload["sensor_id"] for e in journal if e.event_type == "tamper.detected"}
+    sensors: set[str] = set()
+    for e in journal:
+        if e.event_type == "tamper.detected":
+            sensors.add(e.payload["sensor_id"])
+            sensors.update(e.payload.get("aggregate", {}).get("sensor_ids", ()))
     assert "cam-cargo-1" in sensors, f"la cámara de carga tapada no aparece: {sensors}"
 
 
 # ---------------------------------------------------------------- ADV-0005-57
 
 
-def test_adv0005_57_a_source_can_inject_a_forged_summary(db: Path) -> None:
-    """``payload.aggregate`` es un campo que solo el store debería producir (ADR-0012), pero
-    el store acepta de cualquier fuente un ``tamper.detected`` 1.1 con un ``aggregate``
-    inventado y lo guarda como evidencia, indistinguible de un resumen real."""
+_FORGED_AGGREGATE = {
+    "count": 1_000_000_000,
+    "first_occurred_at": "2025-01-01T00:00:00Z",
+    "last_occurred_at": "2026-01-01T00:00:00Z",
+    "window_started_at": "2025-01-01T00:00:00Z",
+    "window_s": 86400,
+}
+
+
+def _forged(event_type: str, payload: dict[str, Any], source: str) -> GuardianEvent:
     from guardian_contracts import validate_event
 
-    forged = validate_event(
+    return validate_event(
         {
             "schema_version": "1.1",
             "event_id": "00000000-0000-4000-8000-00000000f0f0",
@@ -361,25 +455,50 @@ def test_adv0005_57_a_source_can_inject_a_forged_summary(db: Path) -> None:
             "sequence": 0,
             "occurred_at": "2026-01-01T00:00:00Z",
             "clock_uncertainty_ms": 0,
-            "event_type": "tamper.detected",
-            "source": "sensor_board",
-            "payload": {
-                "sensor_id": "cam-cargo-1",
-                "kind": "camera_occluded",
-                "aggregate": {
-                    "count": 1_000_000_000,
-                    "first_occurred_at": "2025-01-01T00:00:00Z",
-                    "last_occurred_at": "2026-01-01T00:00:00Z",
-                    "window_started_at": "2025-01-01T00:00:00Z",
-                    "window_s": 86400,
-                },
-            },
+            "event_type": event_type,
+            "source": source,
+            "payload": payload,
         }
     )
+
+
+def _forged_tamper() -> GuardianEvent:
+    from guardian_contracts import ContractViolation
+
+    base = {"sensor_id": "cam-cargo-1", "kind": "camera_occluded"}
+    # El schema corregido exige ``sensor_ids`` y ``other_sensor_events`` en el resumen de
+    # tamper; el original no los admite. El atacante arma el que el schema acepte.
+    extended = {**_FORGED_AGGREGATE, "sensor_ids": ["cam-cargo-1"], "other_sensor_events": 0}
+    try:
+        return _forged("tamper.detected", {**base, "aggregate": extended}, "sensor_board")
+    except ContractViolation:
+        return _forged("tamper.detected", {**base, "aggregate": _FORGED_AGGREGATE}, "sensor_board")
+
+
+def _forged_failed() -> GuardianEvent:
+    payload = {"method": "nfc_pin", "reason": "bad_pin", "attempt_count": 1}
+    return _forged("identity.failed", {**payload, "aggregate": _FORGED_AGGREGATE}, "edge")
+
+
+@pytest.mark.parametrize("make", [_forged_tamper, _forged_failed], ids=["tamper", "identity"])
+def test_adv0005_57_a_source_can_inject_a_forged_summary(db: Path, make: Any) -> None:
+    """``payload.aggregate`` es un campo que solo el store debería producir (ADR-0012), pero
+    el store acepta de cualquier fuente un evento 1.1 con un ``aggregate`` inventado y lo
+    guarda como evidencia, indistinguible de un resumen real.
+
+    Ajuste tras la corrección: el schema corregido exige ``sensor_ids`` y
+    ``other_sensor_events`` en el resumen de tamper, así que el evento forjado se arma con
+    los campos que el schema vigente acepte (el original no los admite). Se agrega el caso
+    de ``identity.failed``, cuyo ``aggregate`` no cambió. Además se exige que el evento no
+    llegue al journal."""
+    forged = make()
     store = SqliteEventStore.open(db, boot_id=BOOT, clock=Clock())
     receipt = store.receive(forged)
+    store.process_inbox()
+    journal = list(store.replay())
     store.close()
     assert receipt.status is not S.ACCEPTED, "un resumen forjado por la fuente se guardó"
+    assert not any("aggregate" in e.payload for e in journal)
 
 
 # ---------------------------------------------------------------- ADV-0005-58
