@@ -1,5 +1,5 @@
 # Excepciones puntuales de gitleaks. Cada una debe estar justificada en un registro de revisión.
 # 2cd7aa0: el registro PR-0001.md citó un número de cédula SINTÉTICO (el del ejemplo del verificador).
-# Se quitó en el commit siguiente; como el merge es squash, este commit no llega a main.
-# Reescribir la historia de la rama no se permitió en esta sesión. Ver docs/revisiones/PR-0001.md (V-04).
+# Se quitó en el commit siguiente. Este commit solo queda fuera de main si el PR se fusiona con squash (W-05).
+# Reescribir la historia de la rama no se permitió en esta sesión. Ver docs/revisiones/PR-0001.md (A-01 y W-05).
 2cd7aa0b91ac6c16d59a7c249b9aee7670a270f3:docs/revisiones/PR-0001.md:guardian-colombian-id:90

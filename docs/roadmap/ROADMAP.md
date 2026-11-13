@@ -95,7 +95,7 @@ FASE 3 · Del hardware al camión (piloto)
 - **E2E:** S11 y S12 con sus expectativas del Sprint 2 (nivel journal: sin pérdidas, sin duplicados, replay en orden de secuencia). Test de que cada tipo de evento tiene prioridad en ADR-0012.
 - **Adv:** D.
 - **Seguridad:** tests de abuso de persistencia (tamaños, rutas, inyección SQL vía payload); revisión de permisos de archivo de la base.
-- **Carga:** P1 (ingesta sostenida) y P2 (ráfaga) contra el journal en la máquina de referencia (QUALITY_GATES §0, se registra en `perf/REFERENCIA.md`). La medición puede endurecer los umbrales provisionales, nunca relajarlos sin el procedimiento de bajar umbral. Inundación de `identity.failed`, un test por cada motivo, contra la sub-reserva protegida (ADR-0012, T25).
+- **Carga:** P1 (ingesta sostenida) y P2 (ráfaga) contra el journal en la máquina de referencia (QUALITY_GATES §0, se registra en `perf/REFERENCIA.md`). La medición puede endurecer los umbrales provisionales, nunca relajarlos sin el procedimiento de bajar umbral. Inundación de `identity.failed` y de `tamper.detected`, un test por cada motivo, contra las dos sub-reservas (ADR-0012, T25).
 - **Salida:** 100 iteraciones de kill -9 en CI sin pérdidas (1 000 en el cierre de fase); P1 y P2 en verde; mutación activada (G08).
 
 ### Sprint 3: Reducer de estados, motor de reglas e incidentes (zona crítica)

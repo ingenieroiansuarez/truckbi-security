@@ -19,7 +19,7 @@
 
 - Unitarias, integración, E2E: no aplica (sin código de aplicación).
 - Contratos: 6 eventos válidos y 1 escenario pasan; 21 eventos inválidos y 11 escenarios inválidos fallan, cada uno con su error esperado.
-- Seguridad: gitleaks con reglas propias y su propio test de regresión (15 positivos, cada uno con su regla); acciones del CI fijadas por SHA; modelo de amenazas con 26 amenazas; ataque adversarial a los schemas.
+- Seguridad: gitleaks con reglas propias y su propio test de regresión (20 positivos con su regla y 3 negativos); acciones del CI fijadas por SHA; modelo de amenazas con 26 amenazas; ataque adversarial a los schemas.
 - Carga: no hay código que medir. Exención **solicitada** en el PR; pendiente de la aprobación de ian.
 
 ## Revisión adversarial

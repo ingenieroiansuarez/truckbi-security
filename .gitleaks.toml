@@ -30,7 +30,7 @@ paths = ['''^packages/contracts/examples/(invalid|scenarios-invalid)/''', '''^do
 [[rules]]
 id = "guardian-colombian-id"
 description = "Número de cédula de ciudadanía (INV-07)"
-regex = '''(?i)\b(?:c\.?c\.?|c[eé]dula(?:\s+de\s+ciudadan[ií]a)?)(?:\s*n[oº°]\.?)?[\s:#_.-]*((?:[0-9]{1,3}\.){1,3}[0-9]{3}|[0-9]{6,10})\b'''
+regex = '''(?i)\b(?:c\.?c\.?|c[eé]dula(?:\s+de\s+ciudadan[ií]a)?)(?:\s*(?:n[uú]mero|nro|n\.?\s?[oº°]|no)\.?)?[\s:#_."-]*([0-9]{3}\.[0-9]{3}|[0-9]{1,3}(?:\.[0-9]{3}){2,3}|[0-9]{6,10})\b'''
 secretGroup = 1
 keywords = ["cc", "c.c", "cedula", "cédula"]
 [[rules.allowlists]]
