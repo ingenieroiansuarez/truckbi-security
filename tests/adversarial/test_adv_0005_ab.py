@@ -170,11 +170,12 @@ def test_adv_0005_03_degraded_without_budget_and_without_failed_summary(tmp_path
 
 
 # ---------------------------------------------------------------------------
-# ADV-0005-04 (ROJO): una fuente externa (`tamper.detected` admite `sensor_board`, `camera`
-# y `simulation`) puede mandar un evento 1.1 con su propio `payload.aggregate` (count
-# enorme). Se guarda ACCEPTED y en el journal es indistinguible de un resumen del edge: el
-# "resumen sin pérdida" de ADR-0012 se puede falsificar desde la entrada. El schema dice
-# "Lo emite el edge"; el store no lo hace cumplir.
+# ADV-0005-04 (ROJO en 870ff9b; ajustado en la ronda 2): una fuente externa
+# (`tamper.detected` admite `sensor_board`, `camera` y `simulation`) manda un evento 1.1
+# con su propio `payload.aggregate` (count enorme). No puede entrar al journal como si
+# fuera un resumen del edge. Ronda 2: el `aggregate` de tamper exige ahora `sensor_ids` y
+# `other_sensor_events` (§5.5), así que el evento forjado los trae para seguir siendo
+# válido según el contrato; si no, el test medía la validación y no el store.
 # ---------------------------------------------------------------------------
 
 
@@ -186,6 +187,8 @@ def test_adv_0005_04_source_cannot_inject_a_forged_aggregate(tmp_path: Path) -> 
         "last_occurred_at": "2026-01-01T00:00:00Z",
         "window_started_at": "2026-01-01T00:00:00Z",
         "window_s": 600,
+        "sensor_ids": ["enclosure-1"],
+        "other_sensor_events": 0,
     }
     event = ev(0, "tamper.detected", payload=forged, schema_version="1.1")
     assert event.source != "edge"
@@ -318,22 +321,30 @@ def test_adv_0005_02c_collision_makes_open_fail(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# ADV-0005-07 (ROJO): `aggregated_ranges` tiene una fila por tramo contiguo de secuencias
-# agregadas y nunca se poda ni se cobra del presupuesto. Si entre dos agregados hay una
-# secuencia que no se agrega (aquí un P1 REFUSED con el general lleno), cada agregado abre
-# una fila nueva: el disco crece con lo que haga el atacante, no con el tiempo, y
-# `budget().used_bytes` no lo ve. ADR-0012: "el volumen máximo queda acotado por el tiempo
-# (motivos por ventanas) y no por el atacante".
+# ADV-0005-07 (ROJO en 870ff9b; ajustado en la ronda 2): `aggregated_ranges` tenía una
+# fila por tramo de secuencias agregadas, sin tope ni cobro. Ronda 2 (§5.5): cada rango más
+# allá del primero cobra 64 B del espacio general (sin espacio, el agregado es REFUSED) y
+# hay un tope de 256 por dispositivo. El test original exigía AGGREGATED en cada vuelta;
+# ahora acepta AGGREGATED o REFUSED y verifica lo que el hallazgo pide: que las filas
+# queden acotadas y que las que existen estén cobradas en el presupuesto.
 # ---------------------------------------------------------------------------
 
 
-def test_adv_0005_07_aggregated_ranges_grow_with_the_attacker(tmp_path: Path) -> None:
+def _ranges(db: Path) -> int:
     import sqlite3
 
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        return int(conn.execute("SELECT count(*) FROM aggregated_ranges").fetchone()[0])
+
+
+def test_adv_0005_07_aggregated_ranges_grow_with_the_attacker(tmp_path: Path) -> None:
     clock: VirtualClock[None] = VirtualClock(T0)
     fill = ev(0, "door.opened", eid=_uuid(0x7000))
+    headroom = 1_000  # el general deja lugar para pocos rangos de 64 B
     policy = RetentionPolicy(
-        total_bytes=size(fill) + 4096, p0_reserve_bytes=4096, flood_individual_limit=1
+        total_bytes=size(fill) + headroom + 4096,
+        p0_reserve_bytes=4096,
+        flood_individual_limit=1,
     )
     db = tmp_path / "j.db"
     pairs = 300
@@ -343,15 +354,22 @@ def test_adv_0005_07_aggregated_ranges_grow_with_the_attacker(tmp_path: Path) ->
         seq = 1
         for i in range(pairs):  # todo dentro de una sola ventana de 600 s
             door = ev(seq, "door.opened", eid=_uuid(0x8000 + i))
-            assert store.receive(door).status is ReceiptStatus.REFUSED
+            assert store.receive(door).status in {ReceiptStatus.ACCEPTED, ReceiptStatus.REFUSED}
             failed = ev(seq + 1, eid=_uuid(0x9000 + i))
-            assert store.receive(failed).status is ReceiptStatus.AGGREGATED
+            assert store.receive(failed).status in {
+                ReceiptStatus.ACCEPTED,
+                ReceiptStatus.AGGREGATED,
+                ReceiptStatus.REFUSED,
+            }
             seq += 2
-        assert store.budget().used_bytes == used_before
-    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
-        rows = conn.execute("SELECT count(*) FROM aggregated_ranges").fetchone()[0]
-    # Una ventana, un motivo: lo que se guarda no debería crecer con cada intento.
-    assert rows <= 1, f"{rows} filas fuera del presupuesto tras {pairs} intentos"
+        state = store.budget()
+        assert state.used_bytes <= (policy.total_bytes or 0)
+        grown = state.used_bytes - used_before
+    rows = _ranges(db)
+    # Acotado por el espacio que el presupuesto cobra (64 B por rango más allá del primero),
+    # no por los intentos del atacante.
+    assert rows <= 1 + headroom // 64, f"{rows} filas tras {pairs} intentos"
+    assert grown >= 64 * (rows - 1), "hay rangos que no se cobraron del presupuesto"
 
 
 # ---------------------------------------------------------------------------
@@ -390,13 +408,13 @@ def test_adv_0005_08_ingest_counts_refused_as_persisted(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# ADV-0005-09 (ROJO): una lápida conserva su fila del journal (event_id, huella, eslabón,
-# índices) y `UPDATE ... SET raw = X''` no devuelve páginas (sin VACUUM el espacio queda
-# fragmentado y las filas nuevas van al final por AUTOINCREMENT). Nada de eso se cobra del
-# presupuesto lógico: con latidos que se compactan solos al llenarse el presupuesto, la
-# base crece sin tope mientras `budget()` dice que hay espacio. perf/REFERENCIA.md: "La
-# base ocupa unas 2 veces los bytes lógicos" y "`total_bytes` tiene que ser como mucho un
-# tercio del espacio": con lápidas esa regla no acota el disco.
+# ADV-0005-09 (ROJO en 870ff9b; ajustado en la ronda 2): la lápida conservaba la fila y
+# los bytes del latido en las páginas: compactar no liberaba disco y la base crecía fuera
+# del presupuesto. Ronda 2 (§5.5): la fila se borra y quedan tramos en `journal_gaps`. La
+# cota original (`3 * total`, con total de 20 000 B) quedaba por debajo del piso fijo del
+# esquema (unas 47 páginas de 4 KiB). El hallazgo es el crecimiento, así que el test mide
+# cuánto crece la base entre 1000 y 3000 latidos compactados: con el presupuesto lleno y
+# compactación automática, ese crecimiento tiene que quedar dentro de `3 * total`.
 # ---------------------------------------------------------------------------
 
 
@@ -413,35 +431,56 @@ def _heartbeat(seq: int, at: datetime) -> GuardianEvent:
     return ev(seq, "device.heartbeat", eid=_uuid(0x100000 + seq), payload=payload, occurred_at=at)
 
 
-def test_adv_0005_09_tombstones_grow_the_disk_outside_the_budget(tmp_path: Path) -> None:
+def _in_use(db: Path) -> int:
     import sqlite3
 
-    total = 20_000
-    policy = RetentionPolicy(total_bytes=total)
-    db = tmp_path / "j.db"
-    beats = 2_000  # unas 33 h a un latido por minuto
-    with _open(db, policy, VirtualClock(T0)) as store:
-        for i in range(0, beats, 10):
-            batch = [_heartbeat(s, T0 + timedelta(minutes=s)) for s in range(i, i + 10)]
-            assert all(r.status is ReceiptStatus.ACCEPTED for r in store.receive_many(batch))
-            store.process_inbox()
-        assert store.budget().used_bytes <= total
     with sqlite3.connect(db) as conn:
         pages = conn.execute("PRAGMA page_count").fetchone()[0]
         pages -= conn.execute("PRAGMA freelist_count").fetchone()[0]  # solo páginas en uso
-        page_size = conn.execute("PRAGMA page_size").fetchone()[0]
-    on_disk = pages * page_size
+        return int(pages * conn.execute("PRAGMA page_size").fetchone()[0])
+
+
+def _beat_range(store: SqliteEventStore, start: int, stop: int) -> None:
+    for i in range(start, stop, 10):
+        batch = [_heartbeat(s, T0 + timedelta(minutes=s)) for s in range(i, i + 10)]
+        assert all(r.status is ReceiptStatus.ACCEPTED for r in store.receive_many(batch))
+        store.process_inbox()
+
+
+def test_adv_0005_09_tombstones_grow_the_disk_outside_the_budget(tmp_path: Path) -> None:
+    total = 20_000
+    policy = RetentionPolicy(total_bytes=total)
+    db = tmp_path / "j.db"
+    with _open(db, policy, VirtualClock(T0)) as store:
+        _beat_range(store, 0, 1_000)
+    before = _in_use(db)
+    with _open(db, policy, VirtualClock(T0)) as store:
+        _beat_range(store, 1_000, 3_000)  # unas 33 h más a un latido por minuto
+        assert store.budget().used_bytes <= total
+    grown = _in_use(db) - before
     # Regla de perf/REFERENCIA.md: el presupuesto es como mucho un tercio del espacio.
-    assert on_disk <= 3 * total, f"base de {on_disk} B con un presupuesto de {total} B"
+    assert grown <= 3 * total, f"la base creció {grown} B con un presupuesto de {total} B"
 
 
 # ---------------------------------------------------------------------------
-# ADV-0005-10 (ROJO): la clave de la ventana es `(tipo, kind)`; `sensor_id` (y `source`)
-# no entran. Un atacante inunda `enclosure_open` en un sensor barato y un `enclosure_open`
-# real en OTRO sensor queda agregado: el resumen dice `sensor_id` del primero y el sensor
-# real no aparece en ningún lado. ADR-0012 promete "agregación sin pérdida" y "un
-# tamper.detected agregado sigue contando como evidencia ... igual que uno individual".
+# ADV-0005-10 (ROJO en 870ff9b; ajustado en la ronda 2): la clave de la ventana es
+# `(tipo, kind)`; un `enclosure_open` real en OTRO sensor, dentro de una inundación del
+# primero, quedaba agregado y su `sensor_id` se perdía. Ronda 2 (§5.5): el primer tamper
+# de un sensor nuevo entra ACCEPTED y el resumen lleva `sensor_ids`. El test original
+# exigía AGGREGATED para ese evento; ahora acepta ACCEPTED o AGGREGATED y verifica lo que
+# el hallazgo pide: que el sensor real aparezca en el journal, uno a uno o en el resumen.
 # ---------------------------------------------------------------------------
+
+
+def _sensors_in(store: SqliteEventStore) -> set[str]:
+    sensors: set[str] = set()
+    for e in store.replay():
+        if e.event_type != "tamper.detected":
+            continue
+        data = json.loads(serialize_event(e))["payload"]
+        sensors.add(str(data["sensor_id"]))
+        sensors.update(str(s) for s in data.get("aggregate", {}).get("sensor_ids", []))
+    return sensors
 
 
 def test_adv_0005_10_aggregation_loses_the_sensor_of_a_real_tamper(tmp_path: Path) -> None:
@@ -450,15 +489,81 @@ def test_adv_0005_10_aggregation_loses_the_sensor_of_a_real_tamper(tmp_path: Pat
     def tamper(seq: int, sensor: str) -> GuardianEvent:
         return ev(seq, "tamper.detected", payload={"sensor_id": sensor, "kind": "enclosure_open"})
 
+    either = {ReceiptStatus.ACCEPTED, ReceiptStatus.AGGREGATED}
     with _open(tmp_path / "j.db", RetentionPolicy(flood_individual_limit=1), clock) as store:
         assert store.receive(tamper(0, "enclosure-1")).status is ReceiptStatus.ACCEPTED
         assert store.receive(tamper(1, "enclosure-1")).status is ReceiptStatus.AGGREGATED
         # Tamper real en otro gabinete, dentro de la misma ventana.
-        assert store.receive(tamper(2, "enclosure-cam")).status is ReceiptStatus.AGGREGATED
+        assert store.receive(tamper(2, "enclosure-cam")).status in either
         clock.advance(timedelta(seconds=600))
         store.process_inbox()
         _drain(store)
-        sensors = {
-            str(e.payload["sensor_id"]) for e in store.replay() if e.event_type == "tamper.detected"
-        }
+        sensors = _sensors_in(store)
     assert "enclosure-cam" in sensors, f"el sensor del tamper real se perdió: {sensors}"
+
+
+# ---------------------------------------------------------------------------
+# ADV-0005-13 (ROJO contra la ronda 2): el CONFLICT de un `payload.aggregate` forjado se
+# cuenta en `anomaly_overflow` con clave `(forged_summary, device_id)`, y el `device_id`
+# lo elige quien envía. Cada `device_id` inventado agrega una fila que no se cobra del
+# presupuesto: la tabla crece con el atacante. Para `event_id_reused` el store ya usa el
+# alcance "*" por este mismo motivo (verificador del PR #3, N3).
+# ---------------------------------------------------------------------------
+
+
+def test_adv_0005_13_forged_summaries_grow_anomaly_overflow_per_device(tmp_path: Path) -> None:
+    import sqlite3
+
+    forged = dict(PAYLOADS["identity.failed"])
+    forged["aggregate"] = {
+        "count": 1,
+        "first_occurred_at": "2026-01-01T00:00:00Z",
+        "last_occurred_at": "2026-01-01T00:00:00Z",
+        "window_started_at": "2026-01-01T00:00:00Z",
+        "window_s": 600,
+    }
+    db = tmp_path / "j.db"
+    attempts = 200
+    with _open(db, None, VirtualClock(T0)) as store:
+        for i in range(attempts):
+            data = json.loads(
+                serialize_event(ev(0, eid=_uuid(0xD000 + i), payload=forged, schema_version="1.1"))
+            )
+            data["device_id"] = f"forged-{i:04d}"
+            assert store.receive(validate_event(data)).status is ReceiptStatus.CONFLICT
+    with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+        rows = conn.execute(
+            "SELECT count(*) FROM anomaly_overflow WHERE kind = 'forged_summary'"
+        ).fetchone()[0]
+    assert rows <= 1, f"{rows} filas de anomaly_overflow, una por device_id inventado"
+
+
+# ---------------------------------------------------------------------------
+# ADV-0005-14 (ROJO contra la ronda 2): al pasar de 256 rangos agregados por dispositivo,
+# `_mark_range` funde los dos más viejos y "las secuencias del hueco pasan a agregado
+# viejo". El hueco puede tener secuencias que todavía no llegaron (entrega fuera de orden,
+# S11) o que fueron REFUSED y la fuente va a reintentar (§5.4: "la fuente lo conserva y lo
+# reintenta"). Un `panic.pressed` que llega tarde con una de esas secuencias recibe CONFLICT
+# y nunca entra al journal.
+# ---------------------------------------------------------------------------
+
+
+def test_adv_0005_14_range_cap_fold_swallows_a_late_panic(tmp_path: Path) -> None:
+    clock: VirtualClock[None] = VirtualClock(T0)
+    policy = RetentionPolicy(flood_individual_limit=1)
+    late_panic = ev(2, "panic.pressed", eid=_uuid(0xE002))  # llega fuera de orden
+    with _open(tmp_path / "j.db", policy, clock) as store:
+        assert store.receive(ev(0, eid=_uuid(0xE000))).status is ReceiptStatus.ACCEPTED
+        seq = 1
+        for i in range(260):  # 260 rangos separados: agregado, hueco, agregado, ...
+            failed = ev(seq, eid=_uuid(0xF0000 + i))
+            assert store.receive(failed).status is ReceiptStatus.AGGREGATED
+            if seq != 1:  # la secuencia 2 (el pánico) todavía no llegó
+                door = ev(seq + 1, "door.opened", eid=_uuid(0xF1000 + i))
+                assert store.receive(door).status is ReceiptStatus.ACCEPTED
+            seq += 2
+        status = store.receive(late_panic).status
+        _drain(store)
+        journal_ids = {e.event_id for e in store.replay()}
+    assert status is ReceiptStatus.ACCEPTED, f"el pánico tardío recibió {status}"
+    assert late_panic.event_id in journal_ids
