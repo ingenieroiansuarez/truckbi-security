@@ -451,3 +451,63 @@ def test_migration_gap_is_refused(db: Path) -> None:
     _raw(db, "DELETE FROM schema_migrations WHERE version = 1")
     with pytest.raises(MigrationError, match=r"^las migraciones aplicadas no son consecutivas"):
         SqliteEventStore.open(db, boot_id=OTHER_BOOT)
+
+
+# ---------------------------------------------------------------- verificador del PR #3
+
+
+def test_truncated_tail_with_adjusted_head_is_detected(db: Path) -> None:
+    # N1: borrar la última fila y ajustar la cabeza no necesita calcular ningún hash.
+    _filled(db, 2)
+    _raw(db, "DELETE FROM journal WHERE position = (SELECT max(position) FROM journal)")
+    _raw(
+        db,
+        "UPDATE journal_head SET rows = rows - 1, "
+        "chain = (SELECT chain FROM journal ORDER BY position DESC LIMIT 1)",
+    )
+    with pytest.raises(JournalCorrupted, match=r"^falta el último evento aceptado de un"):
+        _replay(db)
+
+
+def test_whole_device_removed_from_journal_is_detected(db: Path) -> None:
+    _filled(db, 1)
+    _raw(db, "DELETE FROM journal")
+    _raw(db, "DELETE FROM journal_head")
+    with pytest.raises(JournalCorrupted, match="falta el último evento aceptado"):
+        _replay(db)
+
+
+def test_last_sequence_may_live_in_inbox_or_quarantine(store: SqliteEventStore) -> None:
+    store.receive_many([make_event(0), make_event(1)])
+    store.process_inbox(limit=1)  # la 1 sigue en el inbox
+    assert [e.sequence for e in store.replay()] == [0]
+    store._live().execute("UPDATE inbox SET raw_sha256 = ?", ("0" * 64,))
+    store.process_inbox()  # la 1 va a cuarentena con su secuencia
+    assert store._rows("SELECT device_id, device_epoch, sequence FROM quarantine") == [
+        ("sim-device-01", 0, 1)
+    ]
+    assert [e.sequence for e in store.replay()] == [0]
+
+
+def test_last_sequences_are_checked_per_device(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as s:
+        s.receive_many([make_event(0), make_event(0, eid=50, device_id="sim-device-02")])
+        s.process_inbox()
+    assert _replay(db) == [0, 0]
+    _raw(db, "UPDATE devices SET next_sequence = 3 WHERE device_id = 'sim-device-02'")
+    with pytest.raises(JournalCorrupted, match="falta el último evento aceptado"):
+        _replay(db)
+
+
+def test_event_id_reuse_is_capped_whatever_device_the_sender_claims(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # N3: el tope de ``event_id_reused`` no se esquiva cambiando ``device_id``.
+    monkeypatch.setattr(sqlite_store, "ANOMALY_FULL_LIMIT", 2)
+    store.receive(make_event(0))
+    for n in range(5):
+        receipt = store.receive(make_event(0, eid=1, device_id=f"sim-device-{n + 10:02d}"))
+        assert receipt.status is ReceiptStatus.CONFLICT
+    assert len(store.anomalies()) == 2
+    assert store.anomaly_overflow() == 3
+    assert store._rows("SELECT kind, device_id FROM anomaly_overflow") == [("event_id_reused", "*")]

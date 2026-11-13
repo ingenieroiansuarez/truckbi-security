@@ -307,9 +307,11 @@ def _replay(
     try:
         with SqliteEventStore.open(db, boot_id=ids.next_uuid()) as reopened:
             journal = tuple(reopened.replay())
+            # Un evento con ACK que fue a cuarentena no está en el journal: no es íntegro.
+            intact = not reopened.quarantined()
     except StoreError:
         return run, (), False
-    return run, journal, True
+    return run, journal, intact
 
 
 def _pending(scenario: Scenario) -> tuple[str, ...]:

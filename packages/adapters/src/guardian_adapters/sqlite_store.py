@@ -69,6 +69,7 @@ _GENESIS = "0" * 64
 # ``(kind, device_id)`` solo se cuentan (una inundación no llena el disco por aquí). Las
 # de eventos P0 se guardan siempre completas (ADR-0012: un P0 nunca se descarta en silencio).
 ANOMALY_FULL_LIMIT = 64
+_ANY_DEVICE = "*"
 
 
 # Sentencias SQL como constantes de módulo: así se leen juntas y el mutation testing (G08)
@@ -113,6 +114,7 @@ _SQL_UPSERT_DEVICE = (
     "next_sequence = max(next_sequence, excluded.next_sequence)"
 )
 _SQL_COUNT_ANOMALIES = "SELECT count(*) FROM anomalies WHERE kind = ? AND device_id = ?"
+_SQL_COUNT_ANOMALIES_KIND = "SELECT count(*) FROM anomalies WHERE kind = ?"
 _SQL_COUNT_OVERFLOW = (
     "INSERT INTO anomaly_overflow (kind, device_id, dropped) VALUES (?, ?, 1) "
     "ON CONFLICT (kind, device_id) DO UPDATE SET dropped = dropped + 1"
@@ -139,8 +141,9 @@ _SQL_MOVE_TO_JOURNAL = (
     "FROM inbox WHERE arrival = ?"
 )
 _SQL_MOVE_TO_QUARANTINE = (
-    "INSERT INTO quarantine (arrival, event_id, raw, raw_sha256, reason, boot_id) "
-    "SELECT arrival, event_id, raw, raw_sha256, ?, ? FROM inbox WHERE arrival = ?"
+    "INSERT INTO quarantine (arrival, event_id, device_id, device_epoch, sequence, raw, "
+    "raw_sha256, reason, boot_id) SELECT arrival, event_id, device_id, device_epoch, "
+    "sequence, raw, raw_sha256, ?, ? FROM inbox WHERE arrival = ?"
 )
 _SQL_QUARANTINE = "SELECT reason, raw FROM quarantine ORDER BY id"
 _SQL_HEAD = "SELECT rows, chain FROM journal_head WHERE id = 1"
@@ -150,6 +153,17 @@ _SQL_SET_HEAD = (
 )
 _SQL_CHAIN = "SELECT position, raw_sha256, chain FROM journal ORDER BY position"
 _SQL_SET_CHAIN = "UPDATE journal SET chain = ? WHERE position = ?"
+# Por dispositivo: la secuencia más alta que el store aceptó y todavía guarda (journal,
+# inbox o cuarentena) frente a ``next_sequence``.
+_SQL_LAST_KEPT = (
+    "SELECT d.device_id, d.next_sequence, (SELECT max(sequence) FROM ("
+    "SELECT sequence FROM journal WHERE device_id = d.device_id "
+    "AND device_epoch = d.device_epoch "
+    "UNION ALL SELECT sequence FROM inbox WHERE device_id = d.device_id "
+    "AND device_epoch = d.device_epoch "
+    "UNION ALL SELECT sequence FROM quarantine WHERE device_id = d.device_id "
+    "AND device_epoch = d.device_epoch)) FROM devices AS d"
+)
 _SQL_ROW_AT = "SELECT raw, raw_sha256 FROM journal WHERE position = ?"
 _SQL_DELETE_INBOX = "DELETE FROM inbox WHERE arrival = ?"
 _SQL_REPLAY_ALL = (
@@ -287,6 +301,9 @@ MIGRATIONS: tuple[Migration, ...] = (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             arrival INTEGER NOT NULL,
             event_id TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            device_epoch INTEGER NOT NULL,
+            sequence INTEGER NOT NULL,
             raw BLOB NOT NULL,
             raw_sha256 TEXT NOT NULL,
             reason TEXT NOT NULL,
@@ -599,9 +616,17 @@ class SqliteEventStore:
         self, conn: sqlite3.Connection, kind: str, event: GuardianEvent, raw: bytes
     ) -> Receipt:
         if priority_of(event.event_type) is not Priority.P0:
-            full = conn.execute(_SQL_COUNT_ANOMALIES, (kind, event.device_id)).fetchone()[0]
+            # ``sequence_reused`` solo ocurre con un ``(device_id, sequence)`` ya aceptado;
+            # en ``event_id_reused`` el ``device_id`` lo elige quien envía y no acota nada,
+            # así que el tope es por ``kind`` (verificador del PR #3, N3).
+            if kind == "sequence_reused":
+                scope = event.device_id
+                full = conn.execute(_SQL_COUNT_ANOMALIES, (kind, scope)).fetchone()[0]
+            else:
+                scope = _ANY_DEVICE
+                full = conn.execute(_SQL_COUNT_ANOMALIES_KIND, (kind,)).fetchone()[0]
             if full >= ANOMALY_FULL_LIMIT:
-                conn.execute(_SQL_COUNT_OVERFLOW, (kind, event.device_id))
+                conn.execute(_SQL_COUNT_OVERFLOW, (kind, scope))
                 return Receipt(event.event_id, ReceiptStatus.CONFLICT)
         # Una re-entrega de la misma anomalía no la repite: la tabla no crece sin límite.
         conn.execute(
@@ -809,8 +834,18 @@ def _decode(raw: bytes, digest: str) -> GuardianEvent:
         raise JournalCorrupted("una fila guardada no cumple el contrato") from None
 
 
+def _verify_last_sequences(reader: sqlite3.Connection) -> None:
+    # La cadena no ve que falte la cola si también se ajustó la cabeza (dos sentencias SQL,
+    # sin calcular hashes): el último evento aceptado de cada dispositivo tiene que seguir
+    # en algún lado (verificador del PR #3, N1).
+    for _device, next_sequence, last in reader.execute(_SQL_LAST_KEPT):
+        if last is None or int(last) + 1 != int(next_sequence):
+            raise JournalCorrupted("falta el último evento aceptado de un dispositivo")
+
+
 def _read_journal(reader: sqlite3.Connection, device_id: str | None) -> Iterator[GuardianEvent]:
     _verify_chain(reader)
+    _verify_last_sequences(reader)
     if device_id is None:
         cursor = reader.execute(_SQL_REPLAY_ALL)
     else:

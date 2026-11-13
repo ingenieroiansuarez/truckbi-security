@@ -389,8 +389,18 @@ def test_replay_detects_a_row_that_does_not_match_its_digest(store: SqliteEventS
 def test_replay_detects_row_and_event_mismatch(store: SqliteEventStore) -> None:
     store.receive(make_event(0))
     store.process_inbox()
-    store._live().execute("UPDATE journal SET sequence = 9")
+    # El ``event_id`` de la columna ya no es el del evento guardado. (Cambiar la columna
+    # ``sequence`` lo detecta antes la verificación de la última secuencia aceptada.)
+    store._live().execute("UPDATE journal SET event_id = ?", (str(event_id(99)),))
     with pytest.raises(JournalCorrupted, match=r"^una fila no coincide con su evento$"):
+        list(store.replay())
+
+
+def test_replay_detects_a_changed_sequence_column(store: SqliteEventStore) -> None:
+    store.receive(make_event(0))
+    store.process_inbox()
+    store._live().execute("UPDATE journal SET sequence = 9")
+    with pytest.raises(JournalCorrupted, match=r"^falta el último evento aceptado"):
         list(store.replay())
 
 

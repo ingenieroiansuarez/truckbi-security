@@ -383,3 +383,16 @@ def test_data_dir_open_to_others_is_unsafe(s06: dict[str, Any], tmp_path: Path) 
     with pytest.raises(UnsafePath, match=r"^el directorio de datos da acceso a grupo u otros"):
         run_scenario(validate_scenario(s06), replays=1, data_dir=data)
     assert list(data.iterdir()) == []
+
+
+def test_quarantined_rows_make_the_journal_not_intact(
+    s06: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from guardian_adapters.sqlite_store import Quarantined, SqliteEventStore
+
+    monkeypatch.setattr(
+        SqliteEventStore, "quarantined", lambda _self: [Quarantined("motivo", b"x")]
+    )
+    report = run_scenario(validate_scenario(s06), replays=1)
+    assert report.journal_checks.integrity_ok is False
+    assert not report.journal_checks.ok
