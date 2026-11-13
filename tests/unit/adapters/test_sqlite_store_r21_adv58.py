@@ -515,3 +515,62 @@ def test_alias_with_an_empty_writer_file_is_unsafe(tmp_path: Path, where: str) -
         store.process_inbox()
         assert [e.sequence for e in store.replay()] == [0, 1]  # el WAL viejo no se aplicó
         assert not store.p0_conflicts().rolled_back
+
+
+# ---------- verificador 2 del PR #4: M-01 y M-02 ----------
+
+
+def test_conflict_after_the_opening_mark_and_a_crash_is_not_a_rollback(db: Path) -> None:
+    # La marca de la apertura es una cota inferior: lo que llegó después y quedó sin
+    # cierre limpio no es una vuelta atrás (M-02: comparar con la cadena entera daría
+    # un falso ``rolled_back`` tras cada kill -9 con un conflicto nuevo).
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0))
+        store.receive(_panic(0, 900))  # type: ignore[arg-type]
+    store = SqliteEventStore.open(db, boot_id=OTHER_BOOT)
+    store.receive(_panic(0, 901))  # type: ignore[arg-type]
+    store.receive(make_event(0, eid=500))
+    store._release()  # como un kill -9
+    with SqliteEventStore.open(db, boot_id=BOOT) as reopened:
+        evidence = reopened.p0_conflicts()
+        assert (len(evidence.events), evidence.damaged, evidence.rolled_back) == (2, 0, False)
+        reopened.process_inbox()
+        assert [e.sequence for e in reopened.replay()] == [0]
+
+
+def test_mark_of_the_wrong_type_is_rejected_by_the_table(db: Path) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+    conn = sqlite3.connect(_writer(db))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE high_water SET rows = 'x'")
+    conn.close()
+
+
+def test_unreadable_mark_value_is_journal_corrupted_and_releases_everything(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+
+    def broken(*_: object) -> bool:
+        raise ValueError("marca ilegible")
+
+    monkeypatch.setattr(sqlite_store, "_rolled_back", broken)
+    with pytest.raises(sqlite_store.JournalCorrupted, match="marca de agua"):
+        SqliteEventStore.open(db, boot_id=OTHER_BOOT)
+    monkeypatch.undo()
+    SqliteEventStore.open(db, boot_id=OTHER_BOOT).close()  # nada quedó tomado
+
+
+def test_other_errors_while_checking_the_mark_release_everything(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    SqliteEventStore.open(db, boot_id=BOOT).close()
+
+    def interrupted(*_: object) -> bool:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(sqlite_store, "_rolled_back", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        SqliteEventStore.open(db, boot_id=OTHER_BOOT)
+    monkeypatch.undo()
+    SqliteEventStore.open(db, boot_id=OTHER_BOOT).close()

@@ -92,11 +92,12 @@ _SQL_COMMIT = "COMMIT"
 _SQL_ROLLBACK = "ROLLBACK"
 _SQL_LOCKING_EXCLUSIVE = "PRAGMA locking_mode=EXCLUSIVE"
 _SQL_CREATE_WRITER = "CREATE TABLE IF NOT EXISTS writer (id INTEGER PRIMARY KEY)"
-# Marca de agua del último cierre limpio, fuera de la base y de su WAL (ADV-0004-01/02/04).
+# Marca de agua de la última apertura o cierre limpio, fuera de la base y de su WAL
+# (ADV-0004-01/02/04). STRICT: un valor de otro tipo no entra (verificador 2, M-01).
 _SQL_CREATE_HIGH_WATER = (
     "CREATE TABLE IF NOT EXISTS high_water (id INTEGER PRIMARY KEY CHECK (id = 1), "
     "rows INTEGER NOT NULL, chain TEXT NOT NULL, received INTEGER NOT NULL, "
-    "anomalies INTEGER NOT NULL, anomaly_chain TEXT NOT NULL)"
+    "anomalies INTEGER NOT NULL, anomaly_chain TEXT NOT NULL) STRICT"
 )
 _SQL_HIGH_WATER = (
     "SELECT rows, chain, received, anomalies, anomaly_chain FROM high_water WHERE id = 1"
@@ -391,7 +392,7 @@ class PriorityEvidence:
 
     events: tuple[GuardianEvent, ...]
     damaged: int
-    # La base volvió a un estado anterior a su último cierre limpio: pudo perderse
+    # La base volvió a un estado anterior a su última apertura o cierre: pudo perderse
     # evidencia (ADV-0004-04). El reducer lo trata como ``damaged``.
     rolled_back: bool = False
 
@@ -445,7 +446,7 @@ def _check_hard_links(path: Path, *, known_name: bool) -> None:
     if not path.exists() or path.stat().st_nlink == 1:
         return
     # Un nombre que nunca abrió el store (sin ``.writer``) y comparte la base con otro es
-    # un alias nuevo: no tiene la marca de agua del último cierre (ADV-0004-01).
+    # un alias nuevo: no tiene marca de agua (ADV-0004-01).
     if not known_name:
         raise UnsafePath("la base tiene otro nombre (enlace duro)")
     wal = path.with_name(path.name + "-wal")
@@ -638,10 +639,15 @@ class SqliteEventStore:
             raise
         try:
             rolled_back = _check_mark(conn, lock)
-        except sqlite3.Error as exc:
+        except BaseException as exc:
             for handle in (conn, lock, inode_lock):
                 handle.close()
-            raise _translate(exc) from None
+            if isinstance(exc, sqlite3.Error):
+                raise _translate(exc) from None
+            if isinstance(exc, (TypeError, ValueError)):
+                # Una marca que no se puede leer (M-01): mejor no abrir que abrir a ciegas.
+                raise JournalCorrupted("la marca de agua de la base no se puede leer") from None
+            raise
         store = cls(path, conn, (lock, inode_lock), boot_id, fault_hook)
         store._rolled_back = rolled_back
         return store
@@ -843,7 +849,7 @@ class SqliteEventStore:
 
     def replay(self, device_id: str | None = None) -> Iterator[GuardianEvent]:
         """Journal ordenado por ``(device_id, device_epoch, sequence)``, revalidado. Si la
-        base volvió a un estado anterior a su último cierre limpio, ``JournalCorrupted``.
+        base volvió a un estado anterior a su última apertura o cierre, ``JournalCorrupted``.
 
         Lee por una conexión de solo lectura propia (lectores concurrentes, ADR-0003)."""
         self._live()
