@@ -54,11 +54,19 @@ def test_p1_sustained_ingest() -> None:
     assert result["rss_growth_pct"] < P1_RSS_GROWTH_PCT, result
 
 
-@pytest.mark.parametrize("capacity", [1000, 8])
-def test_p2_burst(capacity: int) -> None:
-    # Con capacidad 8 la cola se llena a propósito: los rechazos son explícitos y la
-    # fuente reintenta, sin perder nada.
+@pytest.mark.parametrize(
+    ("capacity", "burst_seconds"),
+    [
+        (1000, 5.0),  # P2 tal como lo define QUALITY_GATES §3
+        # Cola de 8 y los 2 000 eventos sin pausa: la cola se llena a propósito en
+        # cualquier máquina (a 400 ev/s un runner rápido nunca la llenaba). Los rechazos
+        # son explícitos y la fuente reintenta, sin perder nada.
+        (8, 0.0),
+    ],
+)
+def test_p2_burst(capacity: int, burst_seconds: float) -> None:
     result = _tool().run_p2(
+        burst_seconds=burst_seconds,
         p1_p95_s=HOSTED_FACTOR * P1_P95_S,
         max_recovery_s=HOSTED_FACTOR * P2_RECOVERY_S,
         capacity=capacity,
