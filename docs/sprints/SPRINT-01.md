@@ -1,6 +1,6 @@
 # Informe de Sprint 1: Esqueleto, contratos y reloj virtual (zona crítica)
 
-- Estado: en revisión. PR #2, rama `feat/sprint-01-esqueleto-contratos-reloj`. Solo ian fusiona.
+- Estado: cerrado. PR #2, rama `feat/sprint-01-esqueleto-contratos-reloj`, fusionado por ian el 2026-11-13.
 - Objetivo (ROADMAP): monorepo, contratos validados contra el schema, reloj virtual e IDs deterministas, fuente de sensores simulada y runner mínimo de escenarios con la CLI `guardian scenario validate|run`.
 - Plan: [SPRINT-01-PLAN.md](SPRINT-01-PLAN.md).
 
@@ -39,7 +39,12 @@ Mutación (G08): no vigente hasta el Sprint 2. El adversario A/B aplicó 54 muta
 
 Ver [PR-0002.md](../revisiones/PR-0002.md): especificador independiente, dos adversarios (A+B y C+G+E) y verificador independiente. 24 hallazgos de los adversarios (4 altos, 9 medios, 11 bajos o informativos) y las brechas de cinco rondas de verificación. Todo verificado salvo: R1 (G19 inestable en el contenedor, decisión de ian), el residuo de INV-01 (a) (decisión de ian) y las cuatro correcciones de la quinta ronda, que no tienen sexta verificación.
 
-## Decisiones para ian
+## Decisiones de ian
+
+**Aprobadas el 2026-11-13.** ian fusionó el PR #2 y escribió "Ya el PR está mergeado, procede" sin responder cada punto. El autor del Sprint 2 lo lee como aprobación de las decisiones 1 a 7 tal como se propusieron, y lo deja escrito en el PR del Sprint 2 para que ian pueda objetar cualquiera. Lectura concreta: (1) ADR-0013 pasa a *Aceptado*; (2) las 24 ambigüedades quedan resueltas como las resolvió el código del PR #2; (3) se acepta la excepción de tamaño; (4) se aceptan los cinco tests adaptados; (5) se aprueba el `integer` estricto y la normalización de `3.0`; (6) G19 se mantiene **tal cual** (la opción que no cambia ningún umbral ni base; sigue inestable fuera del CI); (7) el residuo de INV-01 (a) se acepta como riesgo hasta los Sprints 4 y 9 y no se hace sexta ronda. La recomendación 8 (solo squash) depende de los ajustes del repositorio, que solo ian puede cambiar.
+
+Texto original de las decisiones:
+
 
 1. ADR-0013 (validación de contratos), en estado *Propuesto*.
 2. Las 24 ambigüedades del especificador (salida literal, §4).

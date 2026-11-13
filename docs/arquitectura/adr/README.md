@@ -18,4 +18,4 @@ Una ADR aceptada no cambia su contenido: se reemplaza con una nueva que la refer
 | [0010](0010-modelo-de-estados.md) | Modelo de estados ortogonales y salida de incidentes | Aceptado |
 | [0011](0011-identidad-y-orden-de-eventos.md) | Identidad, secuencia y orden de eventos | Aceptado |
 | [0012](0012-presupuesto-disco-y-retencion.md) | Presupuesto de disco y retención sin perder eventos críticos | Aceptado |
-| [0013](0013-validacion-de-contratos.md) | Validación de contratos en Python: el schema manda | Propuesto |
+| [0013](0013-validacion-de-contratos.md) | Validación de contratos en Python: el schema manda | Aceptado |
