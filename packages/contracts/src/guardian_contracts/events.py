@@ -1,0 +1,162 @@
+"""Eventos normalizados v1: validación, modelo del sobre y serialización canónica.
+
+Orden de validación (el schema manda):
+
+1. ``check_json_value``: valor JSON puro y acotado.
+2. ``guardian-event.v1.schema.json`` con aserción de ``format``.
+3. Tamaño de la forma canónica ≤ ``MAX_EVENT_BYTES``.
+4. Modelo Pydantic ``GuardianEvent`` (inmutable) construido sobre el valor ya válido.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from functools import cache
+from typing import Annotated, Any, cast
+from uuid import UUID
+
+from jsonschema.exceptions import ValidationError as _SchemaError
+from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue, PlainSerializer
+from pydantic import ValidationError as _ModelError
+
+from guardian_contracts._json import (
+    canonical_bytes,
+    check_json_value,
+    decode_strict,
+    freeze_json,
+    to_plain_json,
+)
+from guardian_contracts._schemas import (
+    EVENT_SCHEMA_FILE,
+    SCENARIO_SCHEMA_FILE,
+    event_validator,
+    load_schema,
+)
+from guardian_contracts.errors import ContractViolation, Issue, render_path
+
+__all__ = [
+    "DERIVED_EVENT_TYPES",
+    "INPUT_EVENT_TYPES",
+    "MAX_EVENT_BYTES",
+    "GuardianEvent",
+    "allowed_sources",
+    "event_types",
+    "parse_event",
+    "schema_issues",
+    "serialize_event",
+    "validate_event",
+]
+
+MAX_EVENT_BYTES = 16384
+
+# El payload queda congelado en profundidad (mapeos de solo lectura y tuplas): un evento
+# validado no se puede alterar por ninguna vía (INV-03/INV-04 dependen de eso).
+FrozenPayload = Annotated[
+    Mapping[str, JsonValue],
+    AfterValidator(lambda value: cast(Mapping[str, JsonValue], freeze_json(dict(value)))),
+    PlainSerializer(to_plain_json, return_type=dict[str, Any]),
+]
+
+
+class GuardianEvent(BaseModel):
+    """Sobre de un evento v1 ya validado contra el schema."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: str
+    event_id: UUID
+    tenant_id: str
+    device_id: str
+    vehicle_id: str
+    boot_id: UUID
+    sequence: int
+    occurred_at: str
+    clock_uncertainty_ms: int
+    event_type: str
+    source: str
+    payload: FrozenPayload
+    correlation_id: UUID | None = None
+    causation_id: UUID | None = None
+
+
+def schema_issues(errors: Iterable[_SchemaError]) -> list[Issue]:
+    """Convierte errores de ``jsonschema`` en ``Issue`` sin copiar el valor rechazado."""
+    return [
+        Issue(render_path(e.absolute_path), f"no cumple la regla `{e.validator}` del schema")
+        for e in errors
+    ]
+
+
+def _validate_schema(value: object) -> None:
+    issues = schema_issues(event_validator().iter_errors(value))
+    if issues:
+        raise ContractViolation(issues)
+
+
+def validate_event(obj: object) -> GuardianEvent:
+    """Valida un objeto ya decodificado y devuelve el evento inmutable."""
+    check_json_value(obj)
+    _validate_schema(obj)
+    if len(canonical_bytes(obj)) > MAX_EVENT_BYTES:
+        raise ContractViolation.single("$", f"el evento supera {MAX_EVENT_BYTES} bytes")
+    try:
+        return GuardianEvent.model_validate(obj)
+    except _ModelError as exc:
+        # Defensa en profundidad: si el modelo y el schema divergieran, el error sigue
+        # siendo de contrato y no se filtra el valor (``include_input=False``).
+        raise ContractViolation(
+            Issue(render_path(err["loc"]), f"no cumple el modelo: {err['type']}")
+            for err in exc.errors(include_input=False, include_url=False)
+        ) from None
+
+
+def parse_event(raw: bytes | str) -> GuardianEvent:
+    """Decodifica JSON con las reglas de la frontera y valida el evento."""
+    return validate_event(decode_strict(raw, MAX_EVENT_BYTES))
+
+
+def _to_json_dict(event: GuardianEvent) -> dict[str, Any]:
+    data = event.model_dump(mode="json")
+    for optional in ("correlation_id", "causation_id"):
+        if data[optional] is None:
+            del data[optional]
+    return data
+
+
+def serialize_event(event: GuardianEvent) -> bytes:
+    """JSON canónico del evento. ``parse_event(serialize_event(e)) == e``."""
+    return canonical_bytes(_to_json_dict(event))
+
+
+@cache
+def event_types() -> tuple[frozenset[str], frozenset[str]]:
+    """``(entrada, derivados)`` leídos de los schemas; la unión es el enum del schema."""
+    every = frozenset(load_schema(EVENT_SCHEMA_FILE)["properties"]["event_type"]["enum"])
+    scenario = load_schema(SCENARIO_SCHEMA_FILE)
+    inputs = frozenset(
+        scenario["properties"]["events"]["items"]["properties"]["event_type"]["enum"]
+    )
+    if not inputs <= every:
+        raise RuntimeError("el schema de escenarios admite tipos que el de eventos no conoce")
+    return inputs, every - inputs
+
+
+@cache
+def _sources_by_type() -> dict[str, frozenset[str]]:
+    schema = load_schema(EVENT_SCHEMA_FILE)
+    rules: dict[str, frozenset[str]] = {}
+    for rule in schema["allOf"]:
+        event_type = cast(str, rule["if"]["properties"]["event_type"]["const"])
+        rules[event_type] = frozenset(rule["then"]["properties"]["source"]["enum"])
+    missing = set(schema["properties"]["event_type"]["enum"]) - rules.keys()
+    if missing:
+        raise RuntimeError(f"tipos de evento sin regla de fuente en el schema: {sorted(missing)}")
+    return rules
+
+
+def allowed_sources(event_type: str) -> frozenset[str]:
+    """Fuentes que el schema admite para ``event_type``. Tipo desconocido: ``KeyError``."""
+    return _sources_by_type()[event_type]
+
+
+INPUT_EVENT_TYPES, DERIVED_EVENT_TYPES = event_types()
