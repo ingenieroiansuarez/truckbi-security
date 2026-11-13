@@ -164,3 +164,14 @@ def test_s06_golden_sequence_hash(s06: dict[str, Any]) -> None:
     assert report.sequence_hashes[0] == (
         "144ada4210af8c0f85b7612f9e670676c02de2e53987b1315584d6eee6e72852"
     )
+
+
+@pytest.mark.parametrize(("at", "expected"), [(2.01, "02.010000"), (4.35, "04.350000")])
+def test_decimal_seconds_are_exact_not_float_scaled(
+    s06: dict[str, Any], at: float, expected: str
+) -> None:
+    # ADV-0002-03 (m34) también en L1: ``int(at * 1_000_000)`` daría 02.009999.
+    data = copy.deepcopy(s06)
+    data["events"] = [{**data["events"][0], "at_seconds": at}]
+    report = run_scenario(validate_scenario(data), replays=1)
+    assert report.delivered[0].occurred_at == f"2026-01-01T00:00:{expected}Z"

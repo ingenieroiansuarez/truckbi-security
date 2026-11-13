@@ -36,7 +36,17 @@ def rows(text: str) -> list[list[str]]:
 
 
 def _is_test_file(ref: str, root: Path) -> bool:
-    return ref.startswith("tests/") and ref.endswith(".py") and (root / ref).is_file()
+    # Ruta normalizada dentro de ``tests/`` y nombre ``test_*.py``: ni ``tests/../x.py``
+    # ni ``tests/conftest.py`` cuentan como test (verificador, N2).
+    parts = Path(ref).parts
+    return (
+        len(parts) >= 2
+        and parts[0] == "tests"
+        and ".." not in parts
+        and parts[-1].startswith("test_")
+        and parts[-1].endswith(".py")
+        and (root / ref).is_file()
+    )
 
 
 def check(text: str, root: Path = ROOT) -> list[str]:

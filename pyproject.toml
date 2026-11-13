@@ -123,5 +123,11 @@ forbidden_modules = [
     "canopen",
     "pyvit",
     "caringcaribou",
+    "_socket",
+    "fcntl",
+    "termios",
+    "ctypes",
+    "cffi",
+    "importlib",
 ]
 allow_indirect_imports = true

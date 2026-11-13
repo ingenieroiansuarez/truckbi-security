@@ -27,7 +27,10 @@ FORBIDDEN_WORDS = re.compile(
     r"j1939[_ ]?write|teltonika[_ ]?command|send[_ ]?command|setdigout|"
     r"set[_ ]?dig(ital)?[_ ]?out|digital[_ ]?out|(?<![a-z])relay|kill[_ ]?switch|"
     r"fuel[_ ]?cut|cut[_ ]?fuel|(stop|shutdown|kill)[_ ]?engine|engine[_ ]?(stop|off|kill)|"
-    r"(disable|cut|kill)[_ ]?ignition|ignition[_ ]?(cut|kill|disable)",
+    r"(disable|cut|kill)[_ ]?ignition|ignition[_ ]?(cut|kill|disable)|"
+    # Dispositivos de bus o serial y carga dinámica de módulos (verificador, N1).
+    r"/dev/(tty|can|vcan|serial|gpio|spidev|i2c)|(?<![a-z])vcan\d|__import__|"
+    r"(?<![a-z0-9_])(eval|exec)(?![a-z0-9_])",
     re.IGNORECASE,
 )
 # Librerías que escriben en CAN/J1939 o mandan comandos a equipos de campo.
@@ -158,6 +161,12 @@ def test_detector_catches_known_bad_names() -> None:
         "disable_ignition",
         "starter_relay_off",
         "set_digital_output",
+        "/dev/ttyUSB0",
+        "/dev/can0",
+        "vcan0",
+        "__import__",
+        "eval",
+        "exec",
     ):
         assert FORBIDDEN_WORDS.search(bad), bad
     for ok in (
@@ -170,6 +179,10 @@ def test_detector_catches_known_bad_names() -> None:
         "stdout",
         "ignition.off",
         "canonical_bytes",
+        "evaluate_rules",
+        "executor",
+        "compile",
+        "/dev/null",
     ):
         assert not FORBIDDEN_WORDS.search(ok), ok
 

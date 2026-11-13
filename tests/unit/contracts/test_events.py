@@ -42,6 +42,14 @@ def test_model_is_frozen(valid_event: Factory) -> None:
         event.sequence = 1  # type: ignore[misc]
 
 
+def test_self_check_fails_when_only_date_time_is_missing() -> None:
+    # ADV-0002-04 (m26) también en L1: el caso real es que falte solo rfc3339-validator.
+    checker = FormatChecker()
+    del checker.checkers["date-time"]
+    with pytest.raises(RuntimeError, match="format"):
+        _schemas.assert_format_enforced(checker)
+
+
 def test_constructor_goes_through_the_schema(valid_event: Factory) -> None:
     # ADV-0002-05: no existe un GuardianEvent que el schema rechace.
     good = validate_event(valid_event())
@@ -54,6 +62,18 @@ def test_constructor_goes_through_the_schema(valid_event: Factory) -> None:
         GuardianEvent.model_validate(["no", "es", "objeto"])
     with pytest.raises(ContractViolation):
         GuardianEvent.model_validate({**valid_event(), "sequence": -1})
+
+
+def test_model_construct_is_disabled_and_serialize_revalidates(valid_event: Factory) -> None:
+    good = validate_event(valid_event())
+    with pytest.raises(TypeError, match="validate_event"):
+        GuardianEvent.model_construct(**dict(good))
+    forged = validate_event(valid_event())
+    object.__setattr__(forged, "sequence", -1)  # salta el ``frozen`` de Pydantic
+    with pytest.raises(ContractViolation) as info:
+        serialize_event(forged)
+    assert info.value.issues[0].path == "$.sequence"
+    assert parse_event(serialize_event(good)) == good
 
 
 def test_model_copy_is_validated(valid_event: Factory) -> None:

@@ -44,6 +44,8 @@ def test_placeholder_text_is_not_a_test() -> None:
         ("`pendiente`", "`ninguno`"),
         ("`tests/unit/edge/test_cli.py`", "`docs/trazabilidad/MATRIZ.md`"),
         ("`tests/unit/edge`", "`tests/integration/test_runner_loads_from_disk.py`"),
+        ("`tests/../tools/check_licenses.py`", "`tests/integration/test_source_to_validation.py`"),
+        ("`tests/unit/edge/test_cli.py`", "`tests/conftest.py`"),
     ):
         patched = "|" + "|".join([cells[0], cells[1], f" {l1} ", f" {l2} ", *cells[4:]]) + "|"
         errors = tool.check(text.replace(line, patched))

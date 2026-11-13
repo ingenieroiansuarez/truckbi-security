@@ -91,8 +91,10 @@ class GuardianEvent(BaseModel):
     """Sobre de un evento v1, siempre validado contra el schema.
 
     Se obtiene con ``validate_event`` o ``parse_event``. El constructor y ``model_copy``
-    también validan contra el schema: no existe un ``GuardianEvent`` que el schema
-    rechace, así que ``parse_event(serialize_event(e)) == e`` para todo ``e``.
+    también validan contra el schema, y ``model_construct`` (que en Pydantic salta la
+    validación) está deshabilitado. Como defensa en profundidad frente a lo que sí puede
+    saltarse Python (``object.__setattr__``), ``serialize_event`` revalida: nunca emite
+    un sobre que el schema rechace (ADV-0002-05).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -105,6 +107,12 @@ class GuardianEvent(BaseModel):
         if not isinstance(data, Mapping):
             raise ContractViolation.single("$", "el evento debe ser un objeto JSON")
         return _check_wire(_plain_envelope(data))
+
+    @classmethod
+    def model_construct(cls, _fields_set: set[str] | None = None, **values: Any) -> Self:
+        """Deshabilitado: construiría un evento sin pasar por el schema."""
+        del _fields_set, values
+        raise TypeError("GuardianEvent.model_construct no valida: usa validate_event")
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
         """Copia validada: ``update`` pasa por el schema como cualquier entrada."""
@@ -181,8 +189,12 @@ def _to_json_dict(event: GuardianEvent) -> dict[str, Any]:
 
 
 def serialize_event(event: GuardianEvent) -> bytes:
-    """JSON canónico del evento. ``parse_event(serialize_event(e)) == e``."""
-    return canonical_bytes(_to_json_dict(event))
+    """JSON canónico del evento. ``parse_event(serialize_event(e)) == e``.
+
+    Revalida contra el schema antes de emitir: un evento alterado por fuera de la API
+    lanza ``ContractViolation`` en vez de salir del proceso.
+    """
+    return canonical_bytes(_check_wire(_to_json_dict(event)))
 
 
 @cache

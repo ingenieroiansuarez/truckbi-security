@@ -5,7 +5,9 @@ de regresión de la §0. Se aplican las dos (ADV-0002-09):
 
 - absoluto: validar sostiene al menos 2 por 50 eventos/s (P1 de la §3, por 2);
 - regresión: falla si la mediana de 5 repeticiones empeora más de 10 % y su IC 95 % no
-  se superpone con el de la línea base.
+  se superpone con el de la línea base;
+- piso grueso: la mediana nunca cae por debajo de la mitad de la base, aunque las
+  muestras sean tan dispersas que el IC alcance la base (verificador, N3).
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ def test_validation_throughput_meets_threshold_and_regression_rule() -> None:
     rates = tool.measure(events=2000, reps=5)
     median = statistics.median(rates)
     assert median >= 2 * P1_EVENTS_PER_SECOND, f"mediana {median:.0f} ev/s < 2 por P1"
+    assert median >= baseline["median"] / 2, f"mediana {median:.0f} ev/s < 50 % de la base"
     assert not tool.regressed(rates, baseline), (
         f"regresión §0: mediana {median:.0f} ev/s, IC {tool.bootstrap_ci(rates)} "
         f"frente a la base {baseline['median']} ev/s, IC {baseline['ci95']}"

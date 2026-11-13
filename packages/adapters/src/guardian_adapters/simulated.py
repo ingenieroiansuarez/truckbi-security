@@ -55,7 +55,25 @@ PORT_EVENT_TYPES = frozenset(
         "maintenance.window_opened",
     }
 )
-SENSOR_EVENT_TYPES = INPUT_EVENT_TYPES - PORT_EVENT_TYPES
+# Lista cerrada: un tipo de entrada nuevo en el schema no cae por defecto en el puerto de
+# sensores (falla cerrada); ningún puerto lo emite hasta que se lo asigne aquí.
+SENSOR_EVENT_TYPES = frozenset(
+    {
+        "camera.person_detected",
+        "connectivity.cellular_lost",
+        "connectivity.gnss_lost",
+        "connectivity.restored",
+        "door.closed",
+        "door.opened",
+        "ignition.changed",
+        "motion.changed",
+        "panic.pressed",
+        "power.low_battery",
+        "power.main_lost",
+        "power.main_restored",
+        "tamper.detected",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
