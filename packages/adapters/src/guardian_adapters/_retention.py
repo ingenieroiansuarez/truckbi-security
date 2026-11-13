@@ -11,9 +11,11 @@ importa ``sqlite3`` (import-linter): recibe la conexión ya abierta.
   ``(tipo, motivo)`` y ventana; los siguientes solo suben el contador de la ventana. Al
   cerrar la ventana queda **un** resumen (schema 1.1) en el inbox, con el sobre del
   primer agregado (su ``device_id`` y su ``sequence``, que quedaron libres en el journal).
-- **Compactación.** Un latido compactado queda como lápida: conserva su huella y su
-  eslabón (la cadena y la marca de agua no cambian, ADR-0014 §10), pierde los bytes y
-  sale del replay. Su conteo y sus estados quedan en ``heartbeat_summaries``.
+- **Compactación.** La fila del latido se borra del journal; queda un tramo en
+  ``journal_gaps`` con la cadena al final del tramo y un rango por dispositivo en
+  ``compacted_ranges`` (ADR-0014 §11). Su conteo y sus estados quedan en
+  ``heartbeat_summaries``. Residual sin clave (ADV-0005-51, R23): un tramo forjado puede
+  borrar cualquier fila.
 """
 
 from __future__ import annotations

@@ -588,6 +588,29 @@ def test_summary_from_a_source_is_counted_as_forged(db: Path, clock: Clock) -> N
         assert list(store.replay()) == []
 
 
+def test_forged_summaries_of_many_devices_share_one_counter(db: Path, clock: Clock) -> None:
+    # Verificador del PR #5, N-01: el ``device_id`` lo elige quien envía (ADV-0005-13).
+    payload = {
+        "method": "nfc_pin",
+        "reason": "bad_pin",
+        "attempt_count": 1,
+        "aggregate": {
+            "count": 5,
+            "first_occurred_at": "2026-01-01T00:00:00Z",
+            "last_occurred_at": "2026-01-01T00:00:00Z",
+            "window_started_at": "2026-01-01T00:00:00Z",
+            "window_s": 600,
+        },
+    }
+    with _open(db, clock) as store:
+        for i in range(3):
+            raw = json.loads(serialize_event(failed(0, eid=600 + i)))
+            raw.update(schema_version="1.1", payload=payload, device_id=f"sim-device-{i:02d}")
+            assert store.receive(validate_event(raw)).status is S.CONFLICT
+        rows = _sql(store, "SELECT kind, device_id, dropped FROM anomaly_overflow")
+    assert rows == [("forged_summary", "*", 3)]
+
+
 def test_aggregate_that_creates_rows_without_space_is_refused(db: Path, clock: Clock) -> None:
     fill = make_event(0)
     policy = RetentionPolicy(size(fill), flood_individual_limit=1)
