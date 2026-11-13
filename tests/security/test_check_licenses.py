@@ -51,4 +51,5 @@ def test_rejected(text: str) -> None:
 
 def test_own_packages_only_with_exact_ref() -> None:
     assert tool.verdict("guardian-domain", "LicenseRef-Proprietary") is None
+    assert tool.verdict("guardian-evil", "LicenseRef-Proprietary") is not None
     assert tool.verdict("other", "LicenseRef-Proprietary") is not None

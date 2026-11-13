@@ -46,6 +46,18 @@ def bootstrap_ci(values: list[float], rounds: int = 2000) -> tuple[float, float]
     return medians[int(0.025 * rounds)], medians[int(0.975 * rounds) - 1]
 
 
+def regressed(rates: list[float], baseline: dict[str, object]) -> bool:
+    """Regla de regresión de QUALITY_GATES §0 para una métrica de throughput.
+
+    Falla si la mediana empeora más de 10 % **y** el IC 95 % no se superpone con el de
+    la línea base (para throughput, peor es menor).
+    """
+    base_median = float(baseline["median"])  # type: ignore[arg-type]
+    base_low = float(baseline["ci95"][0])  # type: ignore[index]
+    _, high = bootstrap_ci(rates)
+    return statistics.median(rates) < 0.9 * base_median and high < base_low
+
+
 def summarize(rates: list[float], events: int) -> dict[str, object]:
     low, high = bootstrap_ci(rates)
     return {

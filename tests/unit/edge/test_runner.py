@@ -155,3 +155,12 @@ def test_emit_failure_is_wrapped_with_event_path(
 
 def test_sequence_hash_of_empty_is_sha256_of_nothing() -> None:
     assert sequence_hash(()) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+def test_s06_golden_sequence_hash(s06: dict[str, Any]) -> None:
+    # ADV-0002-10 (m33): hash fijado. Si cambia el formato del hash, los IDs por semilla o la
+    # forma canónica, este valor cambia y el cambio tiene que justificarse en el PR.
+    report = run_scenario(validate_scenario(s06), replays=1)
+    assert report.sequence_hashes[0] == (
+        "144ada4210af8c0f85b7612f9e670676c02de2e53987b1315584d6eee6e72852"
+    )

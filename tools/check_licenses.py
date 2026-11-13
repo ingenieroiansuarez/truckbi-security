@@ -17,12 +17,16 @@ ALLOWED = re.compile(
     r"Mozilla Public License 2\.0 \(MPL 2\.0\))$"
 )
 COPYLEFT = re.compile(r"GPL|AGPL|LGPL|SSPL|EUPL|CC-BY-SA", re.IGNORECASE)
-OWN_PREFIX = "guardian-"
+# Solo los paquetes del workspace (ADV-0002, observación Info del adversario A/B): un
+# paquete externo que se llame ``guardian-algo`` no hereda la excepción.
+OWN_PACKAGES = frozenset(
+    {"guardian-domain", "guardian-contracts", "guardian-adapters", "guardian-edge"}
+)
 
 
 def verdict(name: str, license_text: str) -> str | None:
     """``None`` si se permite; si no, el motivo."""
-    if name.startswith(OWN_PREFIX) and license_text == "LicenseRef-Proprietary":
+    if name in OWN_PACKAGES and license_text == "LicenseRef-Proprietary":
         return None
     if COPYLEFT.search(license_text):
         return "copyleft: requiere ADR"

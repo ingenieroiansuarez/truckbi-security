@@ -36,6 +36,19 @@ def test_validate_ok_and_invalid() -> None:
     assert "$.invariants" in text
 
 
+def test_validate_missing_file_is_usage_error_but_others_are_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # ADV-0002-06: igual que ``run``, un archivo inexistente es 2 y tiene prioridad sobre 1.
+    missing = tmp_path / "S01_no_existe.json"
+    code, text = run("scenario", "validate", str(missing), str(S06), str(INVALID))
+    assert code == EXIT_USAGE
+    assert "ok:" in text
+    assert "inválido:" in text
+    assert "no existe el archivo de escenario" in capsys.readouterr().err
+    assert run("scenario", "validate", str(tmp_path))[0] == EXIT_USAGE
+
+
 def test_run_by_id_text() -> None:
     code, text = run("scenario", "run", "S06", "--scenarios-dir", str(ROOT / "scenarios"))
     assert code == EXIT_OK

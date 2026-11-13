@@ -53,8 +53,15 @@ def _print_violation(where: str, exc: ContractViolation, out: TextIO) -> None:
 
 
 def _cmd_validate(paths: Sequence[Path], out: TextIO) -> int:
+    # Un archivo inexistente es un error de uso (2), como en ``run`` (ADV-0002-06); los
+    # demás archivos se validan igual y el 2 tiene prioridad sobre el 1.
     status = EXIT_OK
+    missing = False
     for path in paths:
+        if not path.is_file():
+            print(f"error: no existe el archivo de escenario {path}", file=sys.stderr)
+            missing = True
+            continue
         try:
             scenario = load_scenario(path)
         except ContractViolation as exc:
@@ -62,7 +69,7 @@ def _cmd_validate(paths: Sequence[Path], out: TextIO) -> int:
             status = EXIT_FAILED
         else:
             print(f"ok: {path} ({scenario.id}, {len(scenario.events)} eventos)", file=out)
-    return status
+    return EXIT_USAGE if missing else status
 
 
 def _resolve(target: str, scenarios_dir: Path) -> Path:

@@ -133,3 +133,43 @@ def test_integral_float_seed_is_rejected(s06: dict[str, Any]) -> None:
     with pytest.raises(ContractViolation) as info:
         validate_scenario(data)
     assert info.value.issues[0].path == "$.seed"
+
+
+def test_payload_ints_use_the_event_bound_with_path(s06: dict[str, Any]) -> None:
+    # ADV-0002-07: validate ok implica que run no rechaza por el tope de enteros.
+    data = copy.deepcopy(s06)
+    data["events"][0] = {
+        "at_seconds": 1,
+        "event_type": "config.applied",
+        "payload": {"config_version": 2**60, "sha256": "0" * 64, "signed_by": "key-sim"},
+    }
+    with pytest.raises(ContractViolation, match="rango") as info:
+        validate_scenario(data)
+    assert info.value.issues[0].path == "$.events[0].payload.config_version"
+
+
+def test_load_reads_at_most_the_limit_plus_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s06: dict[str, Any]
+) -> None:
+    # ADV-0002-10 (m51): el tope de memoria se prueba midiendo lo leído, no solo el rechazo.
+    path = tmp_path / "S06_big.json"
+    path.write_bytes(json.dumps(s06).encode() + b" " * 4096)
+    monkeypatch.setattr(scenarios_module, "MAX_SCENARIO_BYTES", 100)
+    requested: list[int] = []
+    real_open = Path.open
+
+    def spy_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        handle = real_open(self, *args, **kwargs)
+        real_read = handle.read
+
+        def read(n: int = -1) -> bytes:
+            requested.append(n)
+            return real_read(n)  # type: ignore[no-any-return]
+
+        handle.read = read  # type: ignore[method-assign]
+        return handle
+
+    monkeypatch.setattr(Path, "open", spy_open)
+    with pytest.raises(ContractViolation, match="supera"):
+        load_scenario(path)
+    assert requested == [101]

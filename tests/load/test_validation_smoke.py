@@ -1,7 +1,11 @@
-"""L7 (humo, G19): el throughput de validación no empeora groseramente frente a la línea base.
+"""L7 (humo, G19): el throughput de validación no empeora frente a la línea base.
 
-En runner alojado el umbral es 2 veces la línea base (QUALITY_GATES §0, decisión 7 aprobada):
-falla si la mediana de 5 repeticiones cae por debajo de la mitad de la mediana guardada.
+QUALITY_GATES G19 (decisión 7 aprobada): umbrales de la §3 por 2 en runner alojado y regla
+de regresión de la §0. Se aplican las dos (ADV-0002-09):
+
+- absoluto: validar sostiene al menos 2 por 50 eventos/s (P1 de la §3, por 2);
+- regresión: falla si la mediana de 5 repeticiones empeora más de 10 % y su IC 95 % no
+  se superpone con el de la línea base.
 """
 
 from __future__ import annotations
@@ -35,12 +39,29 @@ def test_baseline_file_is_well_formed() -> None:
     assert data["binding"] is False
 
 
-def test_validation_throughput_not_below_half_of_baseline() -> None:
-    baseline = json.loads(BASELINE.read_text("utf-8"))["median"]
-    rates = _tool().measure(events=2000, reps=5)
+P1_EVENTS_PER_SECOND = 50
+
+
+def test_validation_throughput_meets_threshold_and_regression_rule() -> None:
+    tool = _tool()
+    baseline = json.loads(BASELINE.read_text("utf-8"))
+    rates = tool.measure(events=2000, reps=5)
     median = statistics.median(rates)
-    floor = baseline / 2
-    assert median >= floor, f"mediana {median:.0f} ev/s < {floor:.0f} (50 % de la base)"
+    assert median >= 2 * P1_EVENTS_PER_SECOND, f"mediana {median:.0f} ev/s < 2 por P1"
+    assert not tool.regressed(rates, baseline), (
+        f"regresión §0: mediana {median:.0f} ev/s, IC {tool.bootstrap_ci(rates)} "
+        f"frente a la base {baseline['median']} ev/s, IC {baseline['ci95']}"
+    )
+
+
+def test_regression_rule_needs_both_conditions() -> None:
+    tool = _tool()
+    base = {"median": 1000.0, "ci95": [950.0, 1050.0]}
+    assert tool.regressed([800.0, 810.0, 790.0, 805.0, 795.0], base)  # -20 %, sin solape
+    assert not tool.regressed([920.0, 930.0, 910.0, 925.0, 915.0], base)  # -8 %
+    # -15 % de mediana pero con una muestra que hace solapar el IC: no es regresión.
+    assert not tool.regressed([850.0, 860.0, 840.0, 980.0, 990.0], base)
+    assert not tool.regressed([1000.0] * 5, base)
 
 
 def test_bootstrap_ci_contains_median() -> None:

@@ -32,7 +32,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 | G12 | E2E de sistema (L5) | Playwright + httpx sobre Docker Compose | 100 % pasan | Sprint 4 (API), Sprint 5 (UI) |
 | G13 | Invariantes INV-01..07 | tests dedicados | 100 % de las invariantes vigentes pasan | Según la columna *Desde* de METODOLOGIA §9 |
 | G14 | Secretos y datos personales | gitleaks con reglas propias (`.gitleaks.toml`: PIN, UID de NFC, cédula) | 0 hallazgos | Sprint 0 |
-| G15 | SAST | bandit, semgrep (reglas `p/python`, `p/typescript`, `p/secrets`) | 0 hallazgos altos/críticos | Sprint 1 |
+| G15 | SAST | bandit, semgrep (reglas `python/lang` y `generic/secrets` del repositorio semgrep-rules fijado por commit, porque semgrep.dev no es alcanzable desde todos los entornos; `typescript` desde que exista código TS) | 0 hallazgos altos/críticos | Sprint 1 |
 | G16 | Dependencias | pip-audit, osv-scanner, `npm audit` | 0 vulnerabilidades altas/críticas sin excepción aprobada | Sprint 1 |
 | G17 | Licencias de dependencias | pip-licenses, license-checker | Solo licencias de la lista permitida (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0); GPL/AGPL requieren ADR | Sprint 1 |
 | G18 | Contratos | check-jsonschema + `tools/check-invalid-examples.sh` | Schemas válidos; ejemplos válidos y escenarios pasan; cada ejemplo inválido falla **con su error esperado** (archivo `.expect`) | Sprint 0 |

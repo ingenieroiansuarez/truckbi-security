@@ -12,11 +12,19 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from functools import cache
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Self, cast
 from uuid import UUID
 
 from jsonschema.exceptions import ValidationError as _SchemaError
-from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue, PlainSerializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    JsonValue,
+    PlainSerializer,
+    ValidationInfo,
+    model_validator,
+)
 from pydantic import ValidationError as _ModelError
 
 from guardian_contracts._json import (
@@ -64,10 +72,46 @@ FrozenPayload = Annotated[
 ]
 
 
+# Marca privada con la que ``validate_event`` avisa al modelo que el valor ya pasó la
+# frontera y el schema. Cualquier otra construcción (constructor, ``model_validate`` sin
+# esta marca, ``model_copy``) vuelve a pasar por el schema (ADV-0002-05).
+_TRUSTED = object()
+
+
+def _plain_envelope(data: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        if value is None and key in {"correlation_id", "causation_id"}:
+            continue
+        out[key] = str(value) if isinstance(value, UUID) else to_plain_json(value)
+    return out
+
+
 class GuardianEvent(BaseModel):
-    """Sobre de un evento v1 ya validado contra el schema."""
+    """Sobre de un evento v1, siempre validado contra el schema.
+
+    Se obtiene con ``validate_event`` o ``parse_event``. El constructor y ``model_copy``
+    también validan contra el schema: no existe un ``GuardianEvent`` que el schema
+    rechace, así que ``parse_event(serialize_event(e)) == e`` para todo ``e``.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _through_the_schema(cls, data: Any, info: ValidationInfo) -> Any:
+        if info.context is _TRUSTED:
+            return data
+        if not isinstance(data, Mapping):
+            raise ContractViolation.single("$", "el evento debe ser un objeto JSON")
+        return _check_wire(_plain_envelope(data))
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """Copia validada: ``update`` pasa por el schema como cualquier entrada."""
+        del deep  # el evento es inmutable en profundidad: no hay nada que copiar
+        data = _to_json_dict(self)
+        data.update(_plain_envelope(update or {}))
+        return cast(Self, validate_event(data))
 
     schema_version: str
     event_id: UUID
@@ -99,15 +143,21 @@ def _validate_schema(value: object) -> None:
         raise ContractViolation(issues)
 
 
-def validate_event(obj: object) -> GuardianEvent:
-    """Valida un objeto ya decodificado y devuelve el evento inmutable."""
+def _check_wire(obj: object) -> Any:
+    """Frontera JSON, normalización, schema y tamaño. Devuelve el valor normalizado."""
     check_json_value(obj)
     obj = normalize_integral_floats(obj)
     _validate_schema(obj)
     if len(canonical_bytes(obj)) > MAX_EVENT_BYTES:
         raise ContractViolation.single("$", f"el evento supera {MAX_EVENT_BYTES} bytes")
+    return obj
+
+
+def validate_event(obj: object) -> GuardianEvent:
+    """Valida un objeto ya decodificado y devuelve el evento inmutable."""
+    obj = _check_wire(obj)
     try:
-        return GuardianEvent.model_validate(obj)
+        return GuardianEvent.model_validate(obj, context=_TRUSTED)
     except _ModelError as exc:
         # Defensa en profundidad: si el modelo y el schema divergieran, el error sigue
         # siendo de contrato y no se filtra el valor (``include_input=False``).

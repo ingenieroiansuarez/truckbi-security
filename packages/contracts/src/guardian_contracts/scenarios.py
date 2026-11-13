@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
-from guardian_contracts._json import MAX_SCENARIO_INT, check_json_value, decode_strict
+from guardian_contracts._json import (
+    MAX_SAFE_INT,
+    MAX_SCENARIO_INT,
+    check_json_value,
+    decode_strict,
+)
 from guardian_contracts._schemas import scenario_validator
-from guardian_contracts.errors import ContractViolation
+from guardian_contracts.errors import ContractViolation, Issue
 from guardian_contracts.events import schema_issues
 
 __all__ = ["MAX_SCENARIO_BYTES", "Scenario", "ScenarioEvent", "load_scenario", "validate_scenario"]
@@ -61,13 +65,22 @@ def validate_scenario(obj: object) -> Scenario:
     issues = schema_issues(scenario_validator().iter_errors(obj))
     if issues:
         raise ContractViolation(issues)
-    data: dict[str, Any] = json.loads(json.dumps(obj))  # copia profunda desacoplada
+    data = cast(dict[str, Any], obj)
     incidents = data["expect"]["incidents"]
     if incidents["count"] < len(incidents.get("kinds", [])):
         raise ContractViolation.single(
             "$.expect.incidents", "count es menor que la cantidad de kinds declarados"
         )
     for i, e in enumerate(data["events"]):
+        # El payload se convertirá en un evento: mismo tope de enteros que los eventos,
+        # para que ``validate`` ok implique que ``run`` no lo rechaza (ADV-0002-07).
+        try:
+            check_json_value(e["payload"], MAX_SAFE_INT)
+        except ContractViolation as exc:
+            prefix = f"$.events[{i}].payload"
+            raise ContractViolation(
+                Issue(prefix + issue.path[1:], issue.message) for issue in exc.issues
+            ) from None
         # El reloj tiene resolución de 1 µs: con menos, dos eventos distintos caerían en
         # el mismo instante y saldrían en orden de archivo, no de tiempo (ADV-0002-57).
         micros = Decimal(repr(e["at_seconds"])) * _MICROS

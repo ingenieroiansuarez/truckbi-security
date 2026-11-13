@@ -20,4 +20,4 @@ Niveles: L1 unitario y de especificación, L2 integración, L3 escenario o E2E d
 | G18: el script de inválidos no da verde en falso (ADV-0001-52) | `tools/check-invalid-examples.sh` | `tests/tools/check-invalid-examples.bats` | | | |
 | G17: solo licencias permitidas | `tools/check_licenses.py` | `tests/security/test_check_licenses.py` | | | |
 | G19: línea base de validación | `tools/perf/validation_throughput.py` | `tests/load/test_validation_smoke.py` | | | `perf/baselines/validation-throughput.json` |
-| Reproducciones adversariales del PR #2 (ADV-0002-50 a 57), en verde tras las correcciones | varios | `tests/adversarial/test_adv_0002_cge.py` | | | G13 |
+| Reproducciones adversariales del PR #2 (ADV-0002-01 a 10 y 50 a 57), en verde tras las correcciones | varios | `tests/adversarial/test_adv_0002_ab.py`, `tests/adversarial/test_adv_0002_cge.py` | | | G13 |

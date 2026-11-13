@@ -42,6 +42,32 @@ def test_model_is_frozen(valid_event: Factory) -> None:
         event.sequence = 1  # type: ignore[misc]
 
 
+def test_constructor_goes_through_the_schema(valid_event: Factory) -> None:
+    # ADV-0002-05: no existe un GuardianEvent que el schema rechace.
+    good = validate_event(valid_event())
+    fields = {k: getattr(good, k) for k in GuardianEvent.model_fields}
+    assert GuardianEvent(**fields) == good  # UUID, None opcionales y payload congelado
+    with pytest.raises(ContractViolation) as info:
+        GuardianEvent(**{**fields, "sequence": -1, "tenant_id": "Nombre Apellido"})
+    assert {i.path for i in info.value.issues} == {"$.sequence", "$.tenant_id"}
+    with pytest.raises(ContractViolation, match="objeto JSON"):
+        GuardianEvent.model_validate(["no", "es", "objeto"])
+    with pytest.raises(ContractViolation):
+        GuardianEvent.model_validate({**valid_event(), "sequence": -1})
+
+
+def test_model_copy_is_validated(valid_event: Factory) -> None:
+    good = validate_event(valid_event())
+    copied = good.model_copy(update={"sequence": 9, "correlation_id": UUID(int=5, version=4)})
+    assert (copied.sequence, copied.correlation_id) == (9, UUID(int=5, version=4))
+    assert good.model_copy() == good
+    assert good.model_copy(deep=True) == good
+    with pytest.raises(ContractViolation):
+        good.model_copy(update={"sequence": -1})
+    with pytest.raises(ContractViolation):
+        good.model_copy(update={"payload": {"link": "gnss", "pin": "0" * 4}})
+
+
 @pytest.mark.parametrize("path", sorted((EXAMPLES / "valid").glob("*.json")), ids=lambda p: p.name)
 def test_every_valid_example_round_trips(path: Path) -> None:
     event = parse_event(path.read_bytes())
