@@ -20,3 +20,4 @@ Una ADR aceptada no cambia su contenido: se reemplaza con una nueva que la refer
 | [0012](0012-presupuesto-disco-y-retencion.md) | Presupuesto de disco y retención sin perder eventos críticos | Aceptado |
 | [0013](0013-validacion-de-contratos.md) | Validación de contratos en Python: el schema manda | Aceptado |
 | [0014](0014-journal-sqlite.md) | Diseño del journal local en SQLite | Propuesto |
+| [0015](0015-ci-en-runner-propio.md) | CI en un runner propio en WSL | Aceptado |

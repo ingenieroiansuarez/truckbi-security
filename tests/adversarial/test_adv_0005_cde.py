@@ -256,6 +256,13 @@ def _hide_panic_as_gap(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE compactions SET heartbeats = heartbeats + 1")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "ADV-0005-51 / R23: riesgo aceptado por ian (2026-11-14) hasta la MAC del Sprint 7. "
+        "Estricto: si pasa sin la MAC, el CI falla y hay que revisar el riesgo."
+    ),
+)
 def test_adv0005_51_forged_compaction_hides_a_panic_without_trace(db: Path) -> None:
     """Sin calcular ningún hash, un pánico del medio del journal (rodeado de eventos que no
     son latidos) desaparece del replay sin ``JournalCorrupted`` y sin ``rolled_back``.
