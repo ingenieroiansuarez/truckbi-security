@@ -54,5 +54,5 @@ Pruebas del PR B, revisión ([PR-0005](../revisiones/PR-0005.md)) y mutación: v
 
 ## Pendiente
 
-- Decisión de ian pendiente: V3-01 (degradar cuando las filas de compactación llenan el espacio general). ian decidió el 2026-11-14 la compactación (borrar filas con tramos hasta la firma del Sprint 7; ADV-0005-51 aceptado como riesgo, R23) y R-04 (un pánico en conflicto con el disco lleno solo se cuenta).
+- Decisión de ian pendiente: V3-01 (degradar cuando las filas de compactación llenan el espacio general). ian decidió el 2026-11-14 la compactación (borrar filas con tramos hasta la firma del Sprint 7; ADV-0005-51 aceptado como riesgo, R23, con su test como `xfail` estricto) y R-04 (un pánico en conflicto con el disco lleno solo se cuenta).
 - Sprint 3: el reducer debe leer `quarantined()`, `p0_conflicts()`, `budget().degraded` y `open_flood_windows()` para fijar la salud (`DEGRADED`) y ver los sabotajes agregados, según ROADMAP.
