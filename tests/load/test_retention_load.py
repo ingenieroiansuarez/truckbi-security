@@ -89,7 +89,8 @@ def test_logical_to_disk_ratio_and_compaction(tmp_path: Path) -> None:
         start = time.perf_counter()
         compacted = store.compact_heartbeats()
         elapsed = time.perf_counter() - start
-        after = store.budget().used_bytes
+        after_state = store.budget()
+        after = after_state.used_bytes
     result = {
         "heartbeats": HEARTBEATS,
         "logical_bytes": logical,
@@ -103,6 +104,8 @@ def test_logical_to_disk_ratio_and_compaction(tmp_path: Path) -> None:
     }
     print(json.dumps(result))
     assert compacted == HEARTBEATS
-    assert after == 0
+    # Solo quedan las filas de la compactación (CX-02), y son una fracción de lo liberado.
+    assert after == after_state.by_class["compaction"]
+    assert after < logical // 100, result
     # El WAL no se achica solo (sin ``journal_size_limit``): se informa aparte.
     assert result["main_per_logical"] < 4, result

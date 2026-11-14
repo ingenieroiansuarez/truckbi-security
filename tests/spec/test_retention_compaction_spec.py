@@ -7,6 +7,11 @@ conteo, primer y último latido y estados; la compactación queda registrada), A
 §10 (cadena, secuencia más alta y marca de agua) y METODOLOGIA §9 (INV-02: compactar
 latidos nunca produce eventos de seguridad; INV-04: determinismo).
 
+CX-02 (§5.5, revisión externa del PR #5): cada fila nueva de `heartbeat_summaries`,
+`journal_gaps`, `compacted_ranges` y `compactions` cuesta `ROW_BYTES` (64 B) en el bucket
+`"compaction"` de `budget().by_class`; un rango que se funde devuelve sus 64 B;
+`freed_bytes` sigue siendo el JSON canónico de los latidos borrados.
+
 Cubre: qué se compacta (solo `device.heartbeat` del journal), el valor devuelto,
 `HeartbeatSummary` campo por campo y su ventana truncada desde la época Unix, el orden de
 `heartbeat_summaries()`, `compactions()` y sus bytes liberados, lo que no cambia
@@ -45,6 +50,7 @@ ACCEPTED = ReceiptStatus.ACCEPTED
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 DEVICE = "sim-device-01"
 STATE_KEYS = {"security_state", "connectivity_state", "power_state", "health_state"}
+ROW_BYTES = 64  # §5.5 CX-02: costo de cada fila nueva que deja la compactación.
 
 
 def size(event: GuardianEvent) -> int:
@@ -340,14 +346,22 @@ def test_compaction_is_logged_with_freed_bytes(db: Path, spec: SimpleNamespace) 
         store.process_inbox()
         before = store.budget()
         assert before.by_class["telemetry"] == sum(size(e) for e in heartbeats)
+        assert before.by_class["compaction"] == 0
         store.compact_heartbeats()
         (record,) = store.compactions()
         assert record.boot_id == spec.boot_uuid(1)
         assert record.heartbeats == len(heartbeats)
         assert record.freed_bytes == sum(size(e) for e in heartbeats)
         after = store.budget()
-        assert after.used_bytes == before.used_bytes - record.freed_bytes
+        # §5.5 CX-02. Journal: hb, door, hb, panic, hb, hb, door, hb. Filas nuevas:
+        # 2 resúmenes (dos ventanas de una hora), 4 tramos de posiciones borradas
+        # ({0}, {2}, {4, 5}, {7}), 4 rangos de secuencias del dispositivo (los mismos,
+        # porque las secuencias 1, 3 y 6 siguen vivas) y 1 registro de compactación.
+        rows = 2 + 4 + 4 + 1
+        assert after.by_class["compaction"] == rows * ROW_BYTES
+        assert after.used_bytes == before.used_bytes - record.freed_bytes + rows * ROW_BYTES
         assert after.by_class["telemetry"] == 0
+        assert sum(after.by_class.values()) == after.used_bytes
 
 
 def test_compactions_record_the_boot_of_each_call(db: Path, spec: SimpleNamespace) -> None:
@@ -479,7 +493,10 @@ def test_event_that_does_not_fit_triggers_compaction_first(db: Path, spec: Simpl
         (record,) = store.compactions()
         assert record.heartbeats == 5
         assert record.freed_bytes == sum(size(e) for e in beats)
-        assert store.budget().used_bytes == size(door)
+        # §5.5 CX-02: 5 latidos seguidos de una ventana dejan 1 resumen, 1 tramo, 1 rango
+        # y 1 registro de compactación.
+        assert store.budget().by_class["compaction"] == 4 * ROW_BYTES
+        assert store.budget().used_bytes == size(door) + 4 * ROW_BYTES
         assert store.budget().refused == 0
         (summary,) = store.heartbeat_summaries()
         assert summary.count == 5
@@ -504,7 +521,9 @@ def test_refused_when_compaction_is_not_enough(db: Path, spec: SimpleNamespace) 
         assert store.receive(late).status == ReceiptStatus.REFUSED
         assert store.budget().refused == 1
         assert [r.heartbeats for r in store.compactions()] == [1]
-        assert store.budget().used_bytes == used - size(beat)
+        # §5.5 CX-02: el latido suelto deja 1 resumen, 1 tramo, 1 rango y 1 registro.
+        assert store.budget().by_class["compaction"] == 4 * ROW_BYTES
+        assert store.budget().used_bytes == used - size(beat) + 4 * ROW_BYTES
 
 
 def test_inbox_heartbeats_are_not_compacted_to_make_room(db: Path, spec: SimpleNamespace) -> None:
@@ -560,3 +579,85 @@ def test_other_type_with_a_compacted_sequence_is_sequence_reused(
         assert store.receive(door).status == ReceiptStatus.CONFLICT
         assert [a.kind for a in store.anomalies()] == ["sequence_reused"]
         assert list(store.replay()) == []
+
+
+# ---------------------------------------------------------------------------
+# §5.5 CX-02: las filas de la compactación cuentan en el presupuesto
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("merges", [True, False], ids=["range_merges", "range_apart"])
+def test_compaction_rows_cost_64_bytes_and_a_merged_range_gives_them_back(
+    db: Path, spec: SimpleNamespace, merges: bool
+) -> None:
+    """Segunda compactación en otra ventana y con un tramo de posiciones aparte (lo separa
+    un evento vivo). Si el separador es de otro dispositivo, las secuencias del rango nuevo
+    siguen a las del rango viejo y se funden: el rango no cuesta nada neto. Si el separador
+    es del mismo dispositivo, la secuencia viva entre los dos rangos impide fundirlos."""
+    a = Feed(spec)
+    b = Feed(spec, "sim-device-02", first_n=5000)
+    first = [a.heartbeat(T0), a.heartbeat(T0 + timedelta(minutes=1))]
+    separator = (b if merges else a).make("door.opened", at=T0 + timedelta(minutes=2))
+    later = [a.heartbeat(T0 + timedelta(hours=2, minutes=m)) for m in (0, 1)]
+    with _open(db, spec, 1) as store:
+        store.receive_many(first)
+        store.process_inbox()
+        assert store.compact_heartbeats() == 2
+        # 1 resumen, 1 tramo, 1 rango, 1 registro.
+        assert store.budget().by_class["compaction"] == 4 * ROW_BYTES
+        store.receive_many([separator, *later])
+        store.process_inbox()
+        before = store.budget()
+        assert store.compact_heartbeats() == 2
+        after = store.budget()
+        record = store.compactions()[-1]
+        assert record.freed_bytes == sum(size(e) for e in later)
+        # 1 resumen (ventana nueva), 1 tramo (aparte) y 1 registro; el rango nuevo cuesta
+        # 64 B salvo que se funda con el viejo, que entonces devuelve sus 64 B.
+        added = 3 + (0 if merges else 1)
+        assert after.by_class["compaction"] == before.by_class["compaction"] + added * ROW_BYTES
+        assert after.used_bytes == before.used_bytes - record.freed_bytes + added * ROW_BYTES
+        assert sum(after.by_class.values()) == after.used_bytes
+
+
+def test_endless_heartbeats_with_a_small_budget_stay_within_the_budget(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """§5.5 CX-02: sin cobrar las filas, un flujo de latidos sin fin con un presupuesto
+    chico hacía crecer la base sin límite mientras `used_bytes` volvía a cero. Con el cobro,
+    lo usado nunca pasa el espacio general y, como cada compactación deja al menos su
+    registro (que nunca se devuelve), el flujo termina en `REFUSED` en lugar de crecer."""
+    feed = Feed(spec)
+    beat_size = size(feed.heartbeat(T0))
+    feed = Feed(spec)
+    policy = _policy_for(3 * beat_size)
+    general = policy.limit(RetentionClass.CONTEXT)
+    accepted = 0
+    status = ACCEPTED
+    with _open(db, spec, 1, policy=policy) as store:
+        for hour in range(2000):
+            status = store.receive(feed.heartbeat(T0 + timedelta(hours=hour))).status
+            if status == ReceiptStatus.REFUSED:
+                break
+            assert status == ACCEPTED
+            accepted += 1
+            store.process_inbox()
+            state = store.budget()
+            assert state.used_bytes <= general
+            assert sum(state.by_class.values()) == state.used_bytes
+            assert state.by_class["compaction"] % ROW_BYTES == 0
+            # Cada registro y cada resumen es una fila que cuesta 64 B (más tramos y rangos).
+            assert state.by_class["compaction"] >= ROW_BYTES * (
+                len(store.compactions()) + len(store.heartbeat_summaries())
+            )
+        assert status == ReceiptStatus.REFUSED
+        state = store.budget()
+        assert state.refused == 1
+        assert state.used_bytes <= general
+        # Nada se pierde en silencio: cada latido aceptado está en un resumen o en el journal.
+        live = sum(1 for e in store.replay() if e.event_type == "device.heartbeat")
+        assert sum(s.count for s in store.heartbeat_summaries()) + live == accepted
+        assert sum(r.heartbeats for r in store.compactions()) == accepted - live
+        used = state.used_bytes
+    with _open(db, spec, 2, policy=policy) as store:
+        assert store.budget().used_bytes == used

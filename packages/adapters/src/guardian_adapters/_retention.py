@@ -48,6 +48,10 @@ AGGREGATED_RECEIPTS = 4096
 # Fase 1: la época del dispositivo es 0 hasta que llegue el aprovisionamiento (ADR-0011).
 DEVICE_EPOCH = 0
 ANOMALIES_BUCKET = "anomalies"
+# Filas que deja la compactación (resúmenes de latidos, tramos, rangos compactados y el
+# registro de cada llamada): cuestan ``ROW_COST`` cada una, así la compactación no hace
+# crecer la base fuera del presupuesto (revisión externa del PR #5, CX-02).
+COMPACTION_BUCKET = "compaction"
 SUMMARY_VERSION = "1.1"
 _TOTAL_AGGREGATED = "aggregated"
 _TOTAL_REFUSED = "refused"
@@ -202,6 +206,10 @@ _SQL_INSERT_COMPACTED = (
     "INSERT INTO compacted_ranges (device_id, device_epoch, low, high) VALUES (?, ?, ?, ?)"
 )
 _SQL_LAST_COMPACTION = "SELECT coalesce(max(id), 0) FROM compactions"
+_SQL_COMPACTION_ROWS = (
+    "SELECT (SELECT count(*) FROM heartbeat_summaries) + (SELECT count(*) FROM journal_gaps)"
+    " + (SELECT count(*) FROM compacted_ranges) + (SELECT count(*) FROM compactions)"
+)
 _SQL_SUMMARY_ROW = (
     "SELECT count, first_sequence, last_sequence, first_occurred_us, last_occurred_us, states "
     "FROM heartbeat_summaries WHERE device_id = ? AND device_epoch = ? AND window_start_us = ?"
@@ -339,7 +347,8 @@ def total(conn: Connection, name: str) -> int:
 
 def budget(conn: Connection, policy: RetentionPolicy) -> BudgetState:
     """Estado del presupuesto en este momento."""
-    by_class = dict.fromkeys([c.value for c in RetentionClass] + [ANOMALIES_BUCKET], 0)
+    buckets = [c.value for c in RetentionClass] + [ANOMALIES_BUCKET, COMPACTION_BUCKET]
+    by_class = dict.fromkeys(buckets, 0)
     for bucket, size in conn.execute(_SQL_USAGE).fetchall():
         by_class[str(bucket)] = int(size)
     used_bytes = sum(by_class.values())
@@ -636,6 +645,7 @@ def compact(conn: Connection, policy: RetentionPolicy, boot_id: UUID) -> int:
     """
     window_us = policy.heartbeat_window_s * _SECOND_US
     compacted = freed = 0
+    rows_before = int(conn.execute(_SQL_COMPACTION_ROWS).fetchone()[0])
     for position, epoch, raw, digest in conn.execute(_SQL_HEARTBEATS).fetchall():
         event = _readable(bytes(raw), str(digest))
         if event is None:
@@ -650,6 +660,13 @@ def compact(conn: Connection, policy: RetentionPolicy, boot_id: UUID) -> int:
         free_usage(conn, bucket_of(RetentionClass.TELEMETRY), freed)
         number = int(conn.execute(_SQL_LAST_COMPACTION).fetchone()[0]) + 1
         conn.execute(_SQL_LOG_COMPACTION, (number, str(boot_id), compacted, freed))
+        # Las filas nuevas de la compactación entran al presupuesto (CX-02). Fundir rangos
+        # puede dejar menos filas que antes: la diferencia se devuelve.
+        rows = int(conn.execute(_SQL_COMPACTION_ROWS).fetchone()[0]) - rows_before
+        if rows > 0:
+            add_usage(conn, COMPACTION_BUCKET, ROW_COST * rows)
+        elif rows < 0:
+            free_usage(conn, COMPACTION_BUCKET, -ROW_COST * rows)
     return compacted
 
 

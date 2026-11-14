@@ -41,8 +41,8 @@ La API está en [SPRINT-02-PLAN §5.4](../../sprints/SPRINT-02-PLAN.md) y el dis
   - La ventana se mide con el reloj del store.
   - Los agregados reciben `AGGREGATED`, que es un ACK.
   - Un evento que no cabe en su clase recibe `REFUSED`: no se confirma y la fuente lo conserva. Nunca se descarta en silencio.
-- **Anomalías.** Solo usan el espacio general. Un pánico en conflicto sin espacio general se cuenta en `anomaly_overflow` y no se guarda completo. Así una inundación de conflictos no llena la sub-reserva exclusiva. Esto lo decide ian (ambigüedad R-04 del especificador).
-- **Latidos.** La compactación borra la fila del latido y deja un tramo en `journal_gaps` y un rango por dispositivo (ADR-0014 §11): el disco no crece con los latidos. La marca de agua de ADR-0014 §10 cuenta los latidos de los tramos. El residual de ADV-0005-51 (sin clave, un tramo forjado borra cualquier fila) lo decide ian.
+- **Anomalías.** Solo usan el espacio general. Un pánico en conflicto sin espacio general se cuenta en `anomaly_overflow` y no se guarda completo. Así una inundación de conflictos no llena la sub-reserva exclusiva. Esto lo decide ian (ambigüedad R-04 del especificador). Decisión de ian (2026-11-14, R-04): se queda así, solo se cuenta.
+- **Latidos.** La compactación borra la fila del latido y deja un tramo en `journal_gaps` y un rango por dispositivo (ADR-0014 §11): el disco no crece con los latidos. La marca de agua de ADR-0014 §10 cuenta los latidos de los tramos. Cada fila que deja la compactación (resumen, tramo, rango y registro) cuesta 64 B en el bucket `compaction`, así un flujo de latidos sin fin no hace crecer la base fuera del presupuesto (CX-02, revisión externa del PR #5). El residual de ADV-0005-51 (sin clave, un tramo forjado borra cualquier fila) lo decide ian.
 - **Revisión adversarial.** Los cambios de contrato que salieron de la revisión (resumen en el espacio general, `sensor_ids`, resúmenes falsos, filas cobradas, tope de rangos, cuota tras reiniciar, `degraded`) están en SPRINT-02-PLAN §5.5.
 - **Fuera de este PR.**
   - Los clips llegan en el Sprint 6.

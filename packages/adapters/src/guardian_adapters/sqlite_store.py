@@ -519,6 +519,21 @@ MIGRATIONS: tuple[Migration, ...] = (
         """,
         after=_backfill_usage,
     ),
+    Migration(
+        5,
+        "compaction_usage_backfill",
+        # Una base que compactó antes de CX-02 tiene esas filas sin cobrar: se cobran a
+        # ``ROW_COST`` (64 B) antes de que un rango fundido devuelva lo suyo (CX-03).
+        """
+        INSERT INTO usage (bucket, bytes)
+        SELECT 'compaction', 64 * rows FROM (
+            SELECT (SELECT count(*) FROM heartbeat_summaries)
+                + (SELECT count(*) FROM journal_gaps)
+                + (SELECT count(*) FROM compacted_ranges)
+                + (SELECT count(*) FROM compactions) AS rows
+        ) WHERE rows > 0
+        """,
+    ),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
 
@@ -1072,18 +1087,18 @@ class SqliteEventStore:
             priority_of(event.event_type) is not Priority.P0
             or event.event_type in FLOOD_REASON_FIELD
         )
+        # ``sequence_reused`` solo ocurre con un ``(device_id, sequence)`` ya aceptado; en
+        # ``event_id_reused`` el ``device_id`` lo elige quien envía y no acota nada, así que
+        # el alcance es ``*`` (verificador del PR #3, N3), también para el desborde con el
+        # espacio general lleno (revisión externa del PR #5, CX-01).
+        scope = event.device_id if kind == "sequence_reused" else _ANY_DEVICE
         if not self._fits(RetentionClass.CONTEXT, raw):
-            conn.execute(_SQL_COUNT_OVERFLOW, (kind, event.device_id))
+            conn.execute(_SQL_COUNT_OVERFLOW, (kind, scope))
             return Receipt(event.event_id, ReceiptStatus.CONFLICT)
         if capped:
-            # ``sequence_reused`` solo ocurre con un ``(device_id, sequence)`` ya aceptado;
-            # en ``event_id_reused`` el ``device_id`` lo elige quien envía y no acota nada,
-            # así que el tope es por ``kind`` (verificador del PR #3, N3).
             if kind == "sequence_reused":
-                scope = event.device_id
                 full = conn.execute(_SQL_COUNT_ANOMALIES, (kind, scope)).fetchone()[0]
             else:
-                scope = _ANY_DEVICE
                 full = conn.execute(_SQL_COUNT_ANOMALIES_KIND, (kind,)).fetchone()[0]
             if full >= ANOMALY_FULL_LIMIT:
                 conn.execute(_SQL_COUNT_OVERFLOW, (kind, scope))

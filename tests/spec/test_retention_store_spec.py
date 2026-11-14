@@ -51,7 +51,16 @@ CONFLICT = ReceiptStatus.CONFLICT
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 DEVICE = "sim-device-01"
-BY_CLASS_KEYS = {"critical", "protected", "flood", "context", "telemetry", "anomalies"}
+# §5.4 y §5.5 (CX-02): los valores de `RetentionClass`, `"anomalies"` y `"compaction"`.
+BY_CLASS_KEYS = {
+    "critical",
+    "protected",
+    "flood",
+    "context",
+    "telemetry",
+    "anomalies",
+    "compaction",
+}
 
 
 def _aggregated() -> Any:
@@ -196,7 +205,8 @@ def test_used_bytes_are_canonical_json_bytes_by_class(db: Path, spec: SimpleName
         for event in events.values():
             assert store.receive(event).status == ACCEPTED
         state = store.budget()
-        expected = {cls: size(e) for cls, e in events.items()} | {"anomalies": 0}
+        # §5.5 CX-02: el bucket `compaction` existe y vale 0 mientras no se compacte nada.
+        expected = {cls: size(e) for cls, e in events.items()} | {"anomalies": 0, "compaction": 0}
         assert dict(state.by_class) == expected
         assert state.used_bytes == sum(expected.values())
         # Pasar del inbox al journal no cambia lo usado.
@@ -600,3 +610,206 @@ def test_ingest_counts_refused_apart_from_persisted(db: Path, spec: SimpleNamesp
         assert store.budget().refused == 3
         # El pipeline no fija si pasa lo persistido al journal: se cuentan los dos.
         assert store.inbox_pending() + store.journal_count() == 2
+
+
+# ---------------------------------------------------------------------------
+# §5.5 (CX-01): `event_id_reused` sin espacio general se cuenta con alcance "*"
+# ---------------------------------------------------------------------------
+#
+# Fuente: SPRINT-02-PLAN §5.5, "Admisión de inundaciones" (CX-01): "Con el espacio general
+# lleno, una anomalía `event_id_reused` se cuenta en `anomaly_overflow` con alcance `"*"`, no
+# por `device_id`: el `device_id` lo elige quien envía". ADR-0014 §4 nombra la tabla
+# `anomaly_overflow(kind, device_id, dropped)`. La API pública (`anomaly_overflow()` es un
+# total, `budget()` no ve esa tabla) no distingue un contador por dispositivo de uno con
+# alcance "*", así que se lee la base con `sqlite3` en modo solo lectura, con el store cerrado.
+
+ROGUE_DEVICES = 300
+
+
+def _read_only(db: Path) -> Any:
+    import sqlite3
+
+    return sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+
+
+def _overflow_rows(db: Path) -> list[tuple[str, str, int]]:
+    raw = _read_only(db)
+    try:
+        rows = raw.execute(
+            "SELECT kind, device_id, dropped FROM anomaly_overflow ORDER BY kind, device_id"
+        ).fetchall()
+    finally:
+        raw.close()
+    return [(str(k), str(d), int(n)) for k, d, n in rows]
+
+
+def _row_counts(db: Path) -> dict[str, int]:
+    """Filas por tabla, contadas en el volcado SQL (`iterdump`) para no armar SQL a mano."""
+    raw = _read_only(db)
+    try:
+        tables = [
+            str(name)
+            for (name,) in raw.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ]
+        counts = dict.fromkeys(tables, 0)
+        for line in raw.iterdump():
+            for table in tables:
+                if line.startswith(f'INSERT INTO "{table}" '):
+                    counts[table] += 1
+        return counts
+    finally:
+        raw.close()
+
+
+def _reuse_with_rogue_devices(
+    db: Path, spec: SimpleNamespace, deliveries: int
+) -> tuple[list[Any], int, int, int]:
+    """Llena el espacio general y reusa `deliveries` veces el `event_id` de un evento ya
+    aceptado, con un `device_id` nuevo cada vez (y su secuencia libre, para que el único
+    conflicto posible sea `event_id_reused`).
+
+    Devuelve los estados, el aumento de `anomaly_overflow()`, `used_bytes` antes y después."""
+    feed = Feed(spec)
+    fill = feed.many(3, "door.opened")
+    policy = _general_policy(sum(size(e) for e in fill))
+    original = fill[0]
+    statuses: list[Any] = []
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive_many(fill)
+        assert store.budget().degraded is True  # espacio general agotado
+        before_bytes = store.budget().used_bytes
+        before_overflow = store.anomaly_overflow()
+        for i in range(deliveries):
+            reused = spec.journal_event(
+                20_000 + i,
+                event_id=str(original.event_id),
+                device_id=f"rogue-{i:04d}",
+                sequence=original.sequence,
+                event_type="door.opened",
+            )
+            statuses.append(store.receive(reused).status)
+            # Cada entrega se cuenta: el total sube de a uno.
+            assert store.anomaly_overflow() == before_overflow + i + 1
+        assert store.anomalies() == []
+        after_bytes = store.budget().used_bytes
+        grew = store.anomaly_overflow() - before_overflow
+    return statuses, grew, before_bytes, after_bytes
+
+
+def test_cx01_event_id_reused_with_rogue_devices_is_conflict_and_counted(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """CX-01: cada entrega es `CONFLICT`, cada una suma 1 a `anomaly_overflow()`, no se guarda
+    ninguna anomalía y el presupuesto no se mueve."""
+    statuses, grew, before_bytes, after_bytes = _reuse_with_rogue_devices(db, spec, ROGUE_DEVICES)
+    assert statuses == [CONFLICT] * ROGUE_DEVICES
+    assert grew == ROGUE_DEVICES
+    assert after_bytes == before_bytes
+
+
+def test_cx01_event_id_reused_overflow_has_a_single_star_scope(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """CX-01: el desborde de `event_id_reused` vive en una sola fila
+    `("event_id_reused", "*", N)`; ninguna fila lleva un `device_id` elegido por la fuente."""
+    _reuse_with_rogue_devices(db, spec, ROGUE_DEVICES)
+    rows = _overflow_rows(db)
+    reused = [r for r in rows if r[0] == "event_id_reused"]
+    assert reused == [("event_id_reused", "*", ROGUE_DEVICES)]
+    assert not [r for r in rows if r[1].startswith("rogue-")]
+
+
+def test_cx01_rogue_deliveries_do_not_grow_the_database(
+    tmp_path: Path, spec: SimpleNamespace
+) -> None:
+    """CX-01 (cota observable): con el espacio general agotado, 30 o 300 entregas dejan las
+    mismas filas en cada tabla de la base; solo cambia el número `dropped`.
+
+    AMBIGÜEDAD R-18: §5.5 solo fija el alcance del contador; no dice en palabras si un
+    `CONFLICT` puede crear otras filas por `device_id` (por ejemplo en `devices`). Se lee
+    el motivo de CX-01 ("el `device_id` lo elige quien envía"; la fuente "ya no puede hacer
+    crecer la base") y ADR-0014 §4 ("nunca entra al journal"): un evento en conflicto sin
+    espacio general no deja nada por dispositivo. Se compara la cuenta de filas, no el
+    tamaño del archivo, porque SQLite reserva páginas de forma no determinista."""
+    small, large = tmp_path / "small" / "journal.db", tmp_path / "large" / "journal.db"
+    _reuse_with_rogue_devices(small, spec, ROGUE_DEVICES // 10)
+    _reuse_with_rogue_devices(large, spec, ROGUE_DEVICES)
+    assert _row_counts(large) == _row_counts(small)
+    assert [r for r in _overflow_rows(large) if r[0] == "event_id_reused"] == [
+        ("event_id_reused", "*", ROGUE_DEVICES)
+    ]
+
+
+def test_cx01_star_scope_is_shared_by_every_reused_event_id(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """CX-01: el alcance es `"*"` para el `kind`, no para cada `event_id`: reusar dos
+    `event_id` distintos, con el mismo `device_id` del original o con otro, suma en la
+    misma fila."""
+    feed = Feed(spec)
+    fill = feed.many(3, "door.opened")
+    policy = _general_policy(sum(size(e) for e in fill))
+    clashes = [
+        # Mismo dispositivo, otro contenido (otro tipo de evento).
+        spec.journal_event(
+            30_000,
+            event_id=str(fill[0].event_id),
+            device_id=fill[0].device_id,
+            sequence=fill[0].sequence,
+            event_type="ignition.changed",
+        ),
+        spec.journal_event(
+            30_001,
+            event_id=str(fill[1].event_id),
+            device_id="rogue-a",
+            sequence=fill[1].sequence,
+            event_type="door.opened",
+        ),
+        spec.journal_event(
+            30_002,
+            event_id=str(fill[1].event_id),
+            device_id="rogue-b",
+            sequence=fill[1].sequence,
+            event_type="door.opened",
+        ),
+    ]
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive_many(fill)
+        overflow = store.anomaly_overflow()
+        assert _statuses(store.receive_many(clashes)) == [CONFLICT] * 3
+        assert store.anomaly_overflow() == overflow + 3
+        assert store.anomalies() == []
+    rows = _overflow_rows(db)
+    assert [r for r in rows if r[0] == "event_id_reused"] == [("event_id_reused", "*", 3)]
+    assert not [r for r in rows if r[1] in {"rogue-a", "rogue-b"}]
+
+
+def test_cx01_sequence_reused_keeps_its_device_scope(db: Path, spec: SimpleNamespace) -> None:
+    """CX-01 cambia solo `event_id_reused` (y §5.5 suma `forged_summary`); `sequence_reused`
+    no cambia de alcance.
+
+    AMBIGÜEDAD R-19: §5.5 no dice en palabras el alcance del desborde de `sequence_reused`.
+    Se toma ADR-0014 §4 ("el tope de `event_id_reused` es por `kind`; el de
+    `sequence_reused`, por dispositivo", y la tabla `anomaly_overflow(kind, device_id,
+    dropped)`): sin espacio general, cada dispositivo tiene su propia fila y ninguna es
+    `"*"`. Un `sequence_reused` exige una secuencia ya aceptada del dispositivo, así que la
+    fuente no puede inventar dispositivos sin pagar espacio."""
+    first = Feed(spec, device_id=DEVICE)
+    second = Feed(spec, device_id="sim-device-02", first_n=1_000)
+    fill = [*first.many(2, "door.opened"), *second.many(2, "door.opened")]
+    policy = _general_policy(sum(size(e) for e in fill))
+    clashes = [
+        spec.journal_event(40_000, sequence=0, device_id=DEVICE, event_type="door.opened"),
+        spec.journal_event(40_001, sequence=1, device_id=DEVICE, event_type="door.opened"),
+        spec.journal_event(40_002, sequence=0, device_id="sim-device-02", event_type="door.opened"),
+    ]
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive_many(fill)
+        overflow = store.anomaly_overflow()
+        assert _statuses(store.receive_many(clashes)) == [CONFLICT] * 3
+        assert store.anomaly_overflow() == overflow + 3
+        assert store.anomalies() == []
+    rows = [r for r in _overflow_rows(db) if r[0] == "sequence_reused"]
+    assert rows == [("sequence_reused", DEVICE, 2), ("sequence_reused", "sim-device-02", 1)]
