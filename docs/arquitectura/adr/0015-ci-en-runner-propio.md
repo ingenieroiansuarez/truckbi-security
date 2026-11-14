@@ -31,6 +31,7 @@ Dónde corren los jobs es una variable, no una edición de los workflows: volver
 - Si el PC está apagado o WSL se detuvo, los jobs quedan **en cola** (no en rojo). En ese caso, encender el PC o borrar `CI_RUNNER` para volver a GitHub.
 - El runner ejecuta lo que traiga cualquier rama, en el PC de ian. Esto es aceptable mientras el repo sea privado y con un solo autor. **Se vuelve a revisar el día que el repo acepte PR de otra persona.**
 - La carga (G19) sigue siendo orientativa: la máquina de referencia (U-11) sigue sin definir, y este PC tampoco lo es.
+- En el PC, G19 corrió a la vez que los otros 8 jobs y falló dos veces por contención (822 y 878 ev/s frente a la base de 1375). Pasó cuando corrió solo. Por eso el job `load` espera a los demás (`needs` con `if: !cancelled()`), y corre aunque alguno falle. No se cambió ni la base ni el umbral.
 - Las herramientas que el CI baja con versión fijada (uv, Python, bats con lockfile y la imagen de gitleaks) son las mismas en los dos lados. Lo que no está fijado es lo del sistema: git, Docker y Node del host.
 
 ## Cómo se verifica

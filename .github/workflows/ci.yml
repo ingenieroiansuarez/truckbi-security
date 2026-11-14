@@ -199,6 +199,11 @@ jobs:
   load:
     name: G19 carga del journal (P1 de humo, P2) y validación
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # G19 mide throughput: en el runner propio los jobs comparten la máquina, así que
+    # espera a que terminen los demás para medir sin contención (ADR-0015). Corre
+    # aunque alguno falle; solo se omite si el run se cancela.
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools]
+    if: ${{ !cancelled() }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

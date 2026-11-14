@@ -6,7 +6,7 @@ La decisión está en [ADR-0015](../arquitectura/adr/0015-ci-en-runner-propio.md
 
 - Distribución: `Ubuntu-24.04` en WSL2, con `systemd=true` y el usuario `runner` (en los grupos `sudo` y `docker`).
 - La misma distribución tiene los runners de otro repositorio (`helio-wsl-01` y `helio-wsl-02`). Los de este repo van en directorios aparte, `~/truckbi-runner-NN`, y se registran solo en `ingenieroiansuarez/truckbi-security`.
-- Hay varios runners porque el CI tiene jobs en paralelo, y un solo runner los ejecutaría uno detrás de otro.
+- Hay varios runners porque el CI tiene jobs en paralelo, y un solo runner los ejecutaría uno detrás de otro. La excepción es G19 (carga): espera a que terminen los demás para medir throughput sin contención.
 
 ## Requisitos de la distribución (una vez)
 
