@@ -54,5 +54,5 @@ Pruebas del PR B, revisión ([PR-0005](../revisiones/PR-0005.md)) y mutación: v
 
 ## Pendiente
 
-- Decisiones de ian en el PR #5: diseño de la compactación (tramos, implementado y recomendado, o lápidas con huella; ADV-0005-51) y R-04 (pánico en conflicto con el disco lleno).
+- Decisiones de ian pendientes: diseño de la compactación (tramos, implementado y recomendado, o lápidas con huella; ADV-0005-51) y V3-01 (degradar cuando las filas de compactación llenan el espacio general). R-04 la decidió ian el 2026-11-14: un pánico en conflicto con el disco lleno solo se cuenta, como está implementado.
 - Sprint 3: el reducer debe leer `quarantined()`, `p0_conflicts()`, `budget().degraded` y `open_flood_windows()` para fijar la salud (`DEGRADED`) y ver los sabotajes agregados, según ROADMAP.
