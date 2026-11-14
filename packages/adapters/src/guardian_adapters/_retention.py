@@ -26,7 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from uuid import UUID, uuid5
 
 from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
@@ -354,6 +354,11 @@ _LIMIT_OF = {
 _LIMITS = (RetentionClass.CONTEXT, RetentionClass.PROTECTED, RetentionClass.CRITICAL)
 
 
+def _limit(policy: RetentionPolicy, cls: RetentionClass) -> int:
+    """Límite de ``cls`` cuando hay presupuesto: con presupuesto, todos lo tienen."""
+    return cast("int", policy.limit(cls))
+
+
 def _short(policy: RetentionPolicy, cls: RetentionClass, used_bytes: int, size: int) -> bool:
     """¿Un evento de ``size`` bytes con el límite de ``cls`` sigue sin caber?"""
     limit = policy.limit(cls)
@@ -377,18 +382,18 @@ def count_admitted(
 
     Prueba que había lugar para ese tamaño en su límite, después de la compactación de la
     admisión: el rechazo guardado de ese límite que no pasa de ``size`` se borra (V8-01).
-    En un límite más alto se borra solo si el rechazo cabe también después de esta
-    entrada, que ocupó lugar (V9-01). Sin presupuesto, entrar no prueba nada (V9-02)."""
+    En un límite más alto se borra solo si la reserva entre los dos límites alcanza para
+    el rechazo: el espacio de abajo no la puede ocupar, así que el rechazo cabe aunque
+    después se llene (V9-01, verificadores 9 y 10). Sin presupuesto, entrar no prueba nada
+    (V9-02)."""
     limit_cls = _LIMIT_OF[cls]
-    if policy.limit(limit_cls) is None:
+    own = policy.limit(limit_cls)
+    if own is None:
         return
-    after = used(conn)
     for higher in _LIMITS[_LIMITS.index(limit_cls) :]:
         name = _REFUSED_BYTES.format(higher.value)
         stored = total(conn, name)
-        if not 0 < stored <= size:
-            continue
-        if higher is limit_cls or not _short(policy, higher, after, stored):
+        if 0 < stored <= size and (higher is limit_cls or own + stored <= _limit(policy, higher)):
             conn.execute(_SQL_SET_TOTAL, (name, 0))
 
 

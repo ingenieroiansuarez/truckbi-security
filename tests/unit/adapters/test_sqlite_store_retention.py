@@ -1201,10 +1201,10 @@ def _stored(conn: sqlite3.Connection) -> list[int]:
 
 def test_admission_clears_refusals_it_proves_and_only_upward() -> None:
     # V8-01: lo que entra prueba lugar para su tamaño en su límite. Hacia arriba solo
-    # borra si el rechazo cabe también después de la entrada (V9-01); nunca hacia abajo.
+    # borra si la reserva entre los dos límites alcanza para el rechazo (V9-01): el espacio
+    # de abajo no la puede ocupar. Nunca hacia abajo.
     policy = RetentionPolicy(1000, 300, 100)  # general 700, protegido 900, crítico 1000
     conn = _totals_conn()
-    conn.execute("INSERT INTO usage VALUES ('context', 600)")
     for cls in (RetentionClass.CONTEXT, RetentionClass.PROTECTED, RetentionClass.CRITICAL):
         _retention.count_refused(conn, cls, 300)
     _retention.count_admitted(conn, policy, RetentionClass.CRITICAL, 1000)
@@ -1213,16 +1213,18 @@ def test_admission_clears_refusals_it_proves_and_only_upward() -> None:
     assert _stored(conn) == [300, 300, 0]  # más chico que lo guardado: no borra
     _retention.count_admitted(conn, policy, RetentionClass.PROTECTED, 300)
     assert _stored(conn) == [300, 0, 0]  # su límite: borra
-    _retention.count_refused(conn, RetentionClass.PROTECTED, 300)
+    _retention.count_refused(conn, RetentionClass.PROTECTED, 200)
     _retention.count_refused(conn, RetentionClass.CRITICAL, 300)
     _retention.count_admitted(conn, policy, RetentionClass.TELEMETRY, 300)
-    # 600 + 300 cabe justo en protegido (900) y en crítico: borra hacia arriba.
+    # Reservas sobre el general: protegido 200 (alcanza para 200), crítico 300 (para 300).
     assert _stored(conn) == [0, 0, 0]
     for cls in (RetentionClass.CONTEXT, RetentionClass.PROTECTED, RetentionClass.CRITICAL):
         _retention.count_refused(conn, cls, 300)
-    conn.execute("UPDATE usage SET bytes = 601")
     _retention.count_admitted(conn, policy, RetentionClass.CONTEXT, 300)
-    assert _stored(conn) == [0, 300, 0]  # V9-01: el P0 protegido no cabe tras la entrada
+    assert _stored(conn) == [0, 300, 0]  # V9-01: 200 B de reserva no alcanzan para 300
+    _retention.count_refused(conn, RetentionClass.CRITICAL, 101)
+    _retention.count_admitted(conn, policy, RetentionClass.PROTECTED, 300)
+    assert _stored(conn) == [0, 0, 101]  # 100 B de reserva crítica no alcanzan para 101
 
 
 def test_admission_without_a_budget_erases_nothing() -> None:

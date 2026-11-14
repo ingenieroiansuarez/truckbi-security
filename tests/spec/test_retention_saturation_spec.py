@@ -1,4 +1,4 @@
-"""Especificación de `budget().degraded` cuando el store está saturado (V3-01 a V9-01).
+"""Especificación de `budget().degraded` cuando el store está saturado (V3-01 a V10).
 
 Fuente: SPRINT-02-PLAN §5.5, punto `budget().degraded`, sub-punto "saturado" (decisión de
 ian del 2026-11-14, reescrito por V6-01, V7-01, V8-01 y V9-01), y los problemas de
@@ -10,7 +10,9 @@ tapaba el rechazo del latido con un `REFUSED` propio de 64 B y después fundía 
 `verificador-8.md` (V8-01: un latido del mismo tamaño entraba gracias a la compactación de la
 admisión y `degraded` seguía en `True`; V8-02: "o si el guardado ya cabe" no se alcanzaba) y
 `verificador-9.md` (V9-01: un evento del general borraba el rechazo de un P0 y ocupaba el
-lugar que el P0 necesitaba; V9-02: sin presupuesto, entrar borraba lo guardado).
+lugar que el P0 necesitaba; V9-02: sin presupuesto, entrar borraba lo guardado) y
+`verificador-10.md` (V9-01 sin verificar: un `tamper.detected` borraba el rechazo de un
+pánico que todavía cabía y otros llenaban después el lugar).
 
 Contrato que se especifica, frase por frase:
 
@@ -25,9 +27,13 @@ Contrato que se especifica, frase por frase:
 - C2b (Cuándo se borra). Cuando entra un evento de tamaño mayor o igual al guardado: un
   `ACCEPTED` de su JSON, o un `AGGREGATED` que cobra filas nuevas, por el tamaño de esas
   filas (nunca por su JSON), después de la compactación que hace la admisión (V8-01). Se
-  borra el rechazo guardado de su límite. En un límite más alto (general → `protected` →
-  `critical`) se borra solo si el rechazo guardado cabe también después de esta entrada,
-  porque la entrada ocupó lugar (V9-01). Los de límites más bajos no se borran nunca. Sin
+  borra el rechazo guardado de su límite, sin importar cuánto lugar deja la entrada (S-23,
+  con el residual V10-01). En un límite más alto (general → `protected` → `critical`) se
+  borra solo si la reserva entre los dos límites alcanza para el rechazo guardado:
+  `limit(propio) + tamaño ≤ limit(alto)`. Lo que entra al límite de abajo nunca ocupa esa
+  reserva, así que el rechazo cabe aunque después se llene (V9-01, verificadores 9 y 10).
+  Hacia arriba se evalúa con el presupuesto vigente (S-22). Los de límites más bajos no se
+  borran nunca. Sin
   presupuesto (`total_bytes=None`) entrar no borra nada (V9-02). Un agregado de un emisor
   externo cobra filas de 64 B, que no borran el rechazo de un latido; un evento suyo
   `ACCEPTED` (por ejemplo un `tamper.detected` de hasta 499 B, S-20) solo entra si había
@@ -53,7 +59,8 @@ ninguna ventana de inundación tiene un resumen pendiente (salvo donde se indica
 Las ambigüedades se marcan con `AMBIGÜEDAD S-NN` y se listan en
 `docs/revisiones/PR-0005/especificador-ronda-6.md` (S-01 a S-09),
 `especificador-ronda-7.md` (S-10 a S-14), `especificador-ronda-8.md` (S-15 a S-18) y
-`especificador-ronda-9.md` (S-19 a S-21) y `especificador-ronda-10.md` (S-22 en adelante).
+`especificador-ronda-9.md` (S-19 a S-21), `especificador-ronda-10.md` (S-22 a S-24) y
+`especificador-ronda-11.md` (S-25 en adelante).
 Escrito por el especificador desde la documentación, sin mirar la implementación.
 """
 
@@ -636,8 +643,14 @@ def test_a_p0_entry_never_erases_downward(
     `config.applied` (protected) y un `panic.pressed` (critical). Entra un P0 más grande que
     los tres.
 
-    - Un `protected` que entra borra protected y critical, no el general.
-    - Un `critical` que entra borra solo critical: el protected y el general siguen."""
+    - Un `protected` que entra borra protected y, como la reserva crítica de ese momento
+      alcanza para el pánico (`limit(protected) + pánico ≤ limit(critical)`), critical; no
+      el general.
+    - Un `critical` que entra borra solo critical: el protected y el general siguen.
+
+    Ronda 11: con la regla de la reserva, `roomy` lleva una reserva crítica de 1000 B; con
+    reserva crítica 0 el protected que entra ya no borraría el critical (lo prueba
+    `test_upward_erase_needs_the_reserve_between_the_limits`)."""
     feed = Feed(spec)
     fill = feed.make("door.opened")
     general_event = feed.make("ignition.changed")
@@ -651,7 +664,9 @@ def test_a_p0_entry_never_erases_downward(
         for event in (general_event, protected_event, critical_event):
             assert store.receive(event).status == REFUSED
         _assert_saturated(store, start)
-    roomy = _policy(size(fill) + 2000)
+    roomy = _policy(size(fill) + 2000, critical=1000)
+    gap = _limit(roomy, "panic.pressed") - _limit(roomy, "config.applied")
+    assert gap >= size(critical_event)  # la reserva protected→critical alcanza
     with _open(db, spec, 2, policy=roomy) as store:
         assert store.receive(entering).status == ACCEPTED
     used = size(fill) + size(entering)
@@ -833,7 +848,7 @@ def test_aggregated_tamper_erases_by_its_rows_not_its_json(db: Path, spec: Simpl
     [
         ("own_heartbeat", 50, False),
         ("external_tamper", 50, False),
-        ("own_heartbeat", 200, True),
+        ("own_heartbeat", 200, True),  # el pánico cabe después: no marca (calculado)
         ("external_tamper", 200, True),
     ],
     ids=[
@@ -846,13 +861,15 @@ def test_aggregated_tamper_erases_by_its_rows_not_its_json(db: Path, spec: Simpl
 def test_general_entry_erases_a_p0_refusal_only_if_it_still_fits(
     db: Path, spec: SimpleNamespace, entering_kind: str, reserve: int, erased: bool
 ) -> None:
-    """V9-01 (C2b "en un límite más alto se borra solo si el rechazo guardado cabe también
-    después de esta entrada"). Los latidos del inbox llenan el espacio y un `panic.pressed`
-    sale `REFUSED`. Entra, porque la admisión compacta, un evento del general más grande que
-    el pánico: un latido propio o un `tamper.detected` externo. Con una reserva P0 más chica
-    que el pánico, después de la entrada el pánico no cabe: no se borra, sigue saturado y un
-    reintento del pánico sale `REFUSED`. Con una reserva que deja lugar, se borra y el
-    reintento entra."""
+    """V9-01, variante de un solo evento. Los latidos del inbox llenan el espacio y un
+    `panic.pressed` sale `REFUSED`. Entra, porque la admisión compacta, un evento del general
+    más grande que el pánico: un latido propio o un `tamper.detected` externo. Las dos
+    reservas (50 y 200 B) son más chicas que el pánico, así que con la regla de la ronda 11
+    ninguna borra (C2b). Con 50 B el pánico no cabe después de la entrada: sigue saturado y
+    un reintento sale `REFUSED`. Con 200 B cabe: el cálculo no marca (`erased` se lee
+    "cabe después", el nombre viene de la ronda 10) y el reintento entra. El caso del
+    espacio que se llena después lo prueba
+    `test_external_tampers_fill_the_room_of_a_p0_refusal_that_still_fitted`."""
     feed = Feed(spec)
     beats = [feed.make("device.heartbeat", at=T0 + timedelta(minutes=m)) for m in range(2)]
     panic = feed.make("panic.pressed")
@@ -885,6 +902,123 @@ def test_general_entry_erases_a_p0_refusal_only_if_it_still_fits(
             _assert_saturated(store, policy)
         retry = feed.make("panic.pressed")
         assert store.receive(retry).status == (ACCEPTED if erased else REFUSED)
+
+
+@pytest.mark.parametrize("reserve", [0, 100], ids=["no_reserve", "reserve_100"])
+def test_external_tampers_fill_the_room_of_a_p0_refusal_that_still_fitted(
+    db: Path, spec: SimpleNamespace, reserve: int
+) -> None:
+    """V9-01 según el verificador 10: el primer `tamper.detected` externo entra cuando la
+    compactación dejó mucho lugar y el pánico rechazado todavía cabía después de la entrada.
+    Los siguientes, de sensores nuevos, llenan el espacio general hasta que el pánico ya no
+    cabe. Con una reserva P0 más chica que el pánico, la reserva no alcanza para él (C2b),
+    así que el primer tamper no lo borró: `degraded` no queda en `False` y el reintento del
+    pánico sale `REFUSED`."""
+    feed = Feed(spec)
+    beats = [feed.make("device.heartbeat", at=T0 + timedelta(minutes=m)) for m in range(4)]
+    panic = feed.make("panic.pressed")
+    attacker = Feed(spec, LONG_DEVICE, first_n=70_000)
+    tampers = [
+        attacker.make(
+            "tamper.detected",
+            {"sensor_id": LONG_SENSOR[:-1] + str(i), "kind": "camera_occluded"},
+        )
+        for i in range(3)
+    ]
+    assert len({t.payload["sensor_id"] for t in tampers}) == 3
+    in_inbox = sum(size(e) for e in beats)
+    general = in_inbox + 50
+    policy = _policy(general, p0_reserve=reserve)
+    critical_limit = _limit(policy, "panic.pressed")
+    assert reserve < size(panic)
+    assert in_inbox + size(panic) > critical_limit
+    first_after = ONE_BEAT_ROWS + size(tampers[0])
+    assert in_inbox + size(tampers[0]) > general  # entra solo porque la admisión compacta
+    assert first_after + size(panic) <= critical_limit  # el pánico cabía después del primero
+    final = ONE_BEAT_ROWS + sum(size(t) for t in tampers)
+    assert final < general < final + size(panic) - reserve + 1  # al final ya no cabe
+    with _open(db, spec, 1, policy=policy) as store:
+        assert [r.status for r in store.receive_many(beats)] == [ACCEPTED] * 4
+        assert store.receive(panic).status == REFUSED
+        store.process_inbox()
+        _assert_saturated(store, policy)
+        assert store.receive(tampers[0]).status == ACCEPTED
+        assert [r.heartbeats for r in store.compactions()] == [4]
+        assert store.budget().used_bytes == first_after
+        assert store.budget().degraded is False  # el pánico cabe hoy (cálculo)
+        for tamper in tampers[1:]:
+            assert store.receive(tamper).status == ACCEPTED
+        assert store.budget().used_bytes == final
+        assert final + size(panic) > critical_limit
+        _assert_saturated(store, policy)
+        retry = feed.make("panic.pressed")
+        assert store.receive(retry).status == REFUSED
+        _assert_saturated(store, policy)
+
+
+@pytest.mark.parametrize(
+    ("pair", "gap_minus"),
+    [
+        ("general_to_critical", 0),
+        ("general_to_critical", 1),
+        ("general_to_protected", 0),
+        ("general_to_protected", 1),
+        ("protected_to_critical", 0),  # S-24
+        ("protected_to_critical", 1),
+    ],
+    ids=[
+        "general_to_critical-exact",
+        "general_to_critical-one_byte_short",
+        "general_to_protected-exact",
+        "general_to_protected-one_byte_short",
+        "protected_to_critical-exact",
+        "protected_to_critical-one_byte_short",
+    ],
+)
+def test_upward_erase_needs_the_reserve_between_the_limits(
+    db: Path, spec: SimpleNamespace, pair: str, gap_minus: int
+) -> None:
+    """C2b "en un límite más alto se borra solo si `limit(propio) + tamaño ≤ limit(alto)`",
+    en el borde: con la reserva entre los dos límites exactamente igual al rechazo guardado
+    se borra; con 1 B menos, no. El rechazo se guarda con un presupuesto chico; el evento
+    entra con un presupuesto amplio que fija la reserva del caso; un presupuesto de prueba al
+    reabrir (lo borrado no vuelve, S-22) muestra si quedó guardado."""
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    stored_type = "config.applied" if pair == "general_to_protected" else "panic.pressed"
+    stored = feed.make(stored_type)
+    entering_type = (
+        "maintenance.window_opened" if pair == "protected_to_critical" else ("device.heartbeat")
+    )
+    entering = feed.make(entering_type)
+    assert size(entering) >= size(stored)
+    start = _policy(size(fill) + 10, p0_reserve=100, critical=50)
+    with _open(db, spec, 1, policy=start) as store:
+        store.receive(fill)
+        assert store.receive(stored).status == REFUSED
+        _assert_saturated(store, start)
+    gap = size(stored) - gap_minus
+    general = size(fill) + 2000
+    if pair == "general_to_critical":
+        mid = _policy(general, p0_reserve=gap, critical=0)  # critical = total = general + gap
+        own, high = "device.heartbeat", "panic.pressed"
+    elif pair == "general_to_protected":
+        mid = _policy(general, p0_reserve=gap + 100, critical=100)
+        own, high = "device.heartbeat", "config.applied"
+    else:
+        mid = _policy(general, p0_reserve=gap + 1000, critical=gap)
+        own, high = "maintenance.window_opened", "panic.pressed"
+    assert _limit(mid, high) - _limit(mid, own) == gap
+    with _open(db, spec, 2, policy=mid) as store:
+        assert store.receive(entering).status == ACCEPTED
+        assert store.budget().degraded is False  # con este presupuesto todo cabe
+    used = size(fill) + size(entering)
+    probe = RetentionPolicy(total_bytes=used + 10)  # sin reservas: el guardado no cabría
+    assert used + size(stored) > _limit(probe, stored_type)
+    with _open(db, spec, 3, policy=probe) as store:
+        assert store.budget().used_bytes == used
+        assert store.budget().used_bytes < _general(probe)
+        assert store.budget().degraded is (gap_minus == 1)
 
 
 def test_entries_without_a_budget_erase_nothing(db: Path, spec: SimpleNamespace) -> None:
