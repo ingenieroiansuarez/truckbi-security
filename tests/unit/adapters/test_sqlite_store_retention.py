@@ -1084,3 +1084,221 @@ def test_readers_translate_sqlite_errors(db: Path, clock: Clock) -> None:
 def test_budget_classes_are_the_retention_classes_and_anomalies() -> None:
     assert _retention.bucket_of(RetentionClass.FLOOD) == "flood"
     assert _retention.ANOMALIES_BUCKET == "anomalies"
+
+
+# ---------- saturación (V3-01) ----------
+
+
+def _big(seq: int) -> GuardianEvent:
+    return make_event(seq, device_id="sim-device-" + "x" * 40)
+
+
+def test_saturation_lasts_while_the_refused_size_does_not_fit(db: Path, clock: Clock) -> None:
+    one = size(make_event(0))
+    big = size(_big(1))
+    assert big > one + 10
+    with _open(db, clock, RetentionPolicy(2 * one + 10)) as store:
+        assert store.receive(make_event(0)).status is S.ACCEPTED
+        assert store.budget().degraded is False
+        assert store.receive(_big(1)).status is S.REFUSED
+        saturated = store.budget()
+        # Un evento que entra no apaga la marca: el grande sigue sin caber (V6-01).
+        assert store.receive(make_event(1)).status is S.ACCEPTED
+        still = store.budget()
+    assert saturated.used_bytes == one < 2 * one + 10
+    assert saturated.degraded is True
+    assert (still.used_bytes, still.degraded) == (2 * one, True)
+    # Con más presupuesto el grande cabría: la marca se apaga sola al reabrir.
+    with _open(db, clock, RetentionPolicy(2 * one + big)) as store:
+        assert store.budget().degraded is False
+    with _open(db, clock, RetentionPolicy(2 * one + big - 1)) as store:
+        assert store.budget().degraded is True
+
+
+def test_saturation_survives_a_reopen(db: Path, clock: Clock) -> None:
+    one = size(make_event(0))
+    policy = RetentionPolicy(2 * one + 10)
+    with _open(db, clock, policy) as store:
+        store.receive(make_event(0))
+        assert store.receive(_big(1)).status is S.REFUSED
+    with _open(db, clock, policy) as store:
+        assert store.budget().degraded is True
+
+
+def test_accepted_p0_does_not_clear_saturation(db: Path, clock: Clock) -> None:
+    one = size(make_event(0))
+    policy = _budget(one + 10, 0, size(panic(0)))
+    with _open(db, clock, policy) as store:
+        assert store.receive(make_event(0)).status is S.ACCEPTED
+        assert store.receive(_big(1)).status is S.REFUSED
+        assert store.receive(panic(1)).status is S.ACCEPTED
+        state = store.budget()
+    assert state.used_bytes == one + size(panic(1))
+    assert state.degraded is True
+
+
+def test_aggregates_that_open_and_merge_ranges_keep_saturation(db: Path, clock: Clock) -> None:
+    # V6-01: abrir un rango (+64 B) y fundirlo (-64 B) no libera espacio; ``degraded`` no
+    # debe apagarse mientras el evento rechazado siga sin caber.
+    one = size(make_event(0))
+    general = one + size(failed(1)) + _retention.ROW_COST + 5
+    with _open(db, clock, RetentionPolicy(general, flood_individual_limit=1)) as store:
+        assert store.receive(make_event(0)).status is S.ACCEPTED
+        assert store.receive(failed(1)).status is S.ACCEPTED  # el uno a uno de la ventana
+        assert store.receive(_big(2)).status is S.REFUSED
+        states = []
+        for seq in (2, 4, 3):  # extiende, abre un rango nuevo, lo funde
+            assert store.receive(failed(seq)).status is S.AGGREGATED
+            states.append(store.budget())
+    assert [s.by_class["flood"] - size(failed(1)) for s in states] == [0, 64, 0]
+    assert [s.degraded for s in states] == [True, True, True]
+
+
+def _totals_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE totals (name TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT")
+    conn.execute("CREATE TABLE usage (bucket TEXT PRIMARY KEY, bytes INTEGER NOT NULL) STRICT")
+    return conn
+
+
+def test_saturation_uses_the_limit_of_the_refused_class() -> None:
+    policy = RetentionPolicy(1000, 300, 100)  # general 700, protegido 900, crítico 1000
+    cases = [
+        (RetentionClass.CONTEXT, 700),
+        (RetentionClass.TELEMETRY, 700),
+        (RetentionClass.FLOOD, 700),
+        (RetentionClass.PROTECTED, 900),
+        (RetentionClass.CRITICAL, 1000),
+    ]
+    for cls, limit in cases:
+        conn = _totals_conn()
+        assert _retention._saturated(conn, policy, 0) is False  # sin rechazo guardado
+        _retention.count_refused(conn, cls, 1)
+        assert _retention._saturated(conn, policy, limit - 1) is False, cls
+        assert _retention._saturated(conn, policy, limit) is True, cls
+        assert _retention._saturated(conn, RetentionPolicy(), 10**9) is False  # sin límite
+        assert _retention.total(conn, "refused") == 1
+
+
+def test_small_refusal_does_not_hide_a_bigger_one() -> None:
+    # V7-01: un rechazo chico (un rango de 64 B de un emisor externo) no reemplaza al de un
+    # latido; uno más grande sí.
+    conn = _totals_conn()
+    _retention.count_refused(conn, RetentionClass.CONTEXT, 495)
+    _retention.count_refused(conn, RetentionClass.FLOOD, 64)
+    assert _retention.total(conn, "refused_bytes_context") == 495
+    _retention.count_refused(conn, RetentionClass.TELEMETRY, 500)
+    assert _retention.total(conn, "refused_bytes_context") == 500
+    assert _retention.total(conn, "refused_bytes_protected") == 0
+    assert _retention.total(conn, "refused") == 3
+
+
+def _stored(conn: sqlite3.Connection) -> list[int]:
+    return [
+        _retention.total(conn, f"refused_bytes_{c}") for c in ("context", "protected", "critical")
+    ]
+
+
+def test_admission_clears_refusals_it_proves_and_only_upward() -> None:
+    # V8-01: lo que entra prueba lugar para su tamaño en su límite. Hacia arriba solo
+    # borra si el rechazo cabe también después de la entrada (V9-01); nunca hacia abajo.
+    policy = RetentionPolicy(1000, 300, 100)  # general 700, protegido 900, crítico 1000
+    conn = _totals_conn()
+    conn.execute("INSERT INTO usage VALUES ('context', 600)")
+    for cls in (RetentionClass.CONTEXT, RetentionClass.PROTECTED, RetentionClass.CRITICAL):
+        _retention.count_refused(conn, cls, 300)
+    _retention.count_admitted(conn, policy, RetentionClass.CRITICAL, 1000)
+    assert _stored(conn) == [300, 300, 0]  # un P0 no prueba lugar en los límites bajos
+    _retention.count_admitted(conn, policy, RetentionClass.FLOOD, 299)
+    assert _stored(conn) == [300, 300, 0]  # más chico que lo guardado: no borra
+    _retention.count_admitted(conn, policy, RetentionClass.PROTECTED, 300)
+    assert _stored(conn) == [300, 0, 0]  # su límite: borra
+    _retention.count_refused(conn, RetentionClass.PROTECTED, 300)
+    _retention.count_refused(conn, RetentionClass.CRITICAL, 300)
+    _retention.count_admitted(conn, policy, RetentionClass.TELEMETRY, 300)
+    # 600 + 300 cabe justo en protegido (900) y en crítico: borra hacia arriba.
+    assert _stored(conn) == [0, 0, 0]
+    for cls in (RetentionClass.CONTEXT, RetentionClass.PROTECTED, RetentionClass.CRITICAL):
+        _retention.count_refused(conn, cls, 300)
+    conn.execute("UPDATE usage SET bytes = 601")
+    _retention.count_admitted(conn, policy, RetentionClass.CONTEXT, 300)
+    assert _stored(conn) == [0, 300, 0]  # V9-01: el P0 protegido no cabe tras la entrada
+
+
+def test_admission_without_a_budget_erases_nothing() -> None:
+    # V9-02: sin presupuesto, entrar no prueba lugar en el presupuesto al que se vuelva.
+    conn = _totals_conn()
+    _retention.count_refused(conn, RetentionClass.CONTEXT, 495)
+    _retention.count_admitted(conn, RetentionPolicy(), RetentionClass.CONTEXT, 600)
+    assert _stored(conn) == [495, 0, 0]
+
+
+def test_heartbeats_that_enter_after_a_refusal_never_flag(db: Path, clock: Clock) -> None:
+    # V8-01 y V9-03: un latido rechazado queda guardado; después, con un presupuesto donde
+    # la compactación de la admisión deja entrar todos los latidos aunque el hueco sea
+    # menor que uno, ``degraded`` no se enciende nunca.
+    reserve = 1000
+    fill = make_event(0)
+    with _open(db, clock, RetentionPolicy(size(fill) + 100 + reserve, reserve)) as store:
+        store.receive(fill)
+        assert store.receive(heartbeat(5)).status is S.REFUSED
+        assert store.budget().degraded is True
+    hb = size(heartbeat(0))
+    general = 30 * hb
+    seen = []
+    with _open(
+        db, clock, RetentionPolicy(general + reserve, reserve, heartbeat_window_s=3600)
+    ) as store:
+        for k in range(400):
+            clock.at = T0 + timedelta(seconds=k)
+            status = store.receive(_at(heartbeat(1000 + k), k)).status
+            store.process_inbox()
+            state = store.budget()
+            seen.append((status, state.degraded, state.used_bytes + hb > general))
+    assert {status for status, _, _ in seen} == {S.ACCEPTED}
+    assert not any(flag for _, flag, _ in seen)
+    assert any(tight for _, _, tight in seen)  # hubo pasos con hueco menor que un latido
+
+
+def test_external_refusal_between_open_and_merge_keeps_saturation(db: Path, clock: Clock) -> None:
+    # V7-01 en el store: abrir un rango, un rechazo propio de 64 B y fundir no apagan la
+    # marca del evento grande rechazado.
+    one = size(make_event(0))
+    general = one + size(failed(1)) + _retention.ROW_COST + 5
+    with _open(db, clock, RetentionPolicy(general, flood_individual_limit=1)) as store:
+        assert store.receive(make_event(0)).status is S.ACCEPTED
+        assert store.receive(failed(1)).status is S.ACCEPTED
+        assert store.receive(_big(2)).status is S.REFUSED
+        assert store.receive(failed(3)).status is S.AGGREGATED  # primer rango: gratis
+        assert store.receive(failed(5)).status is S.AGGREGATED  # abre otro: +64 B
+        assert store.receive(failed(7)).status is S.REFUSED  # un tercero no cabe: 64 B
+        assert store.receive(failed(4)).status is S.AGGREGATED  # funde 3 y 5: -64 B
+        state = store.budget()
+    assert state.by_class["flood"] == size(failed(1))
+    assert state.degraded is True
+
+
+def test_refused_aggregate_marks_saturation(db: Path, clock: Clock) -> None:
+    fill = make_event(0)
+    with _open(db, clock, RetentionPolicy(size(fill) + 5, flood_individual_limit=1)) as store:
+        assert store.receive(fill).status is S.ACCEPTED
+        assert store.budget().degraded is False
+        stranger = failed(0, eid=900).model_copy(update={"device_id": "sim-device-99"})
+        assert store.receive(stranger).status is S.REFUSED  # fila nueva de ``devices``
+        assert store.budget().degraded is True
+
+
+def test_compaction_rows_that_starve_heartbeats_degrade(db: Path, clock: Clock) -> None:
+    # V3-01: las filas de compactación dejan un hueco menor que un latido sin llegar al
+    # límite; el primer latido rechazado tiene que marcar ``degraded``.
+    total = 40 * size(heartbeat(0))
+    with _open(db, clock, RetentionPolicy(total, heartbeat_window_s=60)) as store:
+        for seq in range(4000):
+            status = store.receive(_at(heartbeat(seq), 60 * seq)).status
+            store.process_inbox()
+            if status is S.REFUSED:
+                break
+        state = store.budget()
+    assert status is S.REFUSED
+    assert state.used_bytes < total
+    assert state.degraded is True

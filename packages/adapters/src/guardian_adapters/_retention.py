@@ -55,6 +55,9 @@ COMPACTION_BUCKET = "compaction"
 SUMMARY_VERSION = "1.1"
 _TOTAL_AGGREGATED = "aggregated"
 _TOTAL_REFUSED = "refused"
+# Por límite, el tamaño del ``REFUSED`` más grande que todavía no cabe, en ``totals``
+# (V3-01, V7-01). No es un contador.
+_REFUSED_BYTES = "refused_bytes_{}"
 _TOTAL_RANGES_DROPPED = "ranges_dropped"
 _HEARTBEAT = "device.heartbeat"
 _STATE_FIELDS = ("security_state", "connectivity_state", "power_state", "health_state")
@@ -84,6 +87,10 @@ _SQL_TOTAL = "SELECT coalesce(max(value), 0) FROM totals WHERE name = ?"
 _SQL_ADD_TOTAL = (
     "INSERT INTO totals (name, value) VALUES (?, 1) "
     "ON CONFLICT (name) DO UPDATE SET value = value + 1"
+)
+_SQL_SET_TOTAL = (
+    "INSERT INTO totals (name, value) VALUES (?, ?) "
+    "ON CONFLICT (name) DO UPDATE SET value = excluded.value"
 )
 _SQL_WINDOWS = (
     "SELECT event_type, reason, started_us, window_s, stored, aggregated, first_raw, "
@@ -239,7 +246,8 @@ class Connection(Protocol):
 @dataclass(frozen=True, slots=True)
 class BudgetState:
     """Uso del presupuesto. ``degraded`` es la señal de salud para el reducer (Sprint 3):
-    el espacio general está agotado o un resumen no cupo."""
+    el espacio general está agotado, un resumen no cupo o el store está saturado (un
+    ``REFUSED`` por espacio guardado seguiría sin caber, V3-01)."""
 
     policy: RetentionPolicy
     used_bytes: int
@@ -335,13 +343,67 @@ def fits(
     return compact(conn, policy, boot_id) > 0 and used(conn) + size <= limit
 
 
-def count_refused(conn: Connection) -> None:
-    """Un ``REFUSED`` más (se confirma aunque el evento no entre)."""
+# Un rechazo guardado por límite: el espacio general comparte uno (V3-01).
+_LIMIT_OF = {
+    RetentionClass.CONTEXT: RetentionClass.CONTEXT,
+    RetentionClass.TELEMETRY: RetentionClass.CONTEXT,
+    RetentionClass.FLOOD: RetentionClass.CONTEXT,
+    RetentionClass.PROTECTED: RetentionClass.PROTECTED,
+    RetentionClass.CRITICAL: RetentionClass.CRITICAL,
+}
+_LIMITS = (RetentionClass.CONTEXT, RetentionClass.PROTECTED, RetentionClass.CRITICAL)
+
+
+def _short(policy: RetentionPolicy, cls: RetentionClass, used_bytes: int, size: int) -> bool:
+    """¿Un evento de ``size`` bytes con el límite de ``cls`` sigue sin caber?"""
+    limit = policy.limit(cls)
+    return size > 0 and limit is not None and used_bytes + size > limit
+
+
+def count_refused(conn: Connection, cls: RetentionClass, size: int) -> None:
+    """Un ``REFUSED`` más (se confirma aunque el evento no entre). Se guarda si es más
+    grande que el rechazo guardado de su límite: un rechazo chico de un emisor externo no
+    tapa el de un latido (V7-01)."""
     conn.execute(_SQL_ADD_TOTAL, (_TOTAL_REFUSED,))
+    name = _REFUSED_BYTES.format(_LIMIT_OF[cls].value)
+    if size > total(conn, name):
+        conn.execute(_SQL_SET_TOTAL, (name, size))
+
+
+def count_admitted(
+    conn: Connection, policy: RetentionPolicy, cls: RetentionClass, size: int
+) -> None:
+    """Entró un evento de ``size`` bytes con el límite de ``cls``.
+
+    Prueba que había lugar para ese tamaño en su límite, después de la compactación de la
+    admisión: el rechazo guardado de ese límite que no pasa de ``size`` se borra (V8-01).
+    En un límite más alto se borra solo si el rechazo cabe también después de esta
+    entrada, que ocupó lugar (V9-01). Sin presupuesto, entrar no prueba nada (V9-02)."""
+    limit_cls = _LIMIT_OF[cls]
+    if policy.limit(limit_cls) is None:
+        return
+    after = used(conn)
+    for higher in _LIMITS[_LIMITS.index(limit_cls) :]:
+        name = _REFUSED_BYTES.format(higher.value)
+        stored = total(conn, name)
+        if not 0 < stored <= size:
+            continue
+        if higher is limit_cls or not _short(policy, higher, after, stored):
+            conn.execute(_SQL_SET_TOTAL, (name, 0))
+
+
+def _saturated(conn: Connection, policy: RetentionPolicy, used_bytes: int) -> bool:
+    """¿Algún rechazo guardado seguiría sin caber hoy? Se calcula con el espacio, no con lo
+    que entró después: nada lo apaga sin liberar espacio (V6-01)."""
+    return any(
+        _short(policy, cls, used_bytes, total(conn, _REFUSED_BYTES.format(cls.value)))
+        for cls in _LIMITS
+    )
 
 
 def total(conn: Connection, name: str) -> int:
-    """Contador monótono ``aggregated`` o ``refused``."""
+    """Valor guardado en ``totals``: los contadores monótonos (``aggregated``, ``refused``)
+    o el tamaño de un rechazo guardado (V3-01). 0 si no hay fila."""
     return int(conn.execute(_SQL_TOTAL, (name,)).fetchone()[0])
 
 
@@ -356,13 +418,16 @@ def budget(conn: Connection, policy: RetentionPolicy) -> BudgetState:
     # Solo un resumen que se intentó y no cupo degrada: una ventana vencida que nadie cerró
     # todavía no es una pérdida (ADV-0005-03).
     blocked = any(int(row[11]) for row in conn.execute(_SQL_WINDOWS).fetchall())
+    # Las filas de compactación pueden dejar un hueco menor que un latido sin llegar al
+    # límite: lo dicen los rechazos guardados, no solo ``used_bytes`` (V3-01).
+    saturated = _saturated(conn, policy, used_bytes)
     return BudgetState(
         policy,
         used_bytes,
         MappingProxyType(by_class),
         total(conn, _TOTAL_REFUSED),
         total(conn, _TOTAL_AGGREGATED),
-        blocked or (general is not None and used_bytes >= general),
+        blocked or saturated or (general is not None and used_bytes >= general),
         total(conn, _TOTAL_RANGES_DROPPED),
     )
 
