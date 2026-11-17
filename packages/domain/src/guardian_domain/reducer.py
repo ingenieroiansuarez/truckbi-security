@@ -626,9 +626,8 @@ def _tamper(run: _Run) -> None:
 
 def _unconsumed_failures(state: GuardianState) -> tuple[IdentityFailure, ...]:
     """Fallos de identidad posteriores al que formó la última evidencia ``identity``."""
-    formed = {e.event_id for e in state.evidence if e.key == ("identity",)}
     failures = state.identity_failures
-    last = max((n for n, f in enumerate(failures) if f.event_id in formed), default=-1)
+    last = max((n for n, f in enumerate(failures) if f.formed), default=-1)
     return failures[last + 1 :]
 
 
@@ -637,6 +636,8 @@ def _identity_failed(run: _Run) -> None:
     failures = (*run.state.identity_failures[-(SOURCE_LIMIT - 1) :], failure)
     run.state = replace(run.state, identity_failures=failures)
     if sum(f.attempts for f in failures) >= run.config.identity_failed_threshold:
+        failures = (*failures[:-1], replace(failure, formed=True))
+        run.state = replace(run.state, identity_failures=failures)
         _add_evidence(run, ("identity",), "unauthorized_entry")
         _escalate(run, None)
 

@@ -184,6 +184,9 @@ class IdentityFailure:
     event_id: UUID
     attempts: int
     at: datetime
+    # Este fallo formó una evidencia ``identity``: R-007 consume hasta él aunque el tope
+    # de evidencia ya la haya sacado del estado (V3-0010-01).
+    formed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

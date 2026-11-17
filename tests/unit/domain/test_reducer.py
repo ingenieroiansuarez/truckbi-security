@@ -885,3 +885,20 @@ def test_close_consumes_only_identity_failures_that_formed_evidence() -> None:
     after = reduce(formed, action(inc, "close", 10)).state
     assert after.security is SecurityState.RECOVERY
     assert after.identity_failures == ()
+
+
+def test_fault_cap_drops_the_open_door_of_an_evicted_sensor_reopened_late() -> None:
+    """El tope de fallas saca la puerta del sensor descartado aunque esté al final de
+    ``doors_open`` (V3-0010-02: llevado a los unitarios, que son los que corre mutmut)."""
+    from guardian_domain.state import STATE_COLLECTION_LIMIT
+
+    others = [f"b{i:02d}" for i in range(STATE_COLLECTION_LIMIT - 1)]
+    events = [door(0, "x")]
+    events += [door(50 + i, sensor) for i, sensor in enumerate(others)]
+    events += [door(90, "x"), motion(True, 125), motion(True, 300), door(301, "c")]
+    events += [motion(True, 430)]
+    s = run(start(parked=False, driver=True), *events).state
+    assert "x" not in s.fault_order
+    assert {d.sensor_id for d in s.doors_open} == {*others[1:], "c"}
+    step = reduce(s, motion(True, 440))
+    assert not any(isinstance(d, SensorFaultDetected) for d in step.decisions)
