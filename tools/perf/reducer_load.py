@@ -9,6 +9,8 @@ Dos mediciones, solo del dominio (sin journal: P1 ya mide la ruta del journal):
   total, eventos/s y memoria residente antes y después.
 - ``distinct``: como ``replay``, pero cada puerta, tamper y ventana de mantenimiento
   trae un identificador nuevo (ADV-0010-52/60): el estado no debe crecer con ellos.
+- ``rules-reps``: p95 de ``rules`` en 5 repeticiones, para la regla §0 contra
+  ``perf/baselines/reducer-rules-p95.json``.
 - ``throughput``: eventos/s de 5 repeticiones del replay, con mediana e IC 95 %, para la
   regla de regresión de QUALITY_GATES §0 contra ``perf/baselines/reducer-throughput.json``.
 
@@ -106,19 +108,21 @@ def _events(count: int, rate: float, state_of: list[GuardianState]) -> Iterator[
 
 
 def _distinct_events(count: int, rate: float) -> Iterator[InputEvent]:
-    """Mezcla adversaria: identificadores siempre nuevos, sin cerrar puertas."""
+    """Mezcla adversaria en marcha: tamper con identificadores siempre nuevos, 20 puertas
+    que quedan abiertas hasta quedar STUCK (R-040) y 40 ventanas de mantenimiento que se
+    reabren en ciclo, más que el tope del estado (ADV-0010-60, V0010-07)."""
     for n in range(count):
         at = T0 + timedelta(seconds=n / rate)
         kind = n % 3
         if kind == 0:
-            body: dict[str, object] = {"door": "cargo", "sensor_id": f"door-{n}"}
+            body: dict[str, object] = {"door": "cargo", "sensor_id": f"door-{n % 20}"}
             yield InputEvent(UUID(int=n + 1), "door.opened", n, at, "simulation", body)
         elif kind == 1:
             body = {"sensor_id": f"enc-{n}", "kind": "enclosure_open"}
             yield InputEvent(UUID(int=n + 1), "tamper.detected", n, at, "simulation", body)
         else:
             body = {
-                "window_id": str(UUID(int=10**9 + n)),
+                "window_id": str(UUID(int=10**9 + n % 40)),
                 "authorized_by": OPR,
                 "expires_at": "2027-01-01T00:00:00Z",
                 "reason": "repair",
@@ -161,6 +165,33 @@ def regressed(rates: list[float], baseline: dict[str, Any]) -> bool:
     _, high = bootstrap_ci(rates)
     base_low = float(baseline["ci95"][0])
     return statistics.median(rates) < 0.9 * float(baseline["median"]) and high < base_low
+
+
+def regressed_latency(samples: list[float], baseline: dict[str, Any]) -> bool:
+    """QUALITY_GATES §0 para latencia: la mediana empeora más de 10 % **y** el IC 95 % no
+    se superpone con el de la línea base (peor es mayor)."""
+    low, _ = bootstrap_ci(samples)
+    base_high = float(baseline["ci95"][1])
+    return statistics.median(samples) > 1.1 * float(baseline["median"]) and low > base_high
+
+
+def measure_rules_p95(seconds: float = 60.0, reps: int = 5) -> list[float]:
+    """p95 de la evaluación de reglas en ``reps`` corridas de ``seconds`` a 50 ev/s."""
+    return [float(run_rules(seconds)["p95_s"]) for _ in range(reps)]
+
+
+def run_rules_reps(seconds: float = 60.0, reps: int = 5) -> dict[str, Any]:
+    samples = measure_rules_p95(seconds, reps)
+    low, high = bootstrap_ci(samples)
+    return {
+        "profile": "rules-reps",
+        "metric": "reducer_rules_p95_seconds",
+        "seconds_per_rep": seconds,
+        "reps": reps,
+        "median": statistics.median(samples),
+        "ci95": [low, high],
+        "samples": samples,
+    }
 
 
 def measure_throughput(events: int = 20_000, reps: int = 5) -> list[float]:
@@ -233,7 +264,9 @@ def _machine() -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--profile", choices=("rules", "replay", "distinct", "throughput"), required=True
+        "--profile",
+        choices=("rules", "rules-reps", "replay", "distinct", "throughput"),
+        required=True,
     )
     parser.add_argument("--seconds", type=float, default=60.0)
     parser.add_argument("--events", type=int, default=100_000)
@@ -241,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     profiles = {
         "rules": lambda: run_rules(args.seconds),
+        "rules-reps": lambda: run_rules_reps(args.seconds),
         "replay": lambda: run_replay(args.events),
         "distinct": lambda: run_distinct(args.events),
         "throughput": run_throughput,

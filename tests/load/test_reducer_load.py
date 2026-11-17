@@ -23,6 +23,7 @@ RULES_P95_S = 0.5
 REPLAY_EVENTS = int(os.environ.get("GUARDIAN_REDUCER_EVENTS", "100000"))
 # El estado del reducer es acotado: la memoria no crece con la historia.
 RSS_GROWTH_LIMIT = 16 * 1024 * 1024
+RULES_BASELINE = ROOT / "perf" / "baselines" / "reducer-rules-p95.json"
 THROUGHPUT_BASELINE = ROOT / "perf" / "baselines" / "reducer-throughput.json"
 
 
@@ -62,7 +63,7 @@ def test_distinct_identifiers_do_not_grow_the_state() -> None:
     print(json.dumps(result))
     assert result["doors_in_state"] <= STATE_COLLECTION_LIMIT
     assert result["windows_in_state"] <= STATE_COLLECTION_LIMIT
-    assert result["sensors_in_state"] <= STATE_COLLECTION_LIMIT
+    assert 0 < result["sensors_in_state"] <= STATE_COLLECTION_LIMIT
     assert result["evidence_in_state"] <= 256
     assert result["rss_after_bytes"] - result["rss_before_bytes"] < RSS_GROWTH_LIMIT
 
@@ -87,3 +88,22 @@ def test_regression_rule_needs_both_conditions() -> None:
     assert tool.regressed([500.0] * 5, base)
     # Mediana peor que 10 % pero IC que alcanza la base: no es regresión.
     assert not tool.regressed([600.0, 700.0, 880.0, 960.0, 1100.0], base)
+
+
+def test_rule_evaluation_regression_rule() -> None:
+    """QUALITY_GATES §0 para la latencia de reglas: mediana de 5 p95 contra la línea base
+    (ADV-0010-60). El umbral absoluto por 2 sigue en ``test_rule_evaluation_p95…``."""
+    tool = _tool()
+    baseline = json.loads(RULES_BASELINE.read_text("utf-8"))
+    assert baseline["reps"] >= 5
+    samples = tool.measure_rules_p95(baseline["seconds_per_rep"], 5)
+    print(json.dumps({"samples": samples, "baseline": baseline["median"]}))
+    assert not tool.regressed_latency(samples, baseline)
+
+
+def test_latency_regression_rule_needs_both_conditions() -> None:
+    tool = _tool()
+    base = {"median": 1.0, "ci95": [0.9, 1.1]}
+    assert not tool.regressed_latency([1.0] * 5, base)
+    assert tool.regressed_latency([2.0] * 5, base)
+    assert not tool.regressed_latency([0.9, 1.0, 1.15, 1.3, 1.6], base)

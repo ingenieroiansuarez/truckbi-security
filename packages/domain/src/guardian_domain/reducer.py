@@ -327,11 +327,24 @@ def _recovery_timeout(run: _Run) -> None:
 
 
 def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
-    others = tuple((k, v) for k, v in run.state.sensors if k != sensor_id)
+    others = {k: v for k, v in run.state.sensors if k != sensor_id}
+    order = [k for k in run.state.fault_order if k != sensor_id]
+    doors = run.state.doors_open
     if status is not SensorStatus.OK:
-        others = (*others[-(STATE_COLLECTION_LIMIT - 1) :], (sensor_id, status))
-    entries = others
-    run.state = replace(run.state, sensors=tuple(sorted(entries)))
+        while len(order) >= STATE_COLLECTION_LIMIT:
+            # Tope: sale el sensor que falló primero, y también su puerta abierta, así
+            # R-040 no lo vuelve a declarar en cada evento (V0010-02).
+            oldest = order.pop(0)
+            del others[oldest]
+            doors = tuple(d for d in doors if d.sensor_id != oldest)
+        others[sensor_id] = status
+        order.append(sensor_id)
+    run.state = replace(
+        run.state,
+        sensors=tuple(sorted(others.items())),
+        fault_order=tuple(order),
+        doors_open=doors,
+    )
 
 
 def _update_health(run: _Run, rule_id: str, causes: Iterable[UUID]) -> None:
@@ -477,7 +490,7 @@ def _close(run: _Run, incident: Incident) -> None:
             run.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-007", [event_id])
             # La evidencia que llevó a los incidentes ya cerrados se consume: una relectura
             # de esas claves es "una evidencia sola" en RECOVERY (§4.4, ADV-0010-01).
-            run.state = replace(run.state, recovery_since=run.t, evidence=())
+            run.state = replace(run.state, recovery_since=run.t, evidence=(), identity_failures=())
         return
     # Aquí el incidente está en ``recovery``: los ``closed`` ya no están en el estado.
     if incident.close_action_id == event_id:

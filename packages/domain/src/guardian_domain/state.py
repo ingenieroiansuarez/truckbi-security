@@ -217,6 +217,8 @@ class GuardianState:
     recovery_since: datetime | None = None
     associable: tuple[UUID, ...] = ()
     closed_ids: tuple[UUID, ...] = ()
+    # Sensores en falla en el orden en que fallaron (el tope descarta el más viejo).
+    fault_order: tuple[str, ...] = ()
 
     @classmethod
     def initial(  # noqa: PLR0913 - API publicada (SPRINT-03-PLAN §4.1), solo por nombre

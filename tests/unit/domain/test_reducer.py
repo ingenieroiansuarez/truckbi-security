@@ -854,3 +854,19 @@ def test_reopened_window_never_extends_and_expired_reopen_is_dropped() -> None:
     # Reabrirla con un vencimiento ya pasado la quita.
     s = run(s, opened_window(11 * 3600 + 1, "2026-01-01T00:00:00Z")).state
     assert s.maintenance == ()
+
+
+def test_fault_cap_evicts_the_oldest_and_its_open_door() -> None:
+    from guardian_domain.state import STATE_COLLECTION_LIMIT
+
+    s = run(start(parked=False, driver=True), door(at=0, sensor="z-old")).state
+    s = run(s, motion(True, at=200)).state
+    assert s.fault_order == ("z-old",)
+    for i in range(STATE_COLLECTION_LIMIT):
+        s = run(s, door(at=300 + i, sensor=f"b-{i:02d}")).state
+    s = run(s, motion(True, at=1000)).state
+    assert len(s.sensors) == STATE_COLLECTION_LIMIT
+    assert s.sensor("z-old") is SensorStatus.OK
+    assert all(d.sensor_id != "z-old" for d in s.doors_open)
+    again = run(s, motion(True, at=1100))
+    assert not any(isinstance(d, SensorFaultDetected) for d in again.decisions)
