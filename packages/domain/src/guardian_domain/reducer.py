@@ -292,17 +292,23 @@ def _detect_stuck_doors(run: _Run) -> None:
     if moving_since is None:
         return
     limit = timedelta(seconds=run.config.door_stuck_after_s)
+    # Las fallas se acumulan en ``faults`` y el estado se reemplaza una vez al final: con
+    # 32 puertas que vencen juntas, un ``replace`` por puerta domina el costo del evento.
+    faults = _Faults(run.state)
     for door in run.state.doors_open:
-        if run.state.sensor(door.sensor_id) is not SensorStatus.OK:
+        if faults.status(door.sensor_id) is not SensorStatus.OK:
             continue
         if run.t - max(door.since, moving_since) >= limit:
-            _set_sensor(run, door.sensor_id, SensorStatus.STUCK)
+            faults.mark(door.sensor_id, SensorStatus.STUCK)
             # Un vencimiento tiene como causa el evento que lo descubre (§4.3 paso 2).
             causes = (run.event.event_id,)
             run.emit(
                 SensorFaultDetected(door.sensor_id, "stuck", "R-040", _version("R-040"), causes)
             )
-            _update_health(run, "R-040", causes)
+            # Acaba de fallar un sensor: la salud es DEGRADED (lo que daría ``_update_health``).
+            run.set_dimension(Dimension.health, HealthState.DEGRADED, "R-040", causes)
+    if faults.changed:
+        faults.commit(run)
 
 
 def _recovery_timeout(run: _Run) -> None:
@@ -326,25 +332,48 @@ def _recovery_timeout(run: _Run) -> None:
 # ---------------------------------------------------------------- salud
 
 
-def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
-    others = {k: v for k, v in run.state.sensors if k != sensor_id}
-    order = [k for k in run.state.fault_order if k != sensor_id]
-    doors = run.state.doors_open
-    if status is not SensorStatus.OK:
-        while len(order) >= STATE_COLLECTION_LIMIT:
+class _Faults:
+    """Sensores en falla, su orden y las puertas abiertas, editables antes de un solo
+    ``replace`` del estado."""
+
+    def __init__(self, state: GuardianState) -> None:
+        self.sensors = dict(state.sensors)
+        self.order = list(state.fault_order)
+        self.doors = state.doors_open
+        self.changed = False
+
+    def status(self, sensor_id: str) -> SensorStatus:
+        return self.sensors.get(sensor_id, SensorStatus.OK)
+
+    def mark(self, sensor_id: str, status: SensorStatus) -> None:
+        self.changed = True
+        self.sensors.pop(sensor_id, None)
+        if sensor_id in self.order:
+            self.order.remove(sensor_id)
+        if status is SensorStatus.OK:
+            return
+        while len(self.order) >= STATE_COLLECTION_LIMIT:
             # Tope: sale el sensor que falló primero, y también su puerta abierta, así
             # R-040 no lo vuelve a declarar en cada evento (V0010-02).
-            oldest = order.pop(0)
-            del others[oldest]
-            doors = tuple(d for d in doors if d.sensor_id != oldest)
-        others[sensor_id] = status
-        order.append(sensor_id)
-    run.state = replace(
-        run.state,
-        sensors=tuple(sorted(others.items())),
-        fault_order=tuple(order),
-        doors_open=doors,
-    )
+            oldest = self.order.pop(0)
+            del self.sensors[oldest]
+            self.doors = tuple(d for d in self.doors if d.sensor_id != oldest)
+        self.sensors[sensor_id] = status
+        self.order.append(sensor_id)
+
+    def commit(self, run: _Run) -> None:
+        run.state = replace(
+            run.state,
+            sensors=tuple(sorted(self.sensors.items())),
+            fault_order=tuple(self.order),
+            doors_open=self.doors,
+        )
+
+
+def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
+    faults = _Faults(run.state)
+    faults.mark(sensor_id, status)
+    faults.commit(run)
 
 
 def _update_health(run: _Run, rule_id: str, causes: Iterable[UUID]) -> None:
