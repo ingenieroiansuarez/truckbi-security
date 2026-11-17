@@ -14,7 +14,7 @@ from guardian_contracts import ContractViolation, validate_scenario
 from guardian_domain.state import ConnectivityState, SecurityState
 from guardian_edge import cli
 from guardian_edge.runner import (
-    PENDING_ACTUATORS,
+    PENDING_CONSTANTS,
     PENDING_OUTBOX,
     RunReport,
     initial_state,
@@ -45,7 +45,7 @@ def test_s06_expectations_all_pass(s06: dict[str, Any]) -> None:
         (12.0, "OFFLINE", "R-020"),
     ]
     assert report.incidents == ()
-    assert report.pending == (PENDING_ACTUATORS,)
+    assert report.pending == PENDING_CONSTANTS
 
 
 def test_wrong_final_fails(s06: dict[str, Any]) -> None:
@@ -140,7 +140,7 @@ def test_outbox_count_is_pending(s06: dict[str, Any]) -> None:
     data = copy.deepcopy(s06)
     data["expect"]["outbox_count"] = 0
     report = run_scenario(validate_scenario(data), replays=1)
-    assert report.pending == (PENDING_OUTBOX, PENDING_ACTUATORS)
+    assert report.pending == (PENDING_OUTBOX, *PENDING_CONSTANTS)
     assert "outbox_count" not in results(report)
 
 

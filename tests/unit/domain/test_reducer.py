@@ -28,6 +28,7 @@ from guardian_domain.reducer import (
 )
 from guardian_domain.rules import RuleConfig
 from guardian_domain.state import (
+    CLOSED_LIMIT,
     ConnectivityState,
     Context,
     Dimension,
@@ -199,7 +200,7 @@ def test_fold_matches_reduce() -> None:
 
 def test_r001_panic_from_normal() -> None:
     step = run(start(parked=False, driver=True), panic())
-    assert changes(step, Dimension.SECURITY) == [("NORMAL", "INCIDENT", "R-001")]
+    assert changes(step, Dimension.security) == [("NORMAL", "INCIDENT", "R-001")]
     [inc] = opened(step)
     assert inc.incident.kind == "panic"
     assert inc.incident.severity == "critical"
@@ -220,7 +221,7 @@ def test_r001_second_panic_updates_the_open_one() -> None:
 
 def test_r001_panic_escalates_alert() -> None:
     step = run(start(), door(), panic(at=1))
-    assert changes(step, Dimension.SECURITY) == [
+    assert changes(step, Dimension.security) == [
         ("NORMAL", "ALERT", "R-002"),
         ("ALERT", "INCIDENT", "R-001"),
     ]
@@ -276,7 +277,7 @@ def test_r003_same_key_twice_stays_suspicious() -> None:
 def test_r004_two_independent_evidences() -> None:
     t, p = tamper(), power(at=5)
     step = run(start(parked=False, driver=True), t, p)
-    assert changes(step, Dimension.SECURITY) == [
+    assert changes(step, Dimension.security) == [
         ("NORMAL", "SUSPICIOUS", "R-003"),
         ("SUSPICIOUS", "ALERT", "R-004"),
     ]
@@ -341,7 +342,8 @@ def test_evidence_in_alert_without_incident_of_its_kind() -> None:
 
 def test_r005_power_unattended() -> None:
     step = run(start(), power())
-    assert changes(step) == [("MAIN", "BACKUP", "R-030"), ("NORMAL", "ALERT", "R-005")]
+    # Orden de transiciones: seguridad antes que energía.
+    assert changes(step) == [("NORMAL", "ALERT", "R-005"), ("MAIN", "BACKUP", "R-030")]
     assert opened(step)[0].incident.kind == "power_cut"
 
 
@@ -350,7 +352,7 @@ def test_r030_power_dimension() -> None:
     step = run(
         s, power(), power("low_battery", 1), power("main_lost", 2), power("main_restored", 3)
     )
-    assert changes(step, Dimension.POWER) == [
+    assert changes(step, Dimension.power) == [
         ("MAIN", "BACKUP", "R-030"),
         ("BACKUP", "LOW_POWER", "R-030"),
         ("LOW_POWER", "MAIN", "R-030"),
@@ -387,12 +389,14 @@ def test_r020_connectivity() -> None:
 def test_r040_stuck_door_and_r041() -> None:
     s = start(parked=False, driver=True)
     d = door(at=0)
-    step = run(s, motion(True, at=0), d, motion(True, at=120))
+    tick = motion(True, at=120)
+    step = run(s, motion(True, at=0), d, tick)
     [fault] = [x for x in step.decisions if isinstance(x, SensorFaultDetected)]
     assert fault.sensor_id == "door-1"
     assert fault.fault == "stuck"
-    assert fault.cause_event_ids[0] == d.event_id
-    assert changes(step, Dimension.HEALTH) == [("HEALTHY", "DEGRADED", "R-040")]
+    # Un vencimiento tiene como causa el evento que lo descubre.
+    assert fault.cause_event_ids == (tick.event_id,)
+    assert changes(step, Dimension.health) == [("HEALTHY", "DEGRADED", "R-040")]
     assert step.state.sensor("door-1") is SensorStatus.STUCK
     # Sus lecturas no cuentan, aunque el vehículo quede desatendido.
     later = run(step.state, motion(False, at=121), door(at=122))
@@ -609,7 +613,9 @@ def test_unknown_incident_rejected() -> None:
     s, _ = alert_state()
     a = action(UUID(int=999), "acknowledge")
     step = reduce(s, a)
-    assert step.decisions == (ActionRejected(a.event_id, "unknown_incident"),)
+    assert step.decisions == (
+        ActionRejected(a.event_id, "unknown_incident", "R-010", 1, (a.event_id,)),
+    )
     assert step.state.incidents == s.incidents
 
 
@@ -622,13 +628,13 @@ def test_driver_needs_matching_session() -> None:
     other = reduce(
         s2, action(inc, "acknowledge", 2, "driver", channel="local", session=UUID(int=5))
     )
-    assert other.decisions[0] == ActionRejected(
-        other.decisions[0].action_event_id, "driver_session_mismatch"
-    )  # type: ignore[union-attr]
+    rejected = other.decisions[0]
+    assert isinstance(rejected, ActionRejected)
+    assert (rejected.reason, rejected.rule_id) == ("driver_session_mismatch", "R-010")
     ok = reduce(s2, action(inc, "request_recovery", 2, "driver", channel="local"))
     [upd] = ok.decisions
     assert isinstance(upd, IncidentUpdated)
-    assert upd.incident.status is IncidentStatus.ACKNOWLEDGED
+    assert upd.incident.status is IncidentStatus.acknowledged
     assert upd.rule_id == "R-010"
     assert ok.state.security is SecurityState.ALERT
 
@@ -653,7 +659,7 @@ def test_close_twice_and_r008() -> None:
     c1 = action(inc, "close", 10)
     step = reduce(s, c1)
     assert changes(step) == [("ALERT", "RECOVERY", "R-007")]
-    assert step.state.incidents[0].status is IncidentStatus.RECOVERY
+    assert step.state.incidents[0].status is IncidentStatus.recovery
     assert step.state.incidents[0].close_action_id == c1.event_id
     ack = reduce(step.state, action(inc, "acknowledge", 11))
     assert ack.decisions[0].reason == "incident_not_open"  # type: ignore[union-attr]
@@ -661,23 +667,37 @@ def test_close_twice_and_r008() -> None:
     step2 = reduce(step.state, c2)
     assert changes(step2) == [("RECOVERY", "NORMAL", "R-008")]
     upd = next(d for d in step2.decisions if isinstance(d, IncidentUpdated))
-    assert upd.incident.status is IncidentStatus.CLOSED
+    assert upd.incident.status is IncidentStatus.closed
     assert upd.action_event_id == c2.event_id
     again = reduce(step2.state, action(inc, "close", 13))
-    assert (
-        again.decisions[0].reason == "unknown_incident"
-        or again.decisions[0].reason == "incident_not_open"
-    )  # type: ignore[union-attr]
+    assert again.decisions[0].reason == "incident_not_open"  # type: ignore[union-attr]
 
 
 def test_close_closed_incident_rejected() -> None:
     s, inc = alert_state()
     s = run(s, action(inc, "close", 1), action(inc, "close", 2)).state
     assert s.incidents == ()
+    assert s.closed_ids == (inc,)
     step = reduce(s, action(inc, "close", 3))
-    assert step.decisions[0].reason == "unknown_incident"  # type: ignore[union-attr]
+    assert step.decisions[0].reason == "incident_not_open"  # type: ignore[union-attr]
+    assert step.decisions[0].rule_id == "R-007"  # type: ignore[union-attr]
     ack = reduce(s, action(inc, "acknowledge", 3))
-    assert ack.decisions[0].reason == "unknown_incident"  # type: ignore[union-attr]
+    assert ack.decisions[0].reason == "incident_not_open"  # type: ignore[union-attr]
+    assert (ack.state.incidents, ack.state.closed_ids) == (s.incidents, s.closed_ids)
+
+
+def test_closed_registry_is_bounded() -> None:
+    s = start()
+    first: UUID | None = None
+    for n in range(CLOSED_LIMIT + 1):
+        s = run(s, door(at=n * 10)).state
+        inc = s.incidents[0].incident_id
+        first = first or inc
+        s = run(s, action(inc, "close", n * 10 + 1), action(inc, "close", n * 10 + 2)).state
+    assert len(s.closed_ids) == CLOSED_LIMIT
+    assert first not in s.closed_ids
+    old = reduce(s, action(first, "close", 10_000))
+    assert old.decisions[0].reason == "unknown_incident"  # type: ignore[union-attr]
 
 
 def test_same_close_twice_is_not_the_second_close() -> None:
@@ -685,7 +705,9 @@ def test_same_close_twice_is_not_the_second_close() -> None:
     c1 = action(inc, "close", 1)
     s = reduce(s, c1).state
     step = reduce(s, c1)
-    assert step.decisions == (ActionRejected(c1.event_id, "duplicate_action"),)
+    assert step.decisions == (
+        ActionRejected(c1.event_id, "duplicate_action", "R-008", 1, (c1.event_id,)),
+    )
     assert step.state.security is SecurityState.RECOVERY
 
 
@@ -697,7 +719,7 @@ def test_r009_recovery_timeout() -> None:
     step = run(s, motion(False, at=10 + 1800))
     assert changes(step) == [("RECOVERY", "NORMAL", "R-009")]
     upd = next(d for d in step.decisions if isinstance(d, IncidentUpdated))
-    assert upd.incident.status is IncidentStatus.CLOSED
+    assert upd.incident.status is IncidentStatus.closed
     assert upd.action_event_id == c1.event_id
     assert step.state.recovery_since is None
 
@@ -720,7 +742,7 @@ def test_new_alert_during_recovery_and_close_all() -> None:
     s, inc = alert_state()
     s = reduce(s, action(inc, "close", 10)).state
     step = run(s, power(at=20))
-    assert changes(step, Dimension.SECURITY) == [("RECOVERY", "ALERT", "R-005")]
+    assert changes(step, Dimension.security) == [("RECOVERY", "ALERT", "R-005")]
     assert step.state.recovery_since is None
     new = next(i for i in step.state.incidents if i.kind == "power_cut")
     # El primero sigue en recovery: el segundo cierre de ese no baja a NORMAL.
@@ -758,7 +780,7 @@ def test_recovery_timeout_with_partially_closed() -> None:
 def test_operator_ack() -> None:
     s, inc = alert_state()
     step = reduce(s, action(inc, "acknowledge", channel="local"))
-    assert step.state.incidents[0].status is IncidentStatus.ACKNOWLEDGED
+    assert step.state.incidents[0].status is IncidentStatus.acknowledged
 
 
 # ------------------------------------------------------------------- límites e internos
@@ -777,6 +799,6 @@ def test_source_lists_are_capped() -> None:
 def test_forbidden_transition_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     run_ = reducer._Run(start(), door(), RuleConfig())
     with pytest.raises(TransitionForbiddenError):
-        run_.set_dimension(Dimension.SECURITY, SecurityState.RECOVERY, "R-001", [UUID(int=1)])
-    run_.set_dimension(Dimension.SECURITY, SecurityState.NORMAL, "R-001", [UUID(int=1)])
+        run_.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-001", [UUID(int=1)])
+    run_.set_dimension(Dimension.security, SecurityState.NORMAL, "R-001", [UUID(int=1)])
     assert run_.decisions == []

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+import hashlib
+import json
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
@@ -120,7 +122,7 @@ def test_incident_lookup_and_sensor_default() -> None:
         UUID(int=1),
         "panic",
         "critical",
-        IncidentStatus.OPEN,
+        IncidentStatus.open,
         SecurityState.INCIDENT,
         (UUID(int=2),),
         "R-001",
@@ -131,9 +133,9 @@ def test_incident_lookup_and_sensor_default() -> None:
     assert s.sensor("door-1") is SensorStatus.STUCK
     assert s.sensor("other") is SensorStatus.OK
     assert inc.is_open
-    assert replace(inc, status=IncidentStatus.ACKNOWLEDGED).is_open
-    assert not replace(inc, status=IncidentStatus.RECOVERY).is_open
-    assert not replace(inc, status=IncidentStatus.CLOSED).is_open
+    assert replace(inc, status=IncidentStatus.acknowledged).is_open
+    assert not replace(inc, status=IncidentStatus.recovery).is_open
+    assert not replace(inc, status=IncidentStatus.closed).is_open
 
 
 def test_state_hash_is_stable_and_sensitive() -> None:
@@ -175,10 +177,10 @@ def test_rules_table() -> None:
         assert rule.rule_id == rule_id
         assert rule.version == 1
         assert rule.summary
-    assert RULES["R-020"].dimension is Dimension.CONNECTIVITY
-    assert RULES["R-030"].dimension is Dimension.POWER
-    assert RULES["R-040"].dimension is Dimension.HEALTH
-    assert RULES["R-001"].dimension is Dimension.SECURITY
+    assert RULES["R-020"].dimension is Dimension.connectivity
+    assert RULES["R-030"].dimension is Dimension.power
+    assert RULES["R-040"].dimension is Dimension.health
+    assert RULES["R-001"].dimension is Dimension.security
 
 
 def test_security_transitions_cover_all_distinct_pairs() -> None:
@@ -237,3 +239,29 @@ def test_config_bounds_are_hard(name: str) -> None:
 
 def test_maintenance_never_longer_than_12h() -> None:
     assert CONFIG_BOUNDS["maintenance_max_s"][1] == 12 * 3600
+
+
+def _reference_hash(state: object) -> str:
+    def enc(v: object) -> str:
+        return v.astimezone(UTC).isoformat() if isinstance(v, datetime) else str(v)
+
+    text = json.dumps(asdict(state), default=enc, sort_keys=True, separators=(",", ":"))  # type: ignore[call-overload]
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "plain", 'q"b\\', "\n\r\t\b\f", "\x00\x1f\x7f", "ñandú", "\u2028", "camión 🚚"],
+)
+def test_state_hash_matches_canonical_json(text: str) -> None:
+    """El codificador propio del dominio da el mismo JSON que ``json.dumps`` canónico."""
+    s = replace(
+        initial(),
+        lost_links=(text,),
+        recovery_since=None,
+        moving_since=T0,
+        config_version=7,
+    )
+    assert state_hash(s) == _reference_hash(s)
+    with_flags = replace(s, parked=True, lost_links=(text, "z"))
+    assert state_hash(with_flags) == _reference_hash(with_flags)

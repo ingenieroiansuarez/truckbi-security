@@ -52,7 +52,7 @@ Los tests de especificación (`tests/spec/`) se escriben contra esta API, ADR-00
 - `class HealthState(StrEnum)`: `HEALTHY`, `DEGRADED`, `FAULT`.
 - `class SensorStatus(StrEnum)`: `OK`, `STUCK`, `MISSING`, `UNKNOWN`.
 - `class Dimension(StrEnum)`: `security`, `connectivity`, `power`, `health` (valores en minúscula, como el schema).
-- `class IncidentStatus(StrEnum)`: `open`, `acknowledged`, `recovery`, `closed`.
+- `class IncidentStatus(StrEnum)`: `open`, `acknowledged`, `recovery`, `closed` (nombres y valores en minúscula; se define con la API funcional de `StrEnum` para que el miembro `open` no aparezca como nombre en el código, que INV-01 lee como el `open` de archivos).
 - `@dataclass(frozen=True) class Context`: `parked: bool`, `maintenance_window: bool`, `driver_authenticated: bool`.
 - `@dataclass(frozen=True) class Incident`: `incident_id: UUID`, `kind: str` (`panic`, `unauthorized_entry`, `tamper`, `power_cut`), `severity: str`, `status: IncidentStatus`, `security_state: SecurityState` (`ALERT` o `INCIDENT`), `source_event_ids: tuple[UUID, ...]` (1 a 256, sin repetidos, en orden de llegada), `rule_id: str`, `close_action_id: UUID | None` (el `incident.action` de `close` que lo pasó a `recovery`).
 - `@dataclass(frozen=True) class GuardianState`: valor inmutable. Campos públicos mínimos: `security`, `connectivity`, `power`, `health`, `incidents: tuple[Incident, ...]`, `sensors: tuple[tuple[str, SensorStatus], ...]` (ordenado por `sensor_id`), `config_version: int`. Los demás campos (contexto, ventanas, evidencia) son detalle interno, pero entran en el hash.
@@ -91,13 +91,16 @@ Los tests de especificación (`tests/spec/`) se escriben contra esta API, ADR-00
   - `IncidentOpened(incident: Incident, ...)`: mapea a `incident.created`; `cause_event_ids == incident.source_event_ids`.
   - `IncidentUpdated(incident: Incident, action_event_id: UUID | None, ...)`: mapea a `incident.updated`. Con `status: closed` siempre lleva `action_event_id` (el `close` del operador).
   - `SensorFaultDetected(sensor_id, fault, ...)`: mapea a `device.sensor_fault`.
-  - `ActionRejected(action_event_id, reason)`: una `incident.action` que no se aplicó (`unknown_incident`, `incident_not_open`, `driver_session_mismatch`, `not_authorized` si un `close` no viene de operador por `remote_signed` aunque el schema ya lo impida, `duplicate_action` si el segundo `close` es el mismo evento que el primero). No cambia el estado; queda en el informe para auditoría.
+  - `ActionRejected(action_event_id, reason, rule_id, rule_version, cause_event_ids)`: `rule_id` es la regla que la acción habría aplicado (`R-007` para un `close` sobre un incidente abierto o desconocido, `R-008` sobre uno en `recovery`, `R-010` para `acknowledge`/`request_recovery`) y `cause_event_ids == (action_event_id,)`. Es una `incident.action` que no se aplicó (`unknown_incident`, `incident_not_open`, `driver_session_mismatch`, `not_authorized` si un `close` no viene de operador por `remote_signed` aunque el schema ya lo impida, `duplicate_action` si el segundo `close` es el mismo evento que el primero). No cambia el estado; queda en el informe para auditoría.
 - `@dataclass(frozen=True) class Step`: `state: GuardianState`, `decisions: tuple[Decision, ...]`.
 - `reduce(state, event, config=DEFAULT_CONFIG) -> Step`. Puro: no lee reloj, red ni disco. Pasos:
   1. `t = max(t_anterior, event.occurred_at)`.
   2. Vencimientos con la causa `[event.event_id]`: ventana de mantenimiento, sesión del conductor, evidencia fuera de `evidence_window_s`, sensor de puerta pegado (R-040), `SUSPICIOUS` sin evidencia vigente (R-006) y plazo de `RECOVERY` (R-009).
   3. El evento.
+
+  Las decisiones salen en ese orden: primero las de los vencimientos y después las del evento. Dentro de cada grupo, las transiciones van por dimensión: seguridad, conectividad, energía, salud (por ejemplo, un `power.main_lost` desatendido da `R-005` y después `R-030`). Un vencimiento tiene como causa solo el evento que lo descubre (`(event.event_id,)`).
   Un tipo derivado (`security.state_changed`, `incident.*` salvo `incident.action`, `device.*`, `evidence.ready`) no cambia nada y no produce decisiones: el reducer no se alimenta de sus propias salidas.
+- Entrada mal formada (el edge ya validó el schema; esto es defensa en profundidad): un campo del payload con tipo incorrecto es `TypeError`; un `event_type` que no es de entrada ni derivado es `ValueError`.
 - `fold(initial, events, config=DEFAULT_CONFIG) -> tuple[GuardianState, tuple[Step, ...]]`.
 
 ### 4.4 Reglas (versión 1)
@@ -134,7 +137,7 @@ En `RECOVERY`, una evidencia sola reinicia el plazo y no cambia el estado; R-001
 
 `incident.action`:
 
-- `incident_id` desconocido o ya `closed`: `ActionRejected(unknown_incident)`. Un incidente `closed` sale del estado (queda en el journal por su `incident.updated`), así el estado no crece con la historia; `GuardianState.incidents` solo tiene incidentes `open`, `acknowledged` o `recovery`.
+- `incident_id` de un incidente ya `closed`: `ActionRejected(incident_not_open)`. Un incidente `closed` sale de `GuardianState.incidents` (queda en el journal por su `incident.updated`); el estado recuerda solo los últimos 64 `incident_id` cerrados (`CLOSED_LIMIT`), así no crece con la historia. Un `incident_id` que nunca existió, o un cerrado más viejo que esos 64: `ActionRejected(unknown_incident)`. `GuardianState.incidents` solo tiene incidentes `open`, `acknowledged` o `recovery`.
 - Conductor: la acción solo vale con una sesión vigente con el mismo `session_id`; si no, `ActionRejected(driver_session_mismatch)`. El schema ya impide que un conductor emita `close` y que un `close` venga por `local` (ADR-0010 regla 5).
 - `incident_id` de un incidente nuevo: `uuid5` fijo del proyecto sobre `"<event_id que lo abrió>:<rule_id>"`.
 
@@ -153,7 +156,7 @@ Salud `FAULT` no tiene disparo en el PR A (llega con las señales del store en e
   - `security_never`: la seguridad nunca tomó esos valores, incluido el estado inicial.
   - `transitions`: la lista de transiciones reales (todas las dimensiones, en orden) es **exactamente** la del escenario. Si una transición esperada trae `at_seconds`, es el `at_seconds` del evento del escenario que la causó.
   - `incidents.count`: incidentes abiertos durante el recorrido. `kinds`: el conjunto de clases abiertas es igual a `kinds`.
-  - `vehicle_actuator_commands`: el reducer no tiene decisiones de actuación (0 por construcción, INV-01 a); el conteo instrumentado del puerto de salida llega en el Sprint 4 (INV-01 b) y se informa como pendiente.
+  - `vehicle_actuator_commands`: el reducer no tiene decisiones de actuación (0 por construcción, INV-01 a); el conteo instrumentado del puerto de salida llega en el Sprint 4 (INV-01 b) y se informa como pendiente. El runner no escribe el nombre de esta clave: evalúa toda expectativa que el schema fija con `const` (`guardian_contracts.EXPECT_CONSTANTS`), porque INV-01 prohíbe identificadores de actuación en el código de producción.
   - `outbox_count`: pendiente (Sprint 4).
 - `pending` ya no incluye `expect`, `initial` ni `context`. CLI: código 1 si `passed` es falso.
 

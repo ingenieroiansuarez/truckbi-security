@@ -213,7 +213,7 @@ def test_inv03_every_decision_traces_to_reduced_input_events(
             if isinstance(d, IncidentOpened):
                 assert d.incident.source_event_ids
                 assert set(d.incident.source_event_ids) <= set(seen)
-            if isinstance(d, IncidentUpdated) and d.incident.status is IncidentStatus.CLOSED:
+            if isinstance(d, IncidentUpdated) and d.incident.status is IncidentStatus.closed:
                 assert d.action_event_id is not None
                 close = seen[d.action_event_id]
                 assert close.event_type == "incident.action"
@@ -261,7 +261,7 @@ def test_driver_actions_never_close_an_incident(
         at += delta
         step = reduce(state, _event(n, at, kind, state))
         for inc in step.state.incidents:
-            assert inc.status in (IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED)
+            assert inc.status in (IncidentStatus.open, IncidentStatus.acknowledged)
         if state.security in (SecurityState.ALERT, SecurityState.INCIDENT):
             assert step.state.security in (SecurityState.ALERT, SecurityState.INCIDENT)
         state = step.state

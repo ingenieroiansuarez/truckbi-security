@@ -41,6 +41,7 @@ from guardian_adapters.sqlite_store import (
     UnsafePath,
 )
 from guardian_contracts import (
+    EXPECT_CONSTANTS,
     ContractViolation,
     GuardianEvent,
     Issue,
@@ -65,7 +66,7 @@ from guardian_edge.reduction import reduce_journal
 
 __all__ = [
     "EPOCH",
-    "PENDING_ACTUATORS",
+    "PENDING_CONSTANTS",
     "PENDING_OUTBOX",
     "ExpectationResult",
     "JournalChecks",
@@ -78,9 +79,13 @@ __all__ = [
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 PENDING_OUTBOX = "expect.outbox_count: pendiente (Sprint 4, outbox)"
-PENDING_ACTUATORS = (
-    "expect.vehicle_actuator_commands: 0 por construcción (INV-01 a); el conteo del "
-    "puerto de salida instrumentado queda pendiente (Sprint 4, INV-01 b)"
+# Las expectativas que el contrato fija con ``const`` (hoy, 0 órdenes al vehículo) se
+# cumplen por construcción: el reducer no tiene decisiones de actuación (INV-01 a). El
+# conteo del puerto de salida instrumentado llega en el Sprint 4 (INV-01 b).
+PENDING_CONSTANTS = tuple(
+    f"expect.{name}: {value!r} por construcción (INV-01 a); el conteo del puerto de "
+    "salida instrumentado queda pendiente (Sprint 4, INV-01 b)"
+    for name, value in EXPECT_CONSTANTS.items()
 )
 _FAULT_PENDING = "pendiente (Sprint 8, deriva de reloj)"
 _PENDING_FAULTS = frozenset({"clock_jump"})
@@ -390,14 +395,14 @@ def _pending(scenario: Scenario) -> tuple[str, ...]:
         if e.fault in _PENDING_FAULTS
     )
     outbox = (PENDING_OUTBOX,) if "outbox_count" in scenario.expect else ()
-    return (*outbox, PENDING_ACTUATORS, *faults)
+    return (*outbox, *PENDING_CONSTANTS, *faults)
 
 
 def initial_state(scenario: Scenario, start: datetime = EPOCH) -> GuardianState:
     """``initial`` y ``context`` del escenario como estado del dominio. Un estado que el
     reducer no puede representar es ``ContractViolation`` en ``$.initial``."""
-    initial = scenario.raw["initial"]
-    context = scenario.raw["context"]
+    initial = scenario.initial
+    context = scenario.context
     try:
         return GuardianState.initial(
             security=SecurityState(initial["security"]),
@@ -484,11 +489,10 @@ def _expectations(
         "kinds" not in expected or kinds == sorted(expected["kinds"])
     )
     results.append(ExpectationResult("incidents", ok, f"{len(incidents)} abiertos, clases {kinds}"))
-    # El reducer no tiene decisiones de actuación (INV-01 a): 0 por construcción.
-    results.append(
-        ExpectationResult(
-            "vehicle_actuator_commands", expect["vehicle_actuator_commands"] == 0, "0"
-        )
+    # Fijadas por el contrato (``const``): se comparan con el valor del schema.
+    results.extend(
+        ExpectationResult(name, expect[name] == value, repr(value))
+        for name, value in EXPECT_CONSTANTS.items()
     )
     return tuple(results)
 

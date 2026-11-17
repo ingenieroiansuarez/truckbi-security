@@ -87,7 +87,9 @@ def test_close_without_signed_operator_is_rejected(actor: str, channel: str) -> 
     )
     s = reduce(s, auth).state
     step = reduce(s, _act(3, inc, "close", actor, channel))
-    assert step.decisions == (ActionRejected(UUID(int=3), "not_authorized"),)
+    assert step.decisions == (
+        ActionRejected(UUID(int=3), "not_authorized", "R-007", 1, (UUID(int=3),)),
+    )
     assert step.state.security is SecurityState.ALERT
 
 
@@ -128,7 +130,9 @@ def test_replayed_close_does_not_finish_recovery() -> None:
     s = reduce(s, close).state
     for _ in range(5):
         step = reduce(s, close)
-        assert step.decisions == (ActionRejected(close.event_id, "duplicate_action"),)
+        assert step.decisions == (
+            ActionRejected(close.event_id, "duplicate_action", "R-008", 1, (close.event_id,)),
+        )
         assert step.state.security is SecurityState.RECOVERY
 
 

@@ -27,6 +27,7 @@ from guardian_domain.rules import (
 )
 from guardian_domain.state import (
     ASSOCIABLE_LIMIT,
+    CLOSED_LIMIT,
     ConnectivityState,
     Dimension,
     DriverSession,
@@ -146,6 +147,9 @@ class SensorFaultDetected:
 class ActionRejected:
     action_event_id: UUID
     reason: str
+    rule_id: str
+    rule_version: int
+    cause_event_ids: tuple[UUID, ...]
 
 
 type Decision = (
@@ -210,21 +214,21 @@ class _Run:
         self, dimension: Dimension, to: str, rule_id: str, causes: Iterable[UUID]
     ) -> None:
         current = {
-            Dimension.SECURITY: self.state.security,
-            Dimension.CONNECTIVITY: self.state.connectivity,
-            Dimension.POWER: self.state.power,
-            Dimension.HEALTH: self.state.health,
+            Dimension.security: self.state.security,
+            Dimension.connectivity: self.state.connectivity,
+            Dimension.power: self.state.power,
+            Dimension.health: self.state.health,
         }[dimension]
         if current == to:
             return
-        if dimension is Dimension.SECURITY:
+        if dimension is Dimension.security:
             allowed = SECURITY_TRANSITIONS[(SecurityState(current), SecurityState(to))]
             if rule_id not in allowed:
                 raise TransitionForbiddenError(f"{current} -> {to} por {rule_id}")
             self.state = replace(self.state, security=SecurityState(to))
-        elif dimension is Dimension.CONNECTIVITY:
+        elif dimension is Dimension.connectivity:
             self.state = replace(self.state, connectivity=ConnectivityState(to))
-        elif dimension is Dimension.POWER:
+        elif dimension is Dimension.power:
             self.state = replace(self.state, power=PowerState(to))
         else:
             self.state = replace(self.state, health=HealthState(to))
@@ -234,8 +238,15 @@ class _Run:
         """Guarda el incidente; uno ``closed`` sale del estado (queda en el journal por su
         ``incident.updated``), así el estado no crece con la historia."""
         others = tuple(i for i in self.state.incidents if i.incident_id != incident.incident_id)
-        kept = others if incident.status is IncidentStatus.CLOSED else (*others, incident)
-        self.state = replace(self.state, incidents=kept)
+        if incident.status is IncidentStatus.closed:
+            closed = (*self.state.closed_ids[-(CLOSED_LIMIT - 1) :], incident.incident_id)
+            self.state = replace(self.state, incidents=others, closed_ids=closed)
+        else:
+            self.state = replace(self.state, incidents=(*others, incident))
+
+    def reject(self, reason: str, rule_id: str) -> None:
+        event_id = self.event.event_id
+        self.emit(ActionRejected(event_id, reason, rule_id, _version(rule_id), (event_id,)))
 
     @property
     def unattended(self) -> bool:
@@ -262,10 +273,11 @@ def _expire(run: _Run) -> None:
         evidence=tuple(e for e in s.evidence if t - e.at < window),
         identity_failures=tuple(f for f in s.identity_failures if t - f.at < window),
     )
-    _detect_stuck_doors(run)
+    # Orden de las transiciones: seguridad, conectividad, energía, salud.
     if run.state.security is SecurityState.SUSPICIOUS and not run.state.evidence:
-        run.set_dimension(Dimension.SECURITY, SecurityState.NORMAL, "R-006", [run.event.event_id])
+        run.set_dimension(Dimension.security, SecurityState.NORMAL, "R-006", [run.event.event_id])
     _recovery_timeout(run)
+    _detect_stuck_doors(run)
 
 
 def _detect_stuck_doors(run: _Run) -> None:
@@ -278,7 +290,8 @@ def _detect_stuck_doors(run: _Run) -> None:
             continue
         if run.t - max(door.since, moving_since) >= limit:
             _set_sensor(run, door.sensor_id, SensorStatus.STUCK)
-            causes = _causes([door.event_id, run.event.event_id])
+            # Un vencimiento tiene como causa el evento que lo descubre (§4.3 paso 2).
+            causes = (run.event.event_id,)
             run.emit(
                 SensorFaultDetected(door.sensor_id, "stuck", "R-040", _version("R-040"), causes)
             )
@@ -291,20 +304,16 @@ def _recovery_timeout(run: _Run) -> None:
         return
     if run.t - s.recovery_since < timedelta(seconds=run.config.recovery_timeout_s):
         return
-    closes: list[UUID] = []
     # En RECOVERY todos los incidentes del estado están en ``recovery`` (R-007).
     for incident in s.incidents:
         # El cierre por plazo se rastrea hasta el ``close`` del operador (INV-03).
         action_id = incident.close_action_id or run.event.event_id
-        closed = replace(incident, status=IncidentStatus.CLOSED)
+        closed = replace(incident, status=IncidentStatus.closed)
         run.put_incident(closed)
-        closes.append(action_id)
         causes = _causes([action_id, run.event.event_id])
         run.emit(IncidentUpdated(closed, action_id, "R-009", _version("R-009"), causes))
     run.state = replace(run.state, recovery_since=None)
-    run.set_dimension(
-        Dimension.SECURITY, SecurityState.NORMAL, "R-009", [*closes, run.event.event_id]
-    )
+    run.set_dimension(Dimension.security, SecurityState.NORMAL, "R-009", [run.event.event_id])
 
 
 # ---------------------------------------------------------------- salud
@@ -319,7 +328,7 @@ def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
 def _update_health(run: _Run, rule_id: str, causes: Iterable[UUID]) -> None:
     faulted = any(status is not SensorStatus.OK for _, status in run.state.sensors)
     to = HealthState.DEGRADED if faulted else HealthState.HEALTHY
-    run.set_dimension(Dimension.HEALTH, to, rule_id, causes)
+    run.set_dimension(Dimension.health, to, rule_id, causes)
 
 
 # ---------------------------------------------------------------- seguridad
@@ -356,7 +365,7 @@ def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
         _open_or_update(run, _priority_kind(run), "R-004", SecurityState.ALERT, sources)
         return
     if run.state.security is SecurityState.NORMAL:
-        run.set_dimension(Dimension.SECURITY, SecurityState.SUSPICIOUS, "R-003", [event_id])
+        run.set_dimension(Dimension.security, SecurityState.SUSPICIOUS, "R-003", [event_id])
     elif run.state.security in (SecurityState.ALERT, SecurityState.INCIDENT):
         # Una sola clave vigente: la evidencia se suma al incidente abierto de su clase.
         kind = run.state.evidence[-1].kind
@@ -374,7 +383,7 @@ def _open_or_update(
             incident_id=uuid5(INCIDENT_NAMESPACE, f"{run.event.event_id}:{rule_id}"),
             kind=kind,
             severity=_SEVERITY.get(kind, "high"),
-            status=IncidentStatus.OPEN,
+            status=IncidentStatus("open"),
             security_state=target,
             source_event_ids=_causes(sources),
             rule_id=rule_id,
@@ -393,7 +402,7 @@ def _open_or_update(
     if _RANK[target] > _RANK[run.state.security]:
         if run.state.security is SecurityState.RECOVERY:
             run.state = replace(run.state, recovery_since=None)
-        run.set_dimension(Dimension.SECURITY, target, rule_id, [run.event.event_id])
+        run.set_dimension(Dimension.security, target, rule_id, [run.event.event_id])
 
 
 # ---------------------------------------------------------------- acciones
@@ -405,51 +414,62 @@ def _action(run: _Run) -> None:
     incident = run.state.incident(_uuid(payload, "incident_id"))
     action = _str(payload, "action")
     actor = _str(payload, "actor_kind")
+    rule_id = _action_rule(action, incident)
     if incident is None:
-        run.emit(ActionRejected(event_id, "unknown_incident"))
+        closed = UUID(_str(payload, "incident_id")) in run.state.closed_ids
+        run.reject("incident_not_open" if closed else "unknown_incident", rule_id)
         return
     if actor == "driver":
         driver = run.state.driver
         if driver is None or driver.session_id != _uuid(payload, "session_id"):
-            run.emit(ActionRejected(event_id, "driver_session_mismatch"))
+            run.reject("driver_session_mismatch", rule_id)
             return
     if action == "close":
         if actor != "operator" or _str(payload, "channel") != "remote_signed":
             # El schema ya lo impide; el dominio no confía en eso (ADR-0010 regla 5).
-            run.emit(ActionRejected(event_id, "not_authorized"))
+            run.reject("not_authorized", rule_id)
             return
         _close(run, incident)
         return
     if not incident.is_open:
-        run.emit(ActionRejected(event_id, "incident_not_open"))
+        run.reject("incident_not_open", rule_id)
         return
-    updated = replace(incident, status=IncidentStatus.ACKNOWLEDGED)
+    updated = replace(incident, status=IncidentStatus.acknowledged)
     run.put_incident(updated)
     run.emit(IncidentUpdated(updated, event_id, "R-010", _version("R-010"), (event_id,)))
+
+
+def _action_rule(action: str, incident: Incident | None) -> str:
+    """La regla que la acción habría aplicado (traza del rechazo, INV-03)."""
+    if action != "close":
+        return "R-010"
+    if incident is not None and incident.status is IncidentStatus.recovery:
+        return "R-008"
+    return "R-007"
 
 
 def _close(run: _Run, incident: Incident) -> None:
     event_id = run.event.event_id
     if incident.is_open:
-        updated = replace(incident, status=IncidentStatus.RECOVERY, close_action_id=event_id)
+        updated = replace(incident, status=IncidentStatus.recovery, close_action_id=event_id)
         run.put_incident(updated)
         run.emit(IncidentUpdated(updated, event_id, "R-007", _version("R-007"), (event_id,)))
         if not any(i.is_open for i in run.state.incidents):
-            run.set_dimension(Dimension.SECURITY, SecurityState.RECOVERY, "R-007", [event_id])
+            run.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-007", [event_id])
             run.state = replace(run.state, recovery_since=run.t)
         return
     # Aquí el incidente está en ``recovery``: los ``closed`` ya no están en el estado.
     if incident.close_action_id == event_id:
         # La misma acción entregada dos veces no es el segundo cierre (R-008).
-        run.emit(ActionRejected(event_id, "duplicate_action"))
+        run.reject("duplicate_action", "R-008")
         return
-    updated = replace(incident, status=IncidentStatus.CLOSED)
+    updated = replace(incident, status=IncidentStatus.closed)
     run.put_incident(updated)
     run.emit(IncidentUpdated(updated, event_id, "R-008", _version("R-008"), (event_id,)))
     # Sin incidentes abiertos la seguridad ya es RECOVERY (R-007).
     if not run.state.incidents:
         run.state = replace(run.state, recovery_since=None)
-        run.set_dimension(Dimension.SECURITY, SecurityState.NORMAL, "R-008", [event_id])
+        run.set_dimension(Dimension.security, SecurityState.NORMAL, "R-008", [event_id])
 
 
 # ---------------------------------------------------------------- eventos
@@ -466,22 +486,23 @@ def _connectivity(run: _Run) -> None:
     to = (ConnectivityState.ONLINE, ConnectivityState.DEGRADED, ConnectivityState.OFFLINE)[
         len(lost)
     ]
-    run.set_dimension(Dimension.CONNECTIVITY, to, "R-020", [run.event.event_id])
+    run.set_dimension(Dimension.connectivity, to, "R-020", [run.event.event_id])
 
 
 def _power(run: _Run) -> None:
     kind = run.event.event_type
     causes = [run.event.event_id]
     if kind == "power.main_restored":
-        run.set_dimension(Dimension.POWER, PowerState.MAIN, "R-030", causes)
+        run.set_dimension(Dimension.power, PowerState.MAIN, "R-030", causes)
     elif kind == "power.low_battery":
         if run.state.power is PowerState.BACKUP:
-            run.set_dimension(Dimension.POWER, PowerState.LOW_POWER, "R-030", causes)
+            run.set_dimension(Dimension.power, PowerState.LOW_POWER, "R-030", causes)
     else:
-        if run.state.power is PowerState.MAIN:
-            run.set_dimension(Dimension.POWER, PowerState.BACKUP, "R-030", causes)
+        # La seguridad va antes que la energía en el orden de transiciones.
         _add_evidence(run, ("power",), "power_cut")
         _escalate(run, ("R-005", "power_cut") if run.unattended else None)
+        if run.state.power is PowerState.MAIN:
+            run.set_dimension(Dimension.power, PowerState.BACKUP, "R-030", causes)
 
 
 def _door(run: _Run) -> None:

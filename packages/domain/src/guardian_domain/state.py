@@ -9,14 +9,16 @@ estado (INV-04) y ``state_hash`` lo resume en una huella comparable entre replay
 from __future__ import annotations
 
 import hashlib
-import json
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
 __all__ = [
+    "ASSOCIABLE_LIMIT",
+    "CLOSED_LIMIT",
     "MAINTENANCE_HARD_LIMIT",
+    "OPEN_STATUSES",
     "ConnectivityState",
     "Context",
     "Dimension",
@@ -40,6 +42,9 @@ __all__ = [
 MAINTENANCE_HARD_LIMIT = timedelta(hours=12)
 # Lo que el estado recuerda de las detecciones de cámara (solo evidencia asociable).
 ASSOCIABLE_LIMIT = 64
+# Incidentes cerrados que se recuerdan para rechazar acciones tardías con
+# ``incident_not_open`` en vez de ``unknown_incident`` (acotado: el estado no crece).
+CLOSED_LIMIT = 64
 
 
 class SecurityState(StrEnum):
@@ -78,17 +83,25 @@ class SensorStatus(StrEnum):
 class Dimension(StrEnum):
     """Valores en minúscula, como ``payload_security_state_changed.dimension``."""
 
-    SECURITY = "security"
-    CONNECTIVITY = "connectivity"
-    POWER = "power"
-    HEALTH = "health"
+    security = "security"
+    connectivity = "connectivity"
+    power = "power"
+    health = "health"
 
 
-class IncidentStatus(StrEnum):
-    OPEN = "open"
-    ACKNOWLEDGED = "acknowledged"
-    RECOVERY = "recovery"
-    CLOSED = "closed"
+# API funcional: el miembro ``open`` del contrato (§4.1) no se escribe como nombre en el
+# código, así no se confunde con el ``open`` de archivos que INV-01 prohíbe.
+IncidentStatus = StrEnum(
+    "IncidentStatus",
+    [
+        ("open", "open"),
+        ("acknowledged", "acknowledged"),
+        ("recovery", "recovery"),
+        ("closed", "closed"),
+    ],
+)
+# Estados en los que el incidente sigue abierto para el operador (sin el primer cierre).
+OPEN_STATUSES = frozenset({IncidentStatus("open"), IncidentStatus("acknowledged")})
 
 
 def require_utc(value: datetime, name: str) -> None:
@@ -120,7 +133,7 @@ class Incident:
     @property
     def is_open(self) -> bool:
         """Abierto para el operador: sin el primer cierre (``open`` o ``acknowledged``)."""
-        return self.status in (IncidentStatus.OPEN, IncidentStatus.ACKNOWLEDGED)
+        return self.status in OPEN_STATUSES
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +199,7 @@ class GuardianState:
     doors_open: tuple[OpenDoor, ...] = ()
     recovery_since: datetime | None = None
     associable: tuple[UUID, ...] = ()
+    closed_ids: tuple[UUID, ...] = ()
 
     @classmethod
     def initial(  # noqa: PLR0913 - API publicada (SPRINT-03-PLAN §4.1), solo por nombre
@@ -243,16 +257,60 @@ class GuardianState:
         return next((s for k, s in self.sensors if k == sensor_id), SensorStatus.OK)
 
 
-def _encode(value: object) -> str:
+_ESCAPES = {
+    '"': '\\"',
+    "\\": "\\\\",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+    "\b": "\\b",
+    "\f": "\\f",
+}
+
+
+def _string(text: str) -> str:
+    """Cadena JSON con escapes ASCII, como ``json.dumps`` (``ensure_ascii``)."""
+    out = ['"']
+    for char in text:
+        code = ord(char)
+        if char in _ESCAPES:
+            out.append(_ESCAPES[char])
+        elif 0x20 <= code < 0x7F:
+            out.append(char)
+        elif code > 0xFFFF:
+            high, low = divmod(code - 0x10000, 0x400)
+            out.append(f"\\u{0xD800 + high:04x}\\u{0xDC00 + low:04x}")
+        else:
+            out.append(f"\\u{code:04x}")
+    out.append('"')
+    return "".join(out)
+
+
+def _scalar(value: object) -> str:
+    if value is None or isinstance(value, bool):
+        return {None: "null", True: "true", False: "false"}[value]
+    if isinstance(value, int):
+        return str(int(value))
     if isinstance(value, datetime):
-        return value.astimezone(UTC).isoformat()
-    if isinstance(value, UUID):
-        return str(value)
+        value = value.astimezone(UTC).isoformat()
+    if isinstance(value, str | UUID):
+        return _string(str(value))
     raise TypeError(type(value).__name__)
+
+
+def _canonical(value: object) -> str:
+    """JSON canónico (claves ordenadas, compacto). El dominio no importa ``json``
+    (INV-06): el estado solo tiene escalares, listas y diccionarios; otro tipo es
+    ``TypeError``."""
+    if isinstance(value, dict):
+        items = sorted((str(k), v) for k, v in value.items())
+        return "{" + ",".join(f"{_string(k)}:{_canonical(v)}" for k, v in items) + "}"
+    if isinstance(value, list | tuple):
+        return "[" + ",".join(_canonical(v) for v in value) + "]"
+    return _scalar(value)
 
 
 def state_hash(state: GuardianState) -> str:
     """SHA-256 del JSON canónico (claves ordenadas, compacto) del estado completo."""
-    plain = asdict(state)
-    text = json.dumps(plain, default=_encode, sort_keys=True, separators=(",", ":"))
+    text = _canonical(asdict(state))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

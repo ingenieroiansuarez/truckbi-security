@@ -15,15 +15,33 @@ from guardian_contracts._json import (
     check_json_value,
     decode_strict,
 )
-from guardian_contracts._schemas import scenario_validator
+from guardian_contracts._schemas import SCENARIO_SCHEMA_FILE, load_schema, scenario_validator
 from guardian_contracts.errors import ContractViolation, Issue
 from guardian_contracts.events import schema_issues
 
-__all__ = ["MAX_SCENARIO_BYTES", "Scenario", "ScenarioEvent", "load_scenario", "validate_scenario"]
+__all__ = [
+    "EXPECT_CONSTANTS",
+    "MAX_SCENARIO_BYTES",
+    "Scenario",
+    "ScenarioEvent",
+    "load_scenario",
+    "validate_scenario",
+]
 
 # Un escenario describe eventos a mano; 4 MiB sobra y acota lo que lee el runner.
 MAX_SCENARIO_BYTES = 4 * 1024 * 1024
 _MICROS = Decimal(1_000_000)
+# Expectativas que el propio schema fija con ``const``: se cumplen por construcción y el
+# runner las informa leyendo el contrato, sin repetir sus nombres en el código.
+EXPECT_CONSTANTS: Mapping[str, Any] = MappingProxyType(
+    {
+        name: spec["const"]
+        for name, spec in load_schema(SCENARIO_SCHEMA_FILE)["properties"]["expect"][
+            "properties"
+        ].items()
+        if "const" in spec
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +65,8 @@ class Scenario:
     seed: int
     invariants: tuple[str, ...]
     events: tuple[ScenarioEvent, ...]
+    initial: Mapping[str, Any]
+    context: Mapping[str, Any]
     expect: Mapping[str, Any]
     raw: Mapping[str, Any]
 
@@ -105,6 +125,8 @@ def validate_scenario(obj: object) -> Scenario:
         seed=data["seed"],
         invariants=tuple(data["invariants"]),
         events=events,
+        initial=_freeze(data["initial"]),
+        context=_freeze(data["context"]),
         expect=_freeze(data["expect"]),
         raw=_freeze(data),
     )

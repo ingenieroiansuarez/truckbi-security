@@ -36,7 +36,7 @@ class Rule:
     summary: str
 
 
-_SEC = Dimension.SECURITY
+_SEC = Dimension.security
 _RULES = (
     Rule("R-001", 1, _SEC, "panic.pressed lleva a INCIDENT (incidente panic, critical)"),
     Rule("R-002", 1, _SEC, "puerta abierta con el vehículo desatendido lleva a ALERT"),
@@ -48,10 +48,10 @@ _RULES = (
     Rule("R-008", 1, _SEC, "segundo cierre del operador: incidente cerrado"),
     Rule("R-009", 1, _SEC, "RECOVERY sin evidencia nueva durante el plazo vuelve a NORMAL"),
     Rule("R-010", 1, _SEC, "reconocimiento o pedido de recuperación: el incidente sigue"),
-    Rule("R-020", 1, Dimension.CONNECTIVITY, "señales perdidas: 0 ONLINE, 1 DEGRADED, 2 OFFLINE"),
-    Rule("R-030", 1, Dimension.POWER, "energía principal, respaldo y batería baja"),
-    Rule("R-040", 1, Dimension.HEALTH, "puerta abierta en movimiento demasiado tiempo: STUCK"),
-    Rule("R-041", 1, Dimension.HEALTH, "door.closed de un sensor STUCK lo devuelve a OK"),
+    Rule("R-020", 1, Dimension.connectivity, "señales perdidas: 0 ONLINE, 1 DEGRADED, 2 OFFLINE"),
+    Rule("R-030", 1, Dimension.power, "energía principal, respaldo y batería baja"),
+    Rule("R-040", 1, Dimension.health, "puerta abierta en movimiento demasiado tiempo: STUCK"),
+    Rule("R-041", 1, Dimension.health, "door.closed de un sensor STUCK lo devuelve a OK"),
 )
 RULES: Mapping[str, Rule] = MappingProxyType({r.rule_id: r for r in _RULES})
 
