@@ -1,0 +1,631 @@
+"""Reducer puro: ``(estado, evento) -> (estado nuevo, decisiones)`` (ADR-0010).
+
+No lee reloj, red ni disco. El tiempo de las reglas sale del propio evento
+(``t = max(t_anterior, occurred_at)``), así el replay del journal da exactamente el mismo
+estado (INV-04). Los plazos se evalúan al llegar el siguiente evento.
+
+Cada decisión lleva la regla que la causó y los eventos fuente (INV-03). Las decisiones
+son datos: el edge las convierte en eventos derivados del schema. El reducer no tiene
+ninguna decisión de actuación sobre el vehículo (INV-01) y ninguna regla depende de la
+nube ni de un modelo (INV-06): ``camera.person_detected`` solo queda como evidencia
+asociable.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from uuid import UUID, uuid5
+
+from guardian_domain.rules import (
+    DEFAULT_CONFIG,
+    INCIDENT_KIND_PRIORITY,
+    RULES,
+    SECURITY_TRANSITIONS,
+    RuleConfig,
+)
+from guardian_domain.state import (
+    ASSOCIABLE_LIMIT,
+    ConnectivityState,
+    Dimension,
+    DriverSession,
+    Evidence,
+    GuardianState,
+    HealthState,
+    IdentityFailure,
+    Incident,
+    IncidentStatus,
+    MaintenanceWindow,
+    OpenDoor,
+    PowerState,
+    SecurityState,
+    SensorStatus,
+    require_utc,
+)
+
+__all__ = [
+    "DERIVED_TYPES",
+    "INCIDENT_NAMESPACE",
+    "INPUT_TYPES",
+    "ActionRejected",
+    "Decision",
+    "IncidentOpened",
+    "IncidentUpdated",
+    "InputEvent",
+    "SensorFaultDetected",
+    "StateChanged",
+    "Step",
+    "TransitionForbiddenError",
+    "fold",
+    "reduce",
+]
+
+# Namespace fijo del proyecto para los ``incident_id`` (uuid5): mismo evento y regla,
+# mismo incidente, en cualquier replay.
+INCIDENT_NAMESPACE = UUID("6f1d3b2a-8c4e-5a7b-9d0f-2e4c6a8b0d1f")
+SOURCE_LIMIT = 256  # maxItems de source_event_ids y cause_event_ids en el schema
+
+# El reducer no se alimenta de sus propias salidas.
+DERIVED_TYPES = frozenset(
+    {
+        "device.sensor_fault",
+        "security.state_changed",
+        "incident.created",
+        "incident.updated",
+        "evidence.ready",
+        "device.heartbeat",
+    }
+)
+_RANK = {
+    SecurityState.NORMAL: 0,
+    SecurityState.RECOVERY: 0,
+    SecurityState.SUSPICIOUS: 1,
+    SecurityState.ALERT: 2,
+    SecurityState.INCIDENT: 3,
+}
+_SEVERITY = {"panic": "critical"}
+
+
+class TransitionForbiddenError(RuntimeError):
+    """El reducer intentó una transición de seguridad que la tabla no permite."""
+
+
+@dataclass(frozen=True, slots=True)
+class InputEvent:
+    """Evento de entrada ya validado por el contrato, en tipos del dominio."""
+
+    event_id: UUID
+    event_type: str
+    sequence: int
+    occurred_at: datetime
+    source: str
+    payload: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        require_utc(self.occurred_at, "occurred_at")
+
+
+@dataclass(frozen=True, slots=True)
+class StateChanged:
+    dimension: Dimension
+    from_state: str
+    to_state: str
+    rule_id: str
+    rule_version: int
+    cause_event_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class IncidentOpened:
+    incident: Incident
+    rule_id: str
+    rule_version: int
+    cause_event_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class IncidentUpdated:
+    incident: Incident
+    action_event_id: UUID | None
+    rule_id: str
+    rule_version: int
+    cause_event_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SensorFaultDetected:
+    sensor_id: str
+    fault: str
+    rule_id: str
+    rule_version: int
+    cause_event_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ActionRejected:
+    action_event_id: UUID
+    reason: str
+
+
+type Decision = (
+    StateChanged | IncidentOpened | IncidentUpdated | SensorFaultDetected | ActionRejected
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    state: GuardianState
+    decisions: tuple[Decision, ...]
+
+
+def _version(rule_id: str) -> int:
+    return RULES[rule_id].version
+
+
+def _str(payload: Mapping[str, object], key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str):
+        raise TypeError(f"payload.{key} debe ser texto")
+    return value
+
+
+def _uuid(payload: Mapping[str, object], key: str) -> UUID:
+    return UUID(_str(payload, key))
+
+
+def _attempts(payload: Mapping[str, object]) -> int:
+    aggregate = payload.get("aggregate")
+    if isinstance(aggregate, Mapping):
+        count = aggregate.get("count")
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 1:
+            return count
+        raise ValueError("payload.aggregate.count debe ser un entero >= 1")
+    return 1
+
+
+def _utc(text: str) -> datetime:
+    value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    require_utc(value, "expires_at")
+    return value
+
+
+@dataclass(slots=True)
+class _Run:
+    """Lo que cambia mientras se reduce un evento."""
+
+    state: GuardianState
+    event: InputEvent
+    config: RuleConfig
+    decisions: list[Decision] = field(default_factory=list)
+
+    @property
+    def t(self) -> datetime:
+        return self.state.clock
+
+    def emit(self, decision: Decision) -> None:
+        self.decisions.append(decision)
+
+    def set_dimension(
+        self, dimension: Dimension, to: str, rule_id: str, causes: Iterable[UUID]
+    ) -> None:
+        current = {
+            Dimension.SECURITY: self.state.security,
+            Dimension.CONNECTIVITY: self.state.connectivity,
+            Dimension.POWER: self.state.power,
+            Dimension.HEALTH: self.state.health,
+        }[dimension]
+        if current == to:
+            return
+        if dimension is Dimension.SECURITY:
+            allowed = SECURITY_TRANSITIONS[(SecurityState(current), SecurityState(to))]
+            if rule_id not in allowed:
+                raise TransitionForbiddenError(f"{current} -> {to} por {rule_id}")
+            self.state = replace(self.state, security=SecurityState(to))
+        elif dimension is Dimension.CONNECTIVITY:
+            self.state = replace(self.state, connectivity=ConnectivityState(to))
+        elif dimension is Dimension.POWER:
+            self.state = replace(self.state, power=PowerState(to))
+        else:
+            self.state = replace(self.state, health=HealthState(to))
+        self.emit(StateChanged(dimension, current, to, rule_id, _version(rule_id), _causes(causes)))
+
+    def put_incident(self, incident: Incident) -> None:
+        """Guarda el incidente; uno ``closed`` sale del estado (queda en el journal por su
+        ``incident.updated``), así el estado no crece con la historia."""
+        others = tuple(i for i in self.state.incidents if i.incident_id != incident.incident_id)
+        kept = others if incident.status is IncidentStatus.CLOSED else (*others, incident)
+        self.state = replace(self.state, incidents=kept)
+
+    @property
+    def unattended(self) -> bool:
+        s = self.state
+        return s.parked and s.driver is None and not s.maintenance
+
+
+def _causes(ids: Iterable[UUID]) -> tuple[UUID, ...]:
+    """Sin repetidos, en orden, hasta el máximo del schema (se quedan los primeros)."""
+    return tuple(dict.fromkeys(ids))[:SOURCE_LIMIT]
+
+
+# ---------------------------------------------------------------- vencimientos
+
+
+def _expire(run: _Run) -> None:
+    s = run.state
+    t = run.t
+    window = timedelta(seconds=run.config.evidence_window_s)
+    run.state = replace(
+        s,
+        maintenance=tuple(w for w in s.maintenance if w.until > t),
+        driver=s.driver if s.driver is not None and s.driver.until > t else None,
+        evidence=tuple(e for e in s.evidence if t - e.at < window),
+        identity_failures=tuple(f for f in s.identity_failures if t - f.at < window),
+    )
+    _detect_stuck_doors(run)
+    if run.state.security is SecurityState.SUSPICIOUS and not run.state.evidence:
+        run.set_dimension(Dimension.SECURITY, SecurityState.NORMAL, "R-006", [run.event.event_id])
+    _recovery_timeout(run)
+
+
+def _detect_stuck_doors(run: _Run) -> None:
+    moving_since = run.state.moving_since
+    if moving_since is None:
+        return
+    limit = timedelta(seconds=run.config.door_stuck_after_s)
+    for door in run.state.doors_open:
+        if run.state.sensor(door.sensor_id) is not SensorStatus.OK:
+            continue
+        if run.t - max(door.since, moving_since) >= limit:
+            _set_sensor(run, door.sensor_id, SensorStatus.STUCK)
+            causes = _causes([door.event_id, run.event.event_id])
+            run.emit(
+                SensorFaultDetected(door.sensor_id, "stuck", "R-040", _version("R-040"), causes)
+            )
+            _update_health(run, "R-040", causes)
+
+
+def _recovery_timeout(run: _Run) -> None:
+    s = run.state
+    if s.security is not SecurityState.RECOVERY or s.recovery_since is None:
+        return
+    if run.t - s.recovery_since < timedelta(seconds=run.config.recovery_timeout_s):
+        return
+    closes: list[UUID] = []
+    # En RECOVERY todos los incidentes del estado están en ``recovery`` (R-007).
+    for incident in s.incidents:
+        # El cierre por plazo se rastrea hasta el ``close`` del operador (INV-03).
+        action_id = incident.close_action_id or run.event.event_id
+        closed = replace(incident, status=IncidentStatus.CLOSED)
+        run.put_incident(closed)
+        closes.append(action_id)
+        causes = _causes([action_id, run.event.event_id])
+        run.emit(IncidentUpdated(closed, action_id, "R-009", _version("R-009"), causes))
+    run.state = replace(run.state, recovery_since=None)
+    run.set_dimension(
+        Dimension.SECURITY, SecurityState.NORMAL, "R-009", [*closes, run.event.event_id]
+    )
+
+
+# ---------------------------------------------------------------- salud
+
+
+def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
+    others = tuple((k, v) for k, v in run.state.sensors if k != sensor_id)
+    entries = others if status is SensorStatus.OK else (*others, (sensor_id, status))
+    run.state = replace(run.state, sensors=tuple(sorted(entries)))
+
+
+def _update_health(run: _Run, rule_id: str, causes: Iterable[UUID]) -> None:
+    faulted = any(status is not SensorStatus.OK for _, status in run.state.sensors)
+    to = HealthState.DEGRADED if faulted else HealthState.HEALTHY
+    run.set_dimension(Dimension.HEALTH, to, rule_id, causes)
+
+
+# ---------------------------------------------------------------- seguridad
+
+
+def _add_evidence(run: _Run, key: tuple[str, ...], kind: str) -> None:
+    evidence = Evidence(run.event.event_id, key, kind, run.t)
+    kept = run.state.evidence[-(SOURCE_LIMIT - 1) :]
+    run.state = replace(run.state, evidence=(*kept, evidence))
+    if run.state.security is SecurityState.RECOVERY:
+        # ADR-0010 regla 5: el plazo corre solo sin evidencia nueva.
+        run.state = replace(run.state, recovery_since=run.t)
+
+
+def _distinct_keys(run: _Run) -> int:
+    return len({e.key for e in run.state.evidence})
+
+
+def _priority_kind(run: _Run) -> str:
+    kinds = {e.kind for e in run.state.evidence}
+    return next(k for k in INCIDENT_KIND_PRIORITY if k in kinds)
+
+
+def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
+    """Aplica R-001/R-002/R-005 (``direct`` = regla y clase) o, si no, R-003/R-004."""
+    event_id = run.event.event_id
+    if direct is not None:
+        rule_id, kind = direct
+        target = SecurityState.INCIDENT if rule_id == "R-001" else SecurityState.ALERT
+        _open_or_update(run, kind, rule_id, target, (event_id,))
+        return
+    if _distinct_keys(run) >= 2:
+        sources = tuple(e.event_id for e in run.state.evidence)
+        _open_or_update(run, _priority_kind(run), "R-004", SecurityState.ALERT, sources)
+        return
+    if run.state.security is SecurityState.NORMAL:
+        run.set_dimension(Dimension.SECURITY, SecurityState.SUSPICIOUS, "R-003", [event_id])
+    elif run.state.security in (SecurityState.ALERT, SecurityState.INCIDENT):
+        # Una sola clave vigente: la evidencia se suma al incidente abierto de su clase.
+        kind = run.state.evidence[-1].kind
+        current = next((i for i in run.state.incidents if i.kind == kind and i.is_open), None)
+        if current is not None:
+            _open_or_update(run, kind, current.rule_id, current.security_state, ())
+
+
+def _open_or_update(
+    run: _Run, kind: str, rule_id: str, target: SecurityState, sources: tuple[UUID, ...]
+) -> None:
+    current = next((i for i in run.state.incidents if i.kind == kind and i.is_open), None)
+    if current is None:
+        incident = Incident(
+            incident_id=uuid5(INCIDENT_NAMESPACE, f"{run.event.event_id}:{rule_id}"),
+            kind=kind,
+            severity=_SEVERITY.get(kind, "high"),
+            status=IncidentStatus.OPEN,
+            security_state=target,
+            source_event_ids=_causes(sources),
+            rule_id=rule_id,
+        )
+        run.put_incident(incident)
+        run.emit(IncidentOpened(incident, rule_id, _version(rule_id), incident.source_event_ids))
+    else:
+        updated = replace(
+            current, source_event_ids=_causes([*current.source_event_ids, run.event.event_id])
+        )
+        if updated != current:
+            run.put_incident(updated)
+            run.emit(
+                IncidentUpdated(updated, None, rule_id, _version(rule_id), (run.event.event_id,))
+            )
+    if _RANK[target] > _RANK[run.state.security]:
+        if run.state.security is SecurityState.RECOVERY:
+            run.state = replace(run.state, recovery_since=None)
+        run.set_dimension(Dimension.SECURITY, target, rule_id, [run.event.event_id])
+
+
+# ---------------------------------------------------------------- acciones
+
+
+def _action(run: _Run) -> None:
+    payload = run.event.payload
+    event_id = run.event.event_id
+    incident = run.state.incident(_uuid(payload, "incident_id"))
+    action = _str(payload, "action")
+    actor = _str(payload, "actor_kind")
+    if incident is None:
+        run.emit(ActionRejected(event_id, "unknown_incident"))
+        return
+    if actor == "driver":
+        driver = run.state.driver
+        if driver is None or driver.session_id != _uuid(payload, "session_id"):
+            run.emit(ActionRejected(event_id, "driver_session_mismatch"))
+            return
+    if action == "close":
+        if actor != "operator" or _str(payload, "channel") != "remote_signed":
+            # El schema ya lo impide; el dominio no confía en eso (ADR-0010 regla 5).
+            run.emit(ActionRejected(event_id, "not_authorized"))
+            return
+        _close(run, incident)
+        return
+    if not incident.is_open:
+        run.emit(ActionRejected(event_id, "incident_not_open"))
+        return
+    updated = replace(incident, status=IncidentStatus.ACKNOWLEDGED)
+    run.put_incident(updated)
+    run.emit(IncidentUpdated(updated, event_id, "R-010", _version("R-010"), (event_id,)))
+
+
+def _close(run: _Run, incident: Incident) -> None:
+    event_id = run.event.event_id
+    if incident.is_open:
+        updated = replace(incident, status=IncidentStatus.RECOVERY, close_action_id=event_id)
+        run.put_incident(updated)
+        run.emit(IncidentUpdated(updated, event_id, "R-007", _version("R-007"), (event_id,)))
+        if not any(i.is_open for i in run.state.incidents):
+            run.set_dimension(Dimension.SECURITY, SecurityState.RECOVERY, "R-007", [event_id])
+            run.state = replace(run.state, recovery_since=run.t)
+        return
+    # Aquí el incidente está en ``recovery``: los ``closed`` ya no están en el estado.
+    if incident.close_action_id == event_id:
+        # La misma acción entregada dos veces no es el segundo cierre (R-008).
+        run.emit(ActionRejected(event_id, "duplicate_action"))
+        return
+    updated = replace(incident, status=IncidentStatus.CLOSED)
+    run.put_incident(updated)
+    run.emit(IncidentUpdated(updated, event_id, "R-008", _version("R-008"), (event_id,)))
+    # Sin incidentes abiertos la seguridad ya es RECOVERY (R-007).
+    if not run.state.incidents:
+        run.state = replace(run.state, recovery_since=None)
+        run.set_dimension(Dimension.SECURITY, SecurityState.NORMAL, "R-008", [event_id])
+
+
+# ---------------------------------------------------------------- eventos
+
+
+def _connectivity(run: _Run) -> None:
+    link = _str(run.event.payload, "link")
+    lost = set(run.state.lost_links)
+    if run.event.event_type == "connectivity.restored":
+        lost.discard(link)
+    else:
+        lost.add(link)
+    run.state = replace(run.state, lost_links=tuple(sorted(lost)))
+    to = (ConnectivityState.ONLINE, ConnectivityState.DEGRADED, ConnectivityState.OFFLINE)[
+        len(lost)
+    ]
+    run.set_dimension(Dimension.CONNECTIVITY, to, "R-020", [run.event.event_id])
+
+
+def _power(run: _Run) -> None:
+    kind = run.event.event_type
+    causes = [run.event.event_id]
+    if kind == "power.main_restored":
+        run.set_dimension(Dimension.POWER, PowerState.MAIN, "R-030", causes)
+    elif kind == "power.low_battery":
+        if run.state.power is PowerState.BACKUP:
+            run.set_dimension(Dimension.POWER, PowerState.LOW_POWER, "R-030", causes)
+    else:
+        if run.state.power is PowerState.MAIN:
+            run.set_dimension(Dimension.POWER, PowerState.BACKUP, "R-030", causes)
+        _add_evidence(run, ("power",), "power_cut")
+        _escalate(run, ("R-005", "power_cut") if run.unattended else None)
+
+
+def _door(run: _Run) -> None:
+    sensor_id = _str(run.event.payload, "sensor_id")
+    others = tuple(d for d in run.state.doors_open if d.sensor_id != sensor_id)
+    stuck = run.state.sensor(sensor_id) is SensorStatus.STUCK
+    if run.event.event_type == "door.closed":
+        run.state = replace(run.state, doors_open=others)
+        if stuck:
+            _set_sensor(run, sensor_id, SensorStatus.OK)
+            _update_health(run, "R-041", [run.event.event_id])
+        return
+    if stuck:
+        return  # ADR-0010 regla 4: lecturas de un sensor en falla no cuentan.
+    # Una apertura repetida no reinicia el tiempo abierto (R-040).
+    opened = next(
+        (d for d in run.state.doors_open if d.sensor_id == sensor_id),
+        OpenDoor(sensor_id, run.t, run.event.event_id),
+    )
+    run.state = replace(run.state, doors_open=(*others, opened))
+    if run.unattended:
+        _add_evidence(run, ("door", sensor_id), "unauthorized_entry")
+        _escalate(run, ("R-002", "unauthorized_entry"))
+
+
+def _tamper(run: _Run) -> None:
+    payload = run.event.payload
+    sensor_id = _str(payload, "sensor_id")
+    if _str(payload, "kind") == "camera_occluded" and (
+        run.state.sensor(sensor_id) is SensorStatus.MISSING
+    ):
+        return  # ADR-0010 regla 2: consecuencia de la pérdida de enlace de la cámara.
+    _add_evidence(run, ("tamper", sensor_id), "tamper")
+    _escalate(run, None)
+
+
+def _identity_failed(run: _Run) -> None:
+    failure = IdentityFailure(run.event.event_id, _attempts(run.event.payload), run.t)
+    failures = (*run.state.identity_failures[-(SOURCE_LIMIT - 1) :], failure)
+    run.state = replace(run.state, identity_failures=failures)
+    if sum(f.attempts for f in failures) >= run.config.identity_failed_threshold:
+        _add_evidence(run, ("identity",), "unauthorized_entry")
+        _escalate(run, None)
+
+
+def _panic(run: _Run) -> None:
+    _add_evidence(run, ("panic", _str(run.event.payload, "input_id")), "panic")
+    _escalate(run, ("R-001", "panic"))
+
+
+def _motion(run: _Run) -> None:
+    moving = run.event.payload.get("moving")
+    if not isinstance(moving, bool):
+        raise TypeError("payload.moving debe ser booleano")
+    since = (run.state.moving_since or run.t) if moving else None
+    run.state = replace(run.state, parked=not moving, moving_since=since)
+
+
+def _identity_authenticated(run: _Run) -> None:
+    until = run.t + timedelta(seconds=run.config.driver_session_s)
+    session = DriverSession(_uuid(run.event.payload, "session_id"), until)
+    run.state = replace(run.state, driver=session)
+
+
+def _maintenance(run: _Run) -> None:
+    payload = run.event.payload
+    window_id = _uuid(payload, "window_id")
+    others = tuple(w for w in run.state.maintenance if w.window_id != window_id)
+    if run.event.event_type == "maintenance.window_closed":
+        run.state = replace(run.state, maintenance=others)
+        return
+    hard = run.t + timedelta(seconds=run.config.maintenance_max_s)
+    until = min(_utc(_str(payload, "expires_at")), hard)
+    if until > run.t:
+        others = (*others, MaintenanceWindow(window_id, until))
+    run.state = replace(run.state, maintenance=others)
+
+
+def _config(run: _Run) -> None:
+    version = run.event.payload.get("config_version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise TypeError("payload.config_version debe ser entero")
+    run.state = replace(run.state, config_version=version)
+
+
+def _camera(run: _Run) -> None:
+    kept = run.state.associable[-(ASSOCIABLE_LIMIT - 1) :]
+    run.state = replace(run.state, associable=(*kept, run.event.event_id))
+
+
+def _ignition(run: _Run) -> None:
+    """Sin efecto en las reglas v1: "estacionado" sale del movimiento (SPRINT-03-PLAN §4.4)."""
+
+
+_HANDLERS = {
+    "door.opened": _door,
+    "door.closed": _door,
+    "identity.authenticated": _identity_authenticated,
+    "identity.failed": _identity_failed,
+    "panic.pressed": _panic,
+    "tamper.detected": _tamper,
+    "power.main_lost": _power,
+    "power.main_restored": _power,
+    "power.low_battery": _power,
+    "connectivity.cellular_lost": _connectivity,
+    "connectivity.gnss_lost": _connectivity,
+    "connectivity.restored": _connectivity,
+    "motion.changed": _motion,
+    "ignition.changed": _ignition,
+    "camera.person_detected": _camera,
+    "incident.action": _action,
+    "maintenance.window_opened": _maintenance,
+    "maintenance.window_closed": _maintenance,
+    "config.applied": _config,
+}
+
+
+# Los tipos de entrada del schema (``INPUT_EVENT_TYPES`` de los contratos; un test los
+# compara, el dominio no importa contratos).
+INPUT_TYPES = frozenset(_HANDLERS)
+
+
+def reduce(state: GuardianState, event: InputEvent, config: RuleConfig = DEFAULT_CONFIG) -> Step:
+    """Un paso del reducer. Un tipo derivado no cambia nada; uno desconocido es
+    ``ValueError`` (falla cerrada)."""
+    if event.event_type in DERIVED_TYPES:
+        return Step(state, ())
+    handler = _HANDLERS.get(event.event_type)
+    if handler is None:
+        raise ValueError(f"tipo de evento desconocido: {event.event_type}")
+    run = _Run(replace(state, clock=max(state.clock, event.occurred_at)), event, config)
+    _expire(run)
+    handler(run)
+    return Step(run.state, tuple(run.decisions))
+
+
+def fold(
+    initial: GuardianState, events: Iterable[InputEvent], config: RuleConfig = DEFAULT_CONFIG
+) -> tuple[GuardianState, tuple[Step, ...]]:
+    """Reduce ``events`` en orden desde ``initial``."""
+    state = initial
+    steps: list[Step] = []
+    for event in events:
+        step = reduce(state, event, config)
+        steps.append(step)
+        state = step.state
+    return state, tuple(steps)

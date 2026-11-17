@@ -23,7 +23,7 @@ El sprint se entrega en dos PR, como el Sprint 2 ("una rama, un objetivo", METOD
 1. Proyección en el edge: el reducer consume el journal en orden de secuencia mientras llega (no solo al final), con la regla de qué hacer cuando falta una secuencia (un P0 no puede esperar).
 2. Los derivados (`security.state_changed`, `incident.created`, `incident.updated`, `device.sensor_fault`) se arman como eventos del schema con IDs deterministas y se escriben en el journal. Reinicio → mismo estado y sin derivados repetidos.
 3. Señales del store para la salud: `quarantined()`, `p0_conflicts()`, `budget().degraded` (con la nota de V11-01: puede ser intermitente con `refused` quieto) y `open_flood_windows()` con sus `sensor_ids` (un `tamper.detected` agregado cuenta como evidencia desde su ventana, ADV-0005-56).
-4. Decisión de ian sobre un `panic.pressed` en conflicto (¿abre el flujo de pánico o solo marca `DEGRADED`?).
+4. Un `panic.pressed` en conflicto abre el flujo de pánico (`INCIDENT`) **y** marca `DEGRADED` la salud de su dispositivo, con el evento en la traza. *Decidido por ian el 2026-11-17 (tarjeta de decisión): es la dirección segura.*
 5. S11 y S12 con el estado vivo igual al de replay; L4 de kill -9 en medio de una decisión.
 
 Fuera del sprint: outbox y nube (Sprint 4), firma de acciones de operador (Sprint 4), identidad real, PIN de coacción y S08/S14/S19/S20 (Sprint 6), evidencia de video (Sprint 7), deriva de reloj (Sprint 8).
@@ -56,7 +56,7 @@ Los tests de especificación (`tests/spec/`) se escriben contra esta API, ADR-00
 - `@dataclass(frozen=True) class Context`: `parked: bool`, `maintenance_window: bool`, `driver_authenticated: bool`.
 - `@dataclass(frozen=True) class Incident`: `incident_id: UUID`, `kind: str` (`panic`, `unauthorized_entry`, `tamper`, `power_cut`), `severity: str`, `status: IncidentStatus`, `security_state: SecurityState` (`ALERT` o `INCIDENT`), `source_event_ids: tuple[UUID, ...]` (1 a 256, sin repetidos, en orden de llegada), `rule_id: str`, `close_action_id: UUID | None` (el `incident.action` de `close` que lo pasó a `recovery`).
 - `@dataclass(frozen=True) class GuardianState`: valor inmutable. Campos públicos mínimos: `security`, `connectivity`, `power`, `health`, `incidents: tuple[Incident, ...]`, `sensors: tuple[tuple[str, SensorStatus], ...]` (ordenado por `sensor_id`), `config_version: int`. Los demás campos (contexto, ventanas, evidencia) son detalle interno, pero entran en el hash.
-  - `GuardianState.initial(*, security, connectivity, power, health, context: Context, at: datetime) -> GuardianState`:
+  - `GuardianState.initial(*, security, connectivity, power, health, context: Context, at: datetime, driver_session_s: int = 28800) -> GuardianState`:
     - `security` solo `NORMAL` (otro valor no tiene incidente que lo explique: `ValueError`).
     - `connectivity`: `ONLINE` o `OFFLINE` (las dos señales perdidas). `DEGRADED` es `ValueError`: no dice qué señal falta.
     - `power`: cualquiera.
@@ -91,7 +91,7 @@ Los tests de especificación (`tests/spec/`) se escriben contra esta API, ADR-00
   - `IncidentOpened(incident: Incident, ...)`: mapea a `incident.created`; `cause_event_ids == incident.source_event_ids`.
   - `IncidentUpdated(incident: Incident, action_event_id: UUID | None, ...)`: mapea a `incident.updated`. Con `status: closed` siempre lleva `action_event_id` (el `close` del operador).
   - `SensorFaultDetected(sensor_id, fault, ...)`: mapea a `device.sensor_fault`.
-  - `ActionRejected(action_event_id, reason)`: una `incident.action` que no se aplicó (`unknown_incident`, `incident_not_open`, `driver_session_mismatch`). No cambia el estado; queda en el informe para auditoría.
+  - `ActionRejected(action_event_id, reason)`: una `incident.action` que no se aplicó (`unknown_incident`, `incident_not_open`, `driver_session_mismatch`, `not_authorized` si un `close` no viene de operador por `remote_signed` aunque el schema ya lo impida, `duplicate_action` si el segundo `close` es el mismo evento que el primero). No cambia el estado; queda en el informe para auditoría.
 - `@dataclass(frozen=True) class Step`: `state: GuardianState`, `decisions: tuple[Decision, ...]`.
 - `reduce(state, event, config=DEFAULT_CONFIG) -> Step`. Puro: no lee reloj, red ni disco. Pasos:
   1. `t = max(t_anterior, event.occurred_at)`.
@@ -134,7 +134,7 @@ En `RECOVERY`, una evidencia sola reinicia el plazo y no cambia el estado; R-001
 
 `incident.action`:
 
-- `incident_id` desconocido o ya `closed`: `ActionRejected`.
+- `incident_id` desconocido o ya `closed`: `ActionRejected(unknown_incident)`. Un incidente `closed` sale del estado (queda en el journal por su `incident.updated`), así el estado no crece con la historia; `GuardianState.incidents` solo tiene incidentes `open`, `acknowledged` o `recovery`.
 - Conductor: la acción solo vale con una sesión vigente con el mismo `session_id`; si no, `ActionRejected(driver_session_mismatch)`. El schema ya impide que un conductor emita `close` y que un `close` venga por `local` (ADR-0010 regla 5).
 - `incident_id` de un incidente nuevo: `uuid5` fijo del proyecto sobre `"<event_id que lo abrió>:<rule_id>"`.
 
@@ -146,7 +146,7 @@ Salud `FAULT` no tiene disparo en el PR A (llega con las señales del store en e
 
 - `initial` y `context` se aplican con `GuardianState.initial(..., at=EPOCH)`. Un `initial` no representable es `ContractViolation` en `$.initial`.
 - Después de cada replay se pasa el journal reproducido (`store.replay()`, orden de secuencia) por `fold`. Cada evento del journal se convierte a `InputEvent`.
-- `RunReport` agrega: `final_state: GuardianState`, `state_hashes: tuple[str, ...]` (uno por replay), `transitions: tuple[TransitionRecord, ...]` (`at_seconds`, `dimension`, `from_state`, `to_state`, `rule_id`, `cause_event_ids`), `incidents: tuple[Incident, ...]` (todos los abiertos durante el recorrido, en su último estado), `decisions: tuple[Decision, ...]`, `expectations: tuple[ExpectationResult, ...]` (`name`, `ok`, `detail`) y `passed: bool`.
+- `RunReport` agrega: `final_state: GuardianState`, `state_hashes: tuple[str, ...]` (uno por replay), `transitions: tuple[TransitionRecord, ...]` (`at_seconds`, `dimension`, `from_state`, `to_state`, `rule_id`, `cause_event_ids`), `incidents: tuple[Incident, ...]` (todos los abiertos durante el recorrido, en su último estado según las decisiones, también los `closed`), `decisions: tuple[Decision, ...]`, `expectations: tuple[ExpectationResult, ...]` (`name`, `ok`, `detail`) y `passed: bool`.
 - `deterministic` exige además los `state_hashes` iguales (G10 desde el Sprint 3).
 - Evaluación de `expect`:
   - `final`: cada dimensión listada es igual a la del estado final.

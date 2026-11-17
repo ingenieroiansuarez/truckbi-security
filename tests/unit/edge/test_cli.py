@@ -67,7 +67,8 @@ def test_run_by_path_json() -> None:
     assert report["deterministic"] is True
     assert len(report["sequence_hashes"]) == 2
     assert [e["sequence"] for e in report["delivered"]] == [0, 1]
-    assert report["pending"][0].startswith("expect:")
+    assert report["pending"][0].startswith("expect.vehicle_actuator_commands:")
+    assert report["passed"] is True
 
 
 def test_run_invalid_scenario_file_is_failed() -> None:

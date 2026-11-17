@@ -1,4 +1,4 @@
-"""Runner de escenarios (Sprints 1 y 2).
+"""Runner de escenarios (Sprints 1 a 3).
 
 Carga un escenario validado, agenda sus eventos en un ``VirtualClock`` y los entrega
 por la ``SimulatedSensorSource`` (acciones, configuración, mantenimiento e identidad,
@@ -8,10 +8,12 @@ inyecta las fallas ``duplicate``, ``out_of_order``, ``crash_before_commit`` y
 ``crash_after_commit``. Repite el recorrido ``replays`` veces con estado y base nuevos y
 compara el hash de la secuencia entregada y el del journal reproducido (G10).
 
-Todavía no hay reducer: las expectativas (``expect``), el estado inicial (``initial``),
-el contexto (``context``) y la falla ``clock_jump`` se informan como pendientes y
-**nunca** se dan por cumplidas. Lo que sí se verifica es el nivel journal de S11 y S12:
-sin pérdidas, sin duplicados, replay en orden de secuencia e integridad.
+Desde el Sprint 3 el journal reproducido pasa por el reducer desde ``initial`` y
+``context`` y se evalúan las expectativas (``expect``, SPRINT-03-PLAN §4.5). G10 exige
+además el mismo hash de estado final en todos los replays. Siguen pendientes, y **nunca**
+se dan por cumplidas, ``outbox_count`` y el conteo instrumentado de comandos de actuación
+(Sprint 4) y la falla ``clock_jump`` (Sprint 8). También se verifica el nivel journal de
+S11 y S12: sin pérdidas, sin duplicados, replay en orden de secuencia e integridad.
 """
 
 from __future__ import annotations
@@ -48,22 +50,38 @@ from guardian_contracts import (
 )
 from guardian_domain.clock import VirtualClock
 from guardian_domain.ids import DeterministicIdGenerator
+from guardian_domain.reducer import Decision, IncidentOpened, IncidentUpdated, StateChanged, Step
+from guardian_domain.state import (
+    ConnectivityState,
+    Context,
+    GuardianState,
+    HealthState,
+    Incident,
+    PowerState,
+    SecurityState,
+    state_hash,
+)
+from guardian_edge.reduction import reduce_journal
 
 __all__ = [
     "EPOCH",
-    "PENDING_CONTEXT",
-    "PENDING_EXPECT",
-    "PENDING_INITIAL",
+    "PENDING_ACTUATORS",
+    "PENDING_OUTBOX",
+    "ExpectationResult",
     "JournalChecks",
     "RunReport",
+    "TransitionRecord",
+    "initial_state",
     "run_scenario",
     "sequence_hash",
 ]
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-PENDING_EXPECT = "expect: aserciones de estado pendientes (Sprint 3, reducer)"
-PENDING_INITIAL = "initial: estado inicial no aplicado, pendiente (Sprint 3, reducer)"
-PENDING_CONTEXT = "context: contexto no aplicado, pendiente (Sprint 3, reducer)"
+PENDING_OUTBOX = "expect.outbox_count: pendiente (Sprint 4, outbox)"
+PENDING_ACTUATORS = (
+    "expect.vehicle_actuator_commands: 0 por construcción (INV-01 a); el conteo del "
+    "puerto de salida instrumentado queda pendiente (Sprint 4, INV-01 b)"
+)
 _FAULT_PENDING = "pendiente (Sprint 8, deriva de reloj)"
 _PENDING_FAULTS = frozenset({"clock_jump"})
 _MICROS = Decimal(1_000_000)
@@ -97,6 +115,25 @@ def _clean_checks() -> JournalChecks:
 
 
 @dataclass(frozen=True, slots=True)
+class TransitionRecord:
+    """Un cambio de dimensión, con el ``at_seconds`` del evento del escenario que lo causó."""
+
+    at_seconds: float | None
+    dimension: str
+    from_state: str
+    to_state: str
+    rule_id: str
+    cause_event_ids: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectationResult:
+    name: str
+    ok: bool
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
 class RunReport:
     """Resultado de correr un escenario ``len(sequence_hashes)`` veces."""
 
@@ -109,6 +146,17 @@ class RunReport:
     journal_hashes: tuple[str, ...] = ()
     faults_applied: tuple[str, ...] = ()
     journal_checks: JournalChecks = field(default_factory=_clean_checks)
+    final_state: GuardianState | None = None
+    state_hashes: tuple[str, ...] = ()
+    transitions: tuple[TransitionRecord, ...] = ()
+    incidents: tuple[Incident, ...] = ()
+    decisions: tuple[Decision, ...] = ()
+    expectations: tuple[ExpectationResult, ...] = ()
+
+    @property
+    def passed(self) -> bool:
+        """Todas las expectativas evaluadas se cumplen."""
+        return all(e.ok for e in self.expectations)
 
 
 def sequence_hash(events: tuple[GuardianEvent, ...]) -> str:
@@ -160,6 +208,8 @@ class _Run:
     aggregated: set[UUID] = field(default_factory=set)
     conflicts: int = 0
     applied: list[str] = field(default_factory=list)
+    # ``at_seconds`` del evento del escenario que produjo cada ``event_id``.
+    at_seconds: dict[UUID, float] = field(default_factory=dict)
 
     def reboot(self) -> None:
         """Arranque nuevo del edge tras un crash, con ``boot_id`` nuevo."""
@@ -247,6 +297,7 @@ def _deliver_all(run: _Run) -> None:
     while (due := run.clock.step()) is not None:
         spec = run.scenario.events[due.item]
         event = _emit(run, spec)
+        run.at_seconds[event.event_id] = spec.at_seconds
         if spec.fault == "out_of_order":
             run.applied.append(f"out_of_order en events[{spec.index}]")
             held.append((event, spec))
@@ -338,8 +389,108 @@ def _pending(scenario: Scenario) -> tuple[str, ...]:
         for e in scenario.events
         if e.fault in _PENDING_FAULTS
     )
-    # ``initial`` y ``context`` son obligatorios en el schema: siempre se informan.
-    return (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT, *faults)
+    outbox = (PENDING_OUTBOX,) if "outbox_count" in scenario.expect else ()
+    return (*outbox, PENDING_ACTUATORS, *faults)
+
+
+def initial_state(scenario: Scenario, start: datetime = EPOCH) -> GuardianState:
+    """``initial`` y ``context`` del escenario como estado del dominio. Un estado que el
+    reducer no puede representar es ``ContractViolation`` en ``$.initial``."""
+    initial = scenario.raw["initial"]
+    context = scenario.raw["context"]
+    try:
+        return GuardianState.initial(
+            security=SecurityState(initial["security"]),
+            connectivity=ConnectivityState(initial["connectivity"]),
+            power=PowerState(initial["power"]),
+            health=HealthState(initial["health"]),
+            context=Context(
+                parked=context["parked"],
+                maintenance_window=context["maintenance_window"],
+                driver_authenticated=context["driver_authenticated"],
+            ),
+            at=start,
+        )
+    except ValueError as exc:
+        raise ContractViolation.single("$.initial", str(exc)) from None
+
+
+def _transitions(run: _Run, steps: tuple[Step, ...]) -> tuple[TransitionRecord, ...]:
+    records = []
+    for step in steps:
+        for d in step.decisions:
+            if isinstance(d, StateChanged):
+                # La primera causa es el evento reducido o la fuente que lo explica; el
+                # ``at_seconds`` es el del último evento de entrada que lo disparó.
+                at = run.at_seconds.get(d.cause_event_ids[-1])
+                records.append(
+                    TransitionRecord(
+                        at, str(d.dimension), d.from_state, d.to_state, d.rule_id, d.cause_event_ids
+                    )
+                )
+    return tuple(records)
+
+
+def _incidents(steps: tuple[Step, ...]) -> tuple[Incident, ...]:
+    """Cada incidente abierto en el recorrido, en su último estado (un ``closed`` ya no
+    está en el estado final: sale de las decisiones)."""
+    latest: dict[UUID, Incident] = {}
+    for step in steps:
+        for d in step.decisions:
+            if isinstance(d, IncidentOpened | IncidentUpdated):
+                latest[d.incident.incident_id] = d.incident
+    return tuple(latest.values())
+
+
+def _expectations(
+    scenario: Scenario,
+    seen: tuple[str, ...],
+    final: GuardianState,
+    transitions: tuple[TransitionRecord, ...],
+    incidents: tuple[Incident, ...],
+) -> tuple[ExpectationResult, ...]:
+    expect = scenario.expect
+    results = []
+    actual_final = {
+        "security": str(final.security),
+        "connectivity": str(final.connectivity),
+        "power": str(final.power),
+        "health": str(final.health),
+    }
+    wrong = {k: actual_final[k] for k, v in expect["final"].items() if actual_final[k] != v}
+    results.append(
+        ExpectationResult("final", not wrong, f"distinto: {wrong}" if wrong else "igual")
+    )
+    hit = sorted(set(expect["security_never"]) & set(seen))
+    results.append(
+        ExpectationResult("security_never", not hit, f"pasó por {hit}" if hit else "nunca")
+    )
+    if "transitions" in expect:
+        got = [
+            {"dimension": t.dimension, "to": t.to_state, "at_seconds": t.at_seconds}
+            for t in transitions
+        ]
+        want = [dict(t) for t in expect["transitions"]]
+        ok = len(got) == len(want) and all(
+            g["dimension"] == w["dimension"]
+            and g["to"] == w["to"]
+            and ("at_seconds" not in w or g["at_seconds"] == w["at_seconds"])
+            for g, w in zip(got, want, strict=False)
+        )
+        results.append(ExpectationResult("transitions", ok, "iguales" if ok else f"reales: {got}"))
+    expected = expect["incidents"]
+    kinds = sorted({i.kind for i in incidents})
+    ok = len(incidents) == expected["count"] and (
+        "kinds" not in expected or kinds == sorted(expected["kinds"])
+    )
+    results.append(ExpectationResult("incidents", ok, f"{len(incidents)} abiertos, clases {kinds}"))
+    # El reducer no tiene decisiones de actuación (INV-01 a): 0 por construcción.
+    results.append(
+        ExpectationResult(
+            "vehicle_actuator_commands", expect["vehicle_actuator_commands"] == 0, "0"
+        )
+    )
+    return tuple(results)
 
 
 def run_scenario(
@@ -351,6 +502,7 @@ def run_scenario(
     """Reproduce ``scenario`` ``replays`` veces, cada vez sobre una base nueva."""
     if isinstance(replays, bool) or not isinstance(replays, int) or replays < 1:
         raise ValueError("replays debe ser un entero >= 1")
+    initial = initial_state(scenario, start)
     results = []
     for number in range(1, replays + 1):
         with _replay_dir(data_dir, number) as workdir:
@@ -360,14 +512,33 @@ def run_scenario(
     journal_hashes = tuple(sequence_hash(j) for _, j, _ in results)
     checks = [_checks(r, j, ok) for r, j, ok in results]
     worst = next((c for c in checks if not c.ok), checks[0])
+    reduced = [reduce_journal(initial, j) for _, j, _ in results]
+    state_hashes = tuple(state_hash(final) for final, _ in reduced)
+    final, steps = reduced[0]
+    transitions = _transitions(first, steps)
+    incidents = _incidents(steps)
     return RunReport(
         scenario_id=scenario.id,
         delivered=tuple(first.delivered),
         sequence_hashes=hashes,
-        deterministic=len(set(hashes)) == 1 and len(set(journal_hashes)) == 1,
+        deterministic=len(set(hashes)) == 1
+        and len(set(journal_hashes)) == 1
+        and len(set(state_hashes)) == 1,
         pending=_pending(scenario),
         journal=journal,
         journal_hashes=journal_hashes,
         faults_applied=tuple(first.applied),
         journal_checks=worst,
+        final_state=final,
+        state_hashes=state_hashes,
+        transitions=transitions,
+        incidents=incidents,
+        decisions=tuple(d for s in steps for d in s.decisions),
+        expectations=_expectations(
+            scenario,
+            (str(initial.security), *(str(s.state.security) for s in steps)),
+            final,
+            transitions,
+            incidents,
+        ),
     )
