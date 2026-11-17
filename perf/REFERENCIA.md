@@ -31,3 +31,18 @@ El crecimiento de RSS de P1 en 60 s queda cerca del límite del 5 %: en 60 s el 
 - El WAL no se achica solo: SQLite no lo trunca sin `journal_size_limit`, y acá llegó a 2,3 veces la base.
 - Mientras no se acote el WAL, `total_bytes` tiene que ser como mucho un tercio del espacio que se le dé a los datos. Ese espacio era, por ejemplo, el 70 % del SSD de ADR-0012.
 - Acotar el WAL y revisar este factor en la máquina de referencia queda pendiente (U-11, R23).
+
+## Reducer del Sprint 3 (PR #10, ADR-0016)
+
+Mismo contenedor de la nube de desarrollo. `tools/perf/reducer_load.py`, con tiempo virtual:
+
+| Perfil | Base | Qué mide |
+|---|---|---|
+| `throughput` | `perf/baselines/reducer-throughput.json` | eventos por segundo del reducer; regla §0 (peor es menor) |
+| `rules-reps` | `perf/baselines/reducer-rules-p95.json` | p95 de la evaluación de reglas en 5 repeticiones de 60 s virtuales; regla §0 (peor es mayor) |
+| `distinct` | ninguna | estado acotado con identificadores inventados (ADV-0010-52) |
+| `replay` | `perf/baselines/reducer-replay.json` | replay de 1 millón de eventos |
+
+- La base de `rules-reps` se volvió a medir con la máquina en reposo (V2-0010-04): mediana de unos 5,1e-5 s. La primera base, medida durante una corrida de mutación, estaba inflada unas 2 veces y la regla no detectaba ni una regresión de ×3. Con la base nueva, un reducer ×2 más lento se detecta en 3 de 3 corridas y el reducer sin cambios no da falsos rojos en 3 de 3.
+- Cada base registra `loadavg_1m` al medir. Una base con carga alta no sirve como referencia.
+- La regla detecta regresiones grandes (del orden de ×2), no del 10 %: el IC de 5 repeticiones es de ±20 %. Las bases no son vinculantes (`binding: false`) hasta la máquina de referencia (U-11), y comparan contra este contenedor: un runner más lento puede dar un rojo que no es regresión.

@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import platform
 import random
 import statistics
@@ -258,6 +259,8 @@ def _machine() -> dict[str, str]:
         "python": platform.python_version(),
         "platform": platform.platform(),
         "processor": platform.machine(),
+        # Carga de la máquina al medir: una base medida con carga queda inflada (V2-0010-04).
+        "loadavg_1m": f"{os.getloadavg()[0]:.2f}",
     }
 
 
