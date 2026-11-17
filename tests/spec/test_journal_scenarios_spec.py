@@ -9,6 +9,11 @@ Se corre el runner en el proceso (`run_scenario`) y la CLI instalada en subproce
 (`guardian scenario run S11|S12 --json`). Las claves del JSON de la CLI siguen los nombres
 de los campos de `RunReport` (ver la ambigüedad registrada en el informe del especificador).
 
+Actualizado por el especificador del Sprint 3 (PR-0010): `expect` ya no es pendiente
+(SPRINT-03-PLAN §4.5) y la CLI sale con 0 solo si además pasan las expectativas de estado,
+que S11 y S12 cumplen. La versión anterior está en
+`docs/revisiones/PR-0010/test_journal_scenarios_spec.py.antes-sprint3.py.txt`.
+
 Escrito por el especificador desde la documentación, sin mirar la implementación.
 """
 
@@ -18,6 +23,7 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -25,7 +31,7 @@ from typing import Any
 import pytest
 
 from guardian_contracts import load_scenario, serialize_event, validate_scenario
-from guardian_edge.runner import PENDING_EXPECT, run_scenario
+from guardian_edge.runner import run_scenario
 
 pytestmark = pytest.mark.spec
 
@@ -55,6 +61,13 @@ def guardian(spec: SimpleNamespace, *args: str) -> subprocess.CompletedProcess[s
         timeout=120,
         check=False,
     )
+
+
+def _assert_no_reducer_pending(pending: Sequence[str]) -> None:
+    """Desde el Sprint 3 `pending` no incluye `expect`, `initial` ni `context`."""
+    for item in pending:
+        assert item.split(":")[0].strip() not in ("expect", "initial", "context"), item
+        assert "Sprint 3" not in item, item
 
 
 # ---------------------------------------------------------------------------
@@ -119,10 +132,10 @@ def _assert_journal_level(spec: SimpleNamespace, name: str, report: Any) -> None
     assert len(set(report.journal_hashes)) == 1
     assert len(set(report.sequence_hashes)) == 1
     assert report.deterministic is True
-    # Fallas: todas las inyectables aplicadas; `expect` sigue pendiente.
+    # Fallas: todas las inyectables aplicadas; `expect` ya no es pendiente (Sprint 3).
     injected = [e["fault"] for e in events if e.get("fault") in INJECTED]
     assert len(report.faults_applied) == len(injected)
-    assert PENDING_EXPECT in report.pending
+    _assert_no_reducer_pending(report.pending)
     for item in report.pending:
         for fault in INJECTED:
             assert fault not in item
@@ -218,7 +231,7 @@ def test_cli_json_reports_journal_checks(spec: SimpleNamespace, target: str) -> 
     assert len({e["event_id"] for e in journal}) == len(events)
     injected = [e["fault"] for e in events if e.get("fault") in INJECTED]
     assert len(report["faults_applied"]) == len(injected)
-    assert PENDING_EXPECT in report["pending"]
+    _assert_no_reducer_pending(report["pending"])
 
 
 @pytest.mark.parametrize("target", ["S11", "S12"])
@@ -231,12 +244,12 @@ def test_cli_same_journal_in_separate_processes(spec: SimpleNamespace, target: s
 
 
 @pytest.mark.parametrize("target", ["S11", "S12"])
-def test_cli_text_run_exits_zero_and_reports_expect_pending(
+def test_cli_text_run_exits_zero_and_reports_no_sprint3_pending(
     spec: SimpleNamespace, target: str
 ) -> None:
     result = guardian(spec, "scenario", "run", target)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "pendiente: " + PENDING_EXPECT in result.stdout
+    assert "(Sprint 3" not in result.stdout
 
 
 def test_cli_reports_clock_jump_as_pending(spec: SimpleNamespace, tmp_path: Path) -> None:
