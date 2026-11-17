@@ -31,7 +31,7 @@ Fuera del sprint: outbox y nube (Sprint 4), firma de acciones de operador (Sprin
 ## 2. Riesgos
 
 - **El tiempo de las reglas es `occurred_at`.** El journal no guarda hora de recepción, así que es lo único que se puede reproducir. El reducer usa `t = max(t_anterior, occurred_at)`: nunca retrocede. Una fuente que pone un `occurred_at` en el futuro adelanta el reloj de las reglas: puede vencer ventanas de evidencia antes de tiempo (dirección insegura) y el plazo de `RECOVERY` (solo después del cierre del operador). Se registra como riesgo y se ataca en la revisión; la deriva de reloj es del Sprint 8 (S16).
-- **Los plazos se evalúan al llegar el siguiente evento** (evaluación perezosa). Sin eventos no vence nada. En el edge vivo los latidos harán de tic (PR B); en replay el resultado es el mismo porque los latidos están en el journal.
+- **Los plazos se evalúan al llegar el siguiente evento** (evaluación perezosa). Sin eventos no vence nada. Un evento de señal no aplica vencimientos (ADR-0010 regla 2). Qué hace de tic en el edge vivo queda para el PR B (ADR-0016 decisión 2, ADV-0010-05).
 - **Contexto mínimo.** "Estacionado" sale de `motion.changed`; "conductor autenticado" de `identity.authenticated` con vigencia configurable; "ventana de mantenimiento" de `maintenance.window_*`. La firma de operador no se verifica hasta el Sprint 4: el puerto se considera confiable (documentado).
 - **Tamaño:** el dominio nuevo pasa de 400 líneas de producción. Se pide la excepción en el PR.
 - La carga no es vinculante sin máquina de referencia (U-11).
@@ -94,7 +94,7 @@ Los tests de especificación (`tests/spec/`) se escriben contra esta API, ADR-00
   - `ActionRejected(action_event_id, reason, rule_id, rule_version, cause_event_ids)`: `rule_id` es la regla que la acción habría aplicado (`R-007` para un `close` sobre un incidente abierto o desconocido, `R-008` sobre uno en `recovery`, `R-010` para `acknowledge`/`request_recovery`) y `cause_event_ids == (action_event_id,)`. Es una `incident.action` que no se aplicó (`unknown_incident`, `incident_not_open`, `driver_session_mismatch`, `not_authorized` si un `close` no viene de operador por `remote_signed` aunque el schema ya lo impida, `duplicate_action` si el segundo `close` es el mismo evento que el primero). No cambia el estado; queda en el informe para auditoría.
 - `@dataclass(frozen=True) class Step`: `state: GuardianState`, `decisions: tuple[Decision, ...]`.
 - `reduce(state, event, config=DEFAULT_CONFIG) -> Step`. Puro: no lee reloj, red ni disco. Pasos:
-  1. `t = max(t_anterior, event.occurred_at)`.
+  1. `t = max(t_anterior, event.occurred_at)`. Un evento de señal (`connectivity.*`) no mueve `t` ni aplica vencimientos (ADR-0010 regla 2, ADV-0010-57): pasa directo al paso 3.
   2. Vencimientos con la causa `[event.event_id]`: ventana de mantenimiento, sesión del conductor, evidencia fuera de `evidence_window_s`, sensor de puerta pegado (R-040), `SUSPICIOUS` sin evidencia vigente (R-006) y plazo de `RECOVERY` (R-009).
   3. El evento.
 

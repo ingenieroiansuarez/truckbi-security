@@ -1,0 +1,24 @@
+{
+  "profile": "throughput",
+  "metric": "reducer_replay_events_per_second",
+  "events_per_rep": 20000,
+  "reps": 5,
+  "median": 30507.2,
+  "ci95": [
+    23477.1,
+    32592.5
+  ],
+  "samples": [
+    32592.5,
+    32574.1,
+    23477.1,
+    30507.2,
+    27520.9
+  ],
+  "binding": false,
+  "machine": {
+    "python": "3.12.3",
+    "platform": "Linux-6.18.44-fc-v553-x86_64-with-glibc2.39",
+    "processor": "x86_64"
+  }
+}

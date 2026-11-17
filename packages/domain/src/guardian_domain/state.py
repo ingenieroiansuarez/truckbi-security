@@ -19,6 +19,7 @@ __all__ = [
     "CLOSED_LIMIT",
     "MAINTENANCE_HARD_LIMIT",
     "OPEN_STATUSES",
+    "STATE_COLLECTION_LIMIT",
     "ConnectivityState",
     "Context",
     "Dimension",
@@ -35,6 +36,7 @@ __all__ = [
     "SecurityState",
     "SensorStatus",
     "require_utc",
+    "saturating_add",
     "state_hash",
 ]
 
@@ -45,6 +47,12 @@ ASSOCIABLE_LIMIT = 64
 # Incidentes cerrados que se recuerdan para rechazar acciones tardías con
 # ``incident_not_open`` en vez de ``unknown_incident`` (acotado: el estado no crece).
 CLOSED_LIMIT = 64
+# Puertas abiertas y ventanas de mantenimiento distintas que recuerda el estado: un
+# camión tiene pocas, y una fuente que inventa identificadores no hace crecer el estado
+# ni el costo por evento (ADR-0016 §4, ADV-0010-52). Se descarta la más vieja.
+STATE_COLLECTION_LIMIT = 32
+# El instante más tardío representable: una suma que lo pasa se satura (ADV-0010-51).
+END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
 
 class SecurityState(StrEnum):
@@ -102,6 +110,15 @@ IncidentStatus = StrEnum(
 )
 # Estados en los que el incidente sigue abierto para el operador (sin el primer cierre).
 OPEN_STATUSES = frozenset({IncidentStatus("open"), IncidentStatus("acknowledged")})
+
+
+def saturating_add(at: datetime, delta: timedelta) -> datetime:
+    """``at + delta`` sin ``OverflowError``: un ``occurred_at`` del año 9999 no detiene el
+    reducer; la cota de reloj del ingest llega en el Sprint 8 (R25)."""
+    try:
+        return at + delta
+    except OverflowError:
+        return END_OF_TIME
 
 
 def require_utc(value: datetime, name: str) -> None:
@@ -226,12 +243,12 @@ class GuardianState:
             raise ValueError("la salud inicial solo puede ser HEALTHY")
         lost = ("cellular", "gnss") if connectivity is ConnectivityState.OFFLINE else ()
         driver = (
-            DriverSession(None, at + timedelta(seconds=driver_session_s))
+            DriverSession(None, saturating_add(at, timedelta(seconds=driver_session_s)))
             if context.driver_authenticated
             else None
         )
         windows = (
-            (MaintenanceWindow(None, at + MAINTENANCE_HARD_LIMIT),)
+            (MaintenanceWindow(None, saturating_add(at, MAINTENANCE_HARD_LIMIT)),)
             if context.maintenance_window
             else ()
         )
@@ -246,6 +263,9 @@ class GuardianState:
             clock=at,
             lost_links=lost,
             parked=context.parked,
+            # En marcha según el contexto: equivale a un ``motion.changed`` en ``at``
+            # (R-040 corre desde el inicio, ADV-0010-02).
+            moving_since=None if context.parked else at,
             driver=driver,
             maintenance=windows,
         )

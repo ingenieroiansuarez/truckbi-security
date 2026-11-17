@@ -333,8 +333,13 @@ def test_evidence_in_alert_without_incident_of_its_kind() -> None:
     # power.main_lost desatendido: R-005 abre power_cut.
     assert {d.incident.kind for d in opened(step2)} == {"power_cut"}
     step3 = run(start(parked=False, driver=True), tamper(), tamper(sensor="e2", at=1))
-    step4 = run(step3.state, failed(at=700, count=3))
-    assert [d for d in step4.decisions if isinstance(d, IncidentUpdated | IncidentOpened)] == []
+    f = failed(at=700, count=3)
+    step4 = run(step3.state, f)
+    # Sin incidente de su clase, la evidencia se suma al último abierto (no se pierde).
+    [upd] = [d for d in step4.decisions if isinstance(d, IncidentUpdated | IncidentOpened)]
+    assert isinstance(upd, IncidentUpdated)
+    assert upd.incident.kind == "tamper"
+    assert f.event_id in upd.incident.source_event_ids
 
 
 # ------------------------------------------------------------------- R-005, R-030
@@ -410,8 +415,11 @@ def test_r040_not_before_threshold_or_parked() -> None:
     s = start(parked=False, driver=True)
     step = run(s, motion(True), door(), motion(True, at=119))
     assert step.state.sensors == ()
-    parked = run(start(parked=False, driver=True), door(), motion(False, at=500))
+    parked = run(start(parked=True, driver=True), door(), motion(False, at=500))
     assert parked.state.sensors == ()
+    # En marcha según el contexto: R-040 corre sin esperar un motion.changed.
+    driving = run(start(parked=False, driver=True), door(), motion(False, at=500))
+    assert driving.state.sensor("door-1") is SensorStatus.STUCK
 
 
 def test_r040_counts_from_later_of_door_and_motion() -> None:
@@ -802,3 +810,47 @@ def test_forbidden_transition_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         run_.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-001", [UUID(int=1)])
     run_.set_dimension(Dimension.security, SecurityState.NORMAL, "R-001", [UUID(int=1)])
     assert run_.decisions == []
+
+
+@pytest.mark.parametrize("listed", ["enc-2", ["enc-2", 3]])
+def test_aggregated_tamper_sensor_ids_must_be_texts(listed: object) -> None:
+    payload = {"sensor_id": "enc-1", "kind": "wire_cut", "aggregate": {"sensor_ids": listed}}
+    with pytest.raises(TypeError, match="sensor_ids"):
+        reduce(start(), ev("tamper.detected", payload, 0))
+
+
+def test_saturating_add_caps_at_end_of_time() -> None:
+    from guardian_domain.state import END_OF_TIME, saturating_add
+
+    assert saturating_add(T0, timedelta(seconds=1)) == T0 + timedelta(seconds=1)
+    assert saturating_add(END_OF_TIME, timedelta(seconds=1)) == END_OF_TIME
+
+
+def test_tamper_from_stuck_sensor_is_not_evidence() -> None:
+    s = start(parked=False, driver=True)
+    s = run(s, door(at=0, sensor="x-1"), motion(True, at=200)).state
+    assert s.sensor("x-1") is SensorStatus.STUCK
+    step = run(s, tamper(at=201, sensor="x-1"))
+    assert step.decisions == ()
+    assert step.state.security is SecurityState.NORMAL
+
+
+def test_reopened_window_never_extends_and_expired_reopen_is_dropped() -> None:
+    wid = "00000000-0000-4000-8000-00000000aa01"
+
+    def opened_window(at: float, expires: str) -> InputEvent:
+        payload = {
+            "window_id": wid,
+            "authorized_by": "opr-" + "e" * 32,
+            "expires_at": expires,
+            "reason": "repair",
+        }
+        return ev("maintenance.window_opened", payload, at)
+
+    s = run(start(), opened_window(0, "2027-01-01T00:00:00Z")).state
+    first = s.maintenance[0].until
+    s = run(s, opened_window(11 * 3600, "2027-01-01T00:00:00Z")).state
+    assert s.maintenance[0].until == first
+    # Reabrirla con un vencimiento ya pasado la quita.
+    s = run(s, opened_window(11 * 3600 + 1, "2026-01-01T00:00:00Z")).state
+    assert s.maintenance == ()

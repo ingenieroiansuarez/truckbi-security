@@ -11,9 +11,15 @@ from typing import Any
 import pytest
 
 from guardian_contracts import ContractViolation, validate_scenario
-from guardian_domain.state import ConnectivityState, SecurityState
+from guardian_domain.state import (
+    ConnectivityState,
+    HealthState,
+    PowerState,
+    SecurityState,
+)
 from guardian_edge import cli
 from guardian_edge.runner import (
+    EPOCH,
     PENDING_CONSTANTS,
     PENDING_OUTBOX,
     RunReport,
@@ -210,3 +216,45 @@ def test_final_dict_without_state() -> None:
     report = RunReport("S00", (), (), deterministic=True, pending=())
     assert cli._final_dict(report) == {}
     assert report.passed
+
+
+def test_security_values_include_intermediate_states() -> None:
+    """R-009 y R-001 en el mismo evento: NORMAL queda entre los valores vistos."""
+    from datetime import timedelta
+    from uuid import UUID
+
+    from guardian_domain.reducer import InputEvent, fold
+    from guardian_domain.state import Context, GuardianState
+    from guardian_edge.runner import _security_values
+
+    t0 = EPOCH
+    start = GuardianState.initial(
+        security=SecurityState.NORMAL,
+        connectivity=ConnectivityState.ONLINE,
+        power=PowerState.MAIN,
+        health=HealthState.HEALTHY,
+        context=Context(parked=False, maintenance_window=False, driver_authenticated=True),
+        at=t0,
+    )
+    panic = {"input_id": "p1", "mode": "silent"}
+    s, steps1 = fold(start, [InputEvent(UUID(int=1), "panic.pressed", 1, t0, "edge", panic)])
+    close = {
+        "incident_id": str(s.incidents[0].incident_id),
+        "action": "close",
+        "actor_kind": "operator",
+        "actor_ref": "opr-" + "a" * 32,
+        "session_id": str(UUID(int=9)),
+        "channel": "remote_signed",
+    }
+    late = t0 + timedelta(seconds=1900)
+    s, steps2 = fold(
+        s,
+        [
+            InputEvent(
+                UUID(int=2), "incident.action", 2, t0 + timedelta(seconds=10), "edge", close
+            ),
+            InputEvent(UUID(int=3), "panic.pressed", 3, late, "edge", panic),
+        ],
+    )
+    values = _security_values(start, (*steps1, *steps2))
+    assert values == ("NORMAL", "INCIDENT", "RECOVERY", "NORMAL", "INCIDENT")

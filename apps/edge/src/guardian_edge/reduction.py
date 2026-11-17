@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from guardian_contracts import GuardianEvent
-from guardian_domain.reducer import InputEvent, Step, fold
+from guardian_domain.reducer import InputEvent, Step, reduce
 from guardian_domain.rules import DEFAULT_CONFIG, RuleConfig
 from guardian_domain.state import GuardianState
 
@@ -36,5 +36,21 @@ def reduce_journal(
     journal: Iterable[GuardianEvent],
     config: RuleConfig = DEFAULT_CONFIG,
 ) -> tuple[GuardianState, tuple[Step, ...]]:
-    """Estado final y pasos de reducir ``journal`` en el orden dado."""
-    return fold(initial, (to_input_event(e) for e in journal), config)
+    """Estado final y pasos de reducir ``journal`` en el orden dado.
+
+    Un journal es de un solo vehículo: el primer evento fija ``tenant_id`` y
+    ``vehicle_id``, y un evento de otra identidad no cambia el estado ni produce
+    decisiones (su paso queda vacío). Así un ``close`` ajeno no cierra un incidente de
+    este vehículo (ADV-0010-59)."""
+    state = initial
+    steps: list[Step] = []
+    owner: tuple[str, str] | None = None
+    for event in journal:
+        identity = (event.tenant_id, event.vehicle_id)
+        owner = owner or identity
+        step = (
+            Step(state, ()) if identity != owner else reduce(state, to_input_event(event), config)
+        )
+        steps.append(step)
+        state = step.state
+    return state, tuple(steps)

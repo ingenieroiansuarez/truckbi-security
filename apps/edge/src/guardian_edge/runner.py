@@ -10,9 +10,11 @@ compara el hash de la secuencia entregada y el del journal reproducido (G10).
 
 Desde el Sprint 3 el journal reproducido pasa por el reducer desde ``initial`` y
 ``context`` y se evalúan las expectativas (``expect``, SPRINT-03-PLAN §4.5). G10 exige
-además el mismo hash de estado final en todos los replays. Siguen pendientes, y **nunca**
-se dan por cumplidas, ``outbox_count`` y el conteo instrumentado de comandos de actuación
-(Sprint 4) y la falla ``clock_jump`` (Sprint 8). También se verifica el nivel journal de
+además el mismo hash de estado final en todos los replays. Las expectativas que el schema
+fija con ``const`` (cero órdenes al vehículo) se dan por cumplidas por construcción: el
+reducer no tiene decisiones de actuación (INV-01 a). Siguen pendientes, y **nunca** se dan
+por cumplidos, ``outbox_count`` y el conteo instrumentado del puerto de salida (Sprint 4)
+y la falla ``clock_jump`` (Sprint 8). También se verifica el nivel journal de
 S11 y S12: sin pérdidas, sin duplicados, replay en orden de secuencia e integridad.
 """
 
@@ -20,7 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -449,6 +451,20 @@ def _incidents(steps: tuple[Step, ...]) -> tuple[Incident, ...]:
     return tuple(latest.values())
 
 
+def _security_values(initial: GuardianState, steps: Sequence[Step]) -> tuple[str, ...]:
+    """Todos los valores que tomó la seguridad, también los intermedios de un paso (R-009
+    y luego R-001 en el mismo evento, ADV-0010-06)."""
+    return (
+        str(initial.security),
+        *(
+            str(d.to_state)
+            for s in steps
+            for d in s.decisions
+            if isinstance(d, StateChanged) and d.dimension == "security"
+        ),
+    )
+
+
 def _expectations(
     scenario: Scenario,
     seen: tuple[str, ...],
@@ -542,7 +558,7 @@ def run_scenario(
         decisions=tuple(d for s in steps for d in s.decisions),
         expectations=_expectations(
             scenario,
-            (str(initial.security), *(str(s.state.security) for s in steps)),
+            _security_values(initial, steps),
             final,
             transitions,
             incidents,

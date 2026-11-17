@@ -7,11 +7,17 @@ Dos mediciones, solo del dominio (sin journal: P1 ya mide la ruta del journal):
   (evaluación de reglas) con p95 y p99.
 - ``replay``: ``fold`` de ``--events`` eventos (1 millón en la corrida completa); tiempo
   total, eventos/s y memoria residente antes y después.
+- ``distinct``: como ``replay``, pero cada puerta, tamper y ventana de mantenimiento
+  trae un identificador nuevo (ADV-0010-52/60): el estado no debe crecer con ellos.
+- ``throughput``: eventos/s de 5 repeticiones del replay, con mediana e IC 95 %, para la
+  regla de regresión de QUALITY_GATES §0 contra ``perf/baselines/reducer-throughput.json``.
 
 Uso:
   uv run python tools/perf/reducer_load.py --profile rules --seconds 60
   uv run python tools/perf/reducer_load.py --profile replay --events 1000000 \
       --write perf/baselines/reducer-replay.json
+  uv run python tools/perf/reducer_load.py --profile throughput \
+      --write perf/baselines/reducer-throughput.json
 """
 
 from __future__ import annotations
@@ -20,6 +26,8 @@ import argparse
 import json
 import math
 import platform
+import random
+import statistics
 import sys
 import time
 from collections.abc import Iterator
@@ -97,6 +105,87 @@ def _events(count: int, rate: float, state_of: list[GuardianState]) -> Iterator[
         yield InputEvent(UUID(int=n + 1), event_type, n, at, "simulation", body)
 
 
+def _distinct_events(count: int, rate: float) -> Iterator[InputEvent]:
+    """Mezcla adversaria: identificadores siempre nuevos, sin cerrar puertas."""
+    for n in range(count):
+        at = T0 + timedelta(seconds=n / rate)
+        kind = n % 3
+        if kind == 0:
+            body: dict[str, object] = {"door": "cargo", "sensor_id": f"door-{n}"}
+            yield InputEvent(UUID(int=n + 1), "door.opened", n, at, "simulation", body)
+        elif kind == 1:
+            body = {"sensor_id": f"enc-{n}", "kind": "enclosure_open"}
+            yield InputEvent(UUID(int=n + 1), "tamper.detected", n, at, "simulation", body)
+        else:
+            body = {
+                "window_id": str(UUID(int=10**9 + n)),
+                "authorized_by": OPR,
+                "expires_at": "2027-01-01T00:00:00Z",
+                "reason": "repair",
+            }
+            yield InputEvent(UUID(int=n + 1), "maintenance.window_opened", n, at, "edge", body)
+
+
+def run_distinct(events: int) -> dict[str, Any]:
+    state = _initial()
+    rss_before = rss_bytes()
+    started = time.perf_counter()
+    for event in _distinct_events(events, 50.0):
+        state = reduce(state, event).state
+    elapsed = time.perf_counter() - started
+    return {
+        "profile": "distinct",
+        "events": events,
+        "elapsed_s": elapsed,
+        "events_per_s": events / elapsed,
+        "rss_before_bytes": rss_before,
+        "rss_after_bytes": rss_bytes(),
+        "doors_in_state": len(state.doors_open),
+        "windows_in_state": len(state.maintenance),
+        "sensors_in_state": len(state.sensors),
+        "evidence_in_state": len(state.evidence),
+        "incidents_in_state": len(state.incidents),
+    }
+
+
+def bootstrap_ci(values: list[float], rounds: int = 2000) -> tuple[float, float]:
+    """IC 95 % de la mediana por bootstrap con semilla fija."""
+    rng = random.Random(1)  # noqa: S311  # nosec B311  (estadística, no criptografía)
+    medians = sorted(statistics.median(rng.choices(values, k=len(values))) for _ in range(rounds))
+    return medians[int(0.025 * rounds)], medians[int(0.975 * rounds) - 1]
+
+
+def regressed(rates: list[float], baseline: dict[str, Any]) -> bool:
+    """QUALITY_GATES §0 para throughput: la mediana empeora más de 10 % **y** el IC 95 %
+    no se superpone con el de la línea base (peor es menor)."""
+    _, high = bootstrap_ci(rates)
+    base_low = float(baseline["ci95"][0])
+    return statistics.median(rates) < 0.9 * float(baseline["median"]) and high < base_low
+
+
+def measure_throughput(events: int = 20_000, reps: int = 5) -> list[float]:
+    """Eventos/s del replay con la mezcla de reglas, ``reps`` veces."""
+    rates = []
+    for _ in range(reps):
+        result = run_replay(events)
+        rates.append(float(result["events_per_s"]))
+    return rates
+
+
+def run_throughput(events: int = 20_000, reps: int = 5) -> dict[str, Any]:
+    rates = measure_throughput(events, reps)
+    low, high = bootstrap_ci(rates)
+    return {
+        "profile": "throughput",
+        "metric": "reducer_replay_events_per_second",
+        "events_per_rep": events,
+        "reps": reps,
+        "median": round(statistics.median(rates), 1),
+        "ci95": [round(low, 1), round(high, 1)],
+        "samples": [round(r, 1) for r in rates],
+    }
+
+
 def run_rules(seconds: float, rate: float = 50.0) -> dict[str, Any]:
     holder = [_initial()]
     latencies: list[float] = []
@@ -143,12 +232,20 @@ def _machine() -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("rules", "replay"), required=True)
+    parser.add_argument(
+        "--profile", choices=("rules", "replay", "distinct", "throughput"), required=True
+    )
     parser.add_argument("--seconds", type=float, default=60.0)
     parser.add_argument("--events", type=int, default=100_000)
     parser.add_argument("--write", type=Path)
     args = parser.parse_args(argv)
-    result = run_rules(args.seconds) if args.profile == "rules" else run_replay(args.events)
+    profiles = {
+        "rules": lambda: run_rules(args.seconds),
+        "replay": lambda: run_replay(args.events),
+        "distinct": lambda: run_distinct(args.events),
+        "throughput": run_throughput,
+    }
+    result = profiles[args.profile]()
     result["binding"] = False  # sin máquina de referencia (U-11)
     result["machine"] = _machine()
     text = json.dumps(result, indent=2, ensure_ascii=False)

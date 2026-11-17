@@ -28,6 +28,7 @@ from guardian_domain.rules import (
 from guardian_domain.state import (
     ASSOCIABLE_LIMIT,
     CLOSED_LIMIT,
+    STATE_COLLECTION_LIMIT,
     ConnectivityState,
     Dimension,
     DriverSession,
@@ -43,12 +44,14 @@ from guardian_domain.state import (
     SecurityState,
     SensorStatus,
     require_utc,
+    saturating_add,
 )
 
 __all__ = [
     "DERIVED_TYPES",
     "INCIDENT_NAMESPACE",
     "INPUT_TYPES",
+    "SIGNAL_TYPES",
     "ActionRejected",
     "Decision",
     "IncidentOpened",
@@ -68,6 +71,10 @@ INCIDENT_NAMESPACE = UUID("6f1d3b2a-8c4e-5a7b-9d0f-2e4c6a8b0d1f")
 SOURCE_LIMIT = 256  # maxItems de source_event_ids y cause_event_ids en el schema
 
 # El reducer no se alimenta de sus propias salidas.
+# Eventos de señal: cambian solo la conectividad (ADR-0010 regla 2, INV-02).
+SIGNAL_TYPES = frozenset(
+    {"connectivity.cellular_lost", "connectivity.gnss_lost", "connectivity.restored"}
+)
 DERIVED_TYPES = frozenset(
     {
         "device.sensor_fault",
@@ -321,7 +328,9 @@ def _recovery_timeout(run: _Run) -> None:
 
 def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
     others = tuple((k, v) for k, v in run.state.sensors if k != sensor_id)
-    entries = others if status is SensorStatus.OK else (*others, (sensor_id, status))
+    if status is not SensorStatus.OK:
+        others = (*others[-(STATE_COLLECTION_LIMIT - 1) :], (sensor_id, status))
+    entries = others
     run.state = replace(run.state, sensors=tuple(sorted(entries)))
 
 
@@ -372,8 +381,11 @@ def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
         current = next(
             (i for i in run.state.incidents if i.kind == kind and i.awaiting_close), None
         )
-        if current is not None:
-            _open_or_update(run, kind, current.rule_id, current.security_state, ())
+        if current is None:
+            # Sin incidente abierto de su clase, la evidencia se suma al último abierto:
+            # en el estado más grave nunca se pierde sin decisión (ADV-0010-54).
+            current = next(i for i in reversed(run.state.incidents) if i.awaiting_close)
+        _add_source(run, current, current.rule_id)
 
 
 def _open_or_update(
@@ -393,18 +405,23 @@ def _open_or_update(
         run.put_incident(incident)
         run.emit(IncidentOpened(incident, rule_id, _version(rule_id), incident.source_event_ids))
     else:
-        updated = replace(
-            current, source_event_ids=_causes([*current.source_event_ids, run.event.event_id])
-        )
-        if updated != current:
-            run.put_incident(updated)
-            run.emit(
-                IncidentUpdated(updated, None, rule_id, _version(rule_id), (run.event.event_id,))
-            )
+        # Las fuentes vigentes (R-004) y el evento se suman a las que ya tenía (CDX-0010-01).
+        _add_source(run, current, rule_id, sources)
     if _RANK[target] > _RANK[run.state.security]:
         if run.state.security is SecurityState.RECOVERY:
             run.state = replace(run.state, recovery_since=None)
         run.set_dimension(Dimension.security, target, rule_id, [run.event.event_id])
+
+
+def _add_source(
+    run: _Run, incident: Incident, rule_id: str, sources: tuple[UUID, ...] = ()
+) -> None:
+    merged = _causes([*incident.source_event_ids, *sources, run.event.event_id])
+    if merged == incident.source_event_ids:
+        return
+    updated = replace(incident, source_event_ids=merged)
+    run.put_incident(updated)
+    run.emit(IncidentUpdated(updated, None, rule_id, _version(rule_id), (run.event.event_id,)))
 
 
 # ---------------------------------------------------------------- acciones
@@ -458,7 +475,9 @@ def _close(run: _Run, incident: Incident) -> None:
         run.emit(IncidentUpdated(updated, event_id, "R-007", _version("R-007"), (event_id,)))
         if not any(i.awaiting_close for i in run.state.incidents):
             run.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-007", [event_id])
-            run.state = replace(run.state, recovery_since=run.t)
+            # La evidencia que llevó a los incidentes ya cerrados se consume: una relectura
+            # de esas claves es "una evidencia sola" en RECOVERY (§4.4, ADV-0010-01).
+            run.state = replace(run.state, recovery_since=run.t, evidence=())
         return
     # Aquí el incidente está en ``recovery``: los ``closed`` ya no están en el estado.
     if incident.close_action_id == event_id:
@@ -524,7 +543,8 @@ def _door(run: _Run) -> None:
         (d for d in run.state.doors_open if d.sensor_id == sensor_id),
         OpenDoor(sensor_id, run.t, run.event.event_id),
     )
-    run.state = replace(run.state, doors_open=(*others, opened))
+    kept = others[-(STATE_COLLECTION_LIMIT - 1) :]
+    run.state = replace(run.state, doors_open=(*kept, opened))
     if run.unattended:
         _add_evidence(run, ("door", sensor_id), "unauthorized_entry")
         _escalate(run, ("R-002", "unauthorized_entry"))
@@ -537,8 +557,22 @@ def _tamper(run: _Run) -> None:
         run.state.sensor(sensor_id) is SensorStatus.MISSING
     ):
         return  # ADR-0010 regla 2: consecuencia de la pérdida de enlace de la cámara.
-    _add_evidence(run, ("tamper", sensor_id), "tamper")
-    _escalate(run, None)
+    # Un tamper agregado por el store resume a varios sensores: una clave por cada uno
+    # (ADR-0010 regla 2, ADV-0010-55).
+    aggregate = payload.get("aggregate")
+    listed = aggregate.get("sensor_ids", ()) if isinstance(aggregate, Mapping) else ()
+    if not isinstance(listed, list | tuple) or not all(isinstance(x, str) for x in listed):
+        raise TypeError("payload.aggregate.sensor_ids debe ser una lista de textos")
+    # Las lecturas de un sensor STUCK no cuentan (§4.4, ADR-0010 regla 4, ADV-0010-04).
+    fresh = [
+        s
+        for s in dict.fromkeys([sensor_id, *listed])
+        if run.state.sensor(s) is not SensorStatus.STUCK
+    ]
+    for sensor in fresh:
+        _add_evidence(run, ("tamper", sensor), "tamper")
+    if fresh:
+        _escalate(run, None)
 
 
 def _identity_failed(run: _Run) -> None:
@@ -564,7 +598,7 @@ def _motion(run: _Run) -> None:
 
 
 def _identity_authenticated(run: _Run) -> None:
-    until = run.t + timedelta(seconds=run.config.driver_session_s)
+    until = saturating_add(run.t, timedelta(seconds=run.config.driver_session_s))
     session = DriverSession(_uuid(run.event.payload, "session_id"), until)
     run.state = replace(run.state, driver=session)
 
@@ -576,10 +610,15 @@ def _maintenance(run: _Run) -> None:
     if run.event.event_type == "maintenance.window_closed":
         run.state = replace(run.state, maintenance=others)
         return
-    hard = run.t + timedelta(seconds=run.config.maintenance_max_s)
+    hard = saturating_add(run.t, timedelta(seconds=run.config.maintenance_max_s))
     until = min(_utc(_str(payload, "expires_at")), hard)
+    existing = next((w for w in run.state.maintenance if w.window_id == window_id), None)
+    if existing is not None:
+        # Reabrir la misma ventana no la alarga: el límite de 12 h se mide desde la
+        # primera apertura (ADR-0010 regla 7, ADV-0010-53).
+        until = min(until, existing.until)
     if until > run.t:
-        others = (*others, MaintenanceWindow(window_id, until))
+        others = (*others[-(STATE_COLLECTION_LIMIT - 1) :], MaintenanceWindow(window_id, until))
     run.state = replace(run.state, maintenance=others)
 
 
@@ -635,8 +674,14 @@ def reduce(state: GuardianState, event: InputEvent, config: RuleConfig = DEFAULT
     handler = _HANDLERS.get(event.event_type)
     if handler is None:
         raise ValueError(f"tipo de evento desconocido: {event.event_type}")
-    run = _Run(replace(state, clock=max(state.clock, event.occurred_at)), event, config)
-    _expire(run)
+    if event.event_type in SIGNAL_TYPES:
+        # ADR-0010 regla 2: un evento de señal cambia solo la conectividad. No mueve el
+        # reloj de reglas ni aplica vencimientos; los aplica el siguiente evento con su
+        # propio instante (ADV-0010-57).
+        run = _Run(state, event, config)
+    else:
+        run = _Run(replace(state, clock=max(state.clock, event.occurred_at)), event, config)
+        _expire(run)
     handler(run)
     return Step(run.state, tuple(run.decisions))
 

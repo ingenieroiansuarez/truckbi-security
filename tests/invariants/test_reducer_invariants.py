@@ -153,7 +153,8 @@ def test_inv02_signal_loss_never_changes_security_or_evidence(
     base = len(events)
     at = int((state.clock - T0).total_seconds())
     for i, (k, delta) in enumerate(links):
-        # Sin tiempo nuevo: los vencimientos no se mezclan con la señal (los cubre R-006/R-009).
+        # Con tiempo nuevo: un evento de señal tampoco aplica vencimientos (ADV-0010-57).
+        at += delta
         event = InputEvent(
             UUID(int=10_000 + base + i),
             _LINKS[k][0],
@@ -168,7 +169,6 @@ def test_inv02_signal_loss_never_changes_security_or_evidence(
         assert step.state.incidents == state.incidents
         assert all(not isinstance(d, IncidentOpened | IncidentUpdated) for d in step.decisions)
         state = step.state
-        del delta
 
 
 @settings(max_examples=200, deadline=None)

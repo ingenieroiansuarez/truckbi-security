@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import statistics
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -22,6 +23,7 @@ RULES_P95_S = 0.5
 REPLAY_EVENTS = int(os.environ.get("GUARDIAN_REDUCER_EVENTS", "100000"))
 # El estado del reducer es acotado: la memoria no crece con la historia.
 RSS_GROWTH_LIMIT = 16 * 1024 * 1024
+THROUGHPUT_BASELINE = ROOT / "perf" / "baselines" / "reducer-throughput.json"
 
 
 def _tool() -> ModuleType:
@@ -50,3 +52,38 @@ def test_reducer_replay_is_bounded_in_memory() -> None:
     assert result["evidence_in_state"] <= 256
     assert result["incidents_in_state"] <= 8
     assert result["rss_after_bytes"] - result["rss_before_bytes"] < RSS_GROWTH_LIMIT
+
+
+def test_distinct_identifiers_do_not_grow_the_state() -> None:
+    """ADV-0010-52/60: identificadores siempre nuevos no hacen crecer el estado."""
+    from guardian_domain.state import STATE_COLLECTION_LIMIT
+
+    result = _tool().run_distinct(min(REPLAY_EVENTS, 30_000))
+    print(json.dumps(result))
+    assert result["doors_in_state"] <= STATE_COLLECTION_LIMIT
+    assert result["windows_in_state"] <= STATE_COLLECTION_LIMIT
+    assert result["sensors_in_state"] <= STATE_COLLECTION_LIMIT
+    assert result["evidence_in_state"] <= 256
+    assert result["rss_after_bytes"] - result["rss_before_bytes"] < RSS_GROWTH_LIMIT
+
+
+def test_reducer_throughput_regression_rule() -> None:
+    """QUALITY_GATES §0 (G19): mediana de 5 repeticiones contra la línea base, con el
+    mismo piso grueso de la mitad de la base que la validación (ADV-0010-60)."""
+    tool = _tool()
+    baseline = json.loads(THROUGHPUT_BASELINE.read_text("utf-8"))
+    assert baseline["reps"] >= 5
+    rates = tool.measure_throughput(baseline["events_per_rep"], 5)
+    median = statistics.median(rates)
+    print(json.dumps({"rates": rates, "baseline": baseline["median"]}))
+    assert median >= baseline["median"] / 2, f"mediana {median:.0f} ev/s < 50 % de la base"
+    assert not tool.regressed(rates, baseline)
+
+
+def test_regression_rule_needs_both_conditions() -> None:
+    tool = _tool()
+    base = {"median": 1000.0, "ci95": [950.0, 1050.0]}
+    assert not tool.regressed([1000.0] * 5, base)
+    assert tool.regressed([500.0] * 5, base)
+    # Mediana peor que 10 % pero IC que alcanza la base: no es regresión.
+    assert not tool.regressed([600.0, 700.0, 880.0, 960.0, 1100.0], base)
