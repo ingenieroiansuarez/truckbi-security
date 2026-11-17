@@ -1,0 +1,533 @@
+"""Especificación de `budget().degraded` cuando el store está saturado (V3-01).
+
+Fuente: SPRINT-02-PLAN §5.5, punto `budget().degraded`, sub-punto "saturado" (decisión de
+ian del 2026-11-14), y el problema que describe `docs/revisiones/PR-0005/verificador-3.md`
+(V3-01): las filas de compactación llenan el espacio general dejando un hueco menor que un
+latido; todos los latidos quedan `REFUSED` y `degraded` seguía en `False`, porque
+`used_bytes` no llegaba a `limit(CONTEXT)`.
+
+Contrato que se especifica, frase por frase:
+
+- C1. `degraded` es `True` mientras el store esté saturado: el último evento que pidió
+  espacio y no cupo quedó `REFUSED`, aun después de compactar, y desde entonces no entró
+  ningún evento al espacio general.
+- C2. Lo marca cualquier `REFUSED` por espacio, de cualquier clase (también el de un
+  agregado cuyas filas no caben).
+- C3. Lo quita solo un evento que entra al espacio general: un `ACCEPTED` de clase `flood`,
+  `context` o `telemetry`, o un `AGGREGATED` que cobró filas nuevas (`overhead > 0`).
+- C4. Un `ACCEPTED` de P0 no lo quita.
+- C5. Se guarda en la base y sigue igual después de reabrir.
+- C6. Solo cambia `degraded`: no cambia qué se guarda ni qué se rechaza.
+
+Para que cada test pruebe la saturación y no la regla vieja (`used_bytes ≥ limit(CONTEXT)`),
+todos comprueban que `used_bytes < limit(CONTEXT)` cuando esperan `degraded is True`, y que
+ninguna ventana de inundación tiene un resumen pendiente.
+
+Las ambigüedades se marcan con `AMBIGÜEDAD S-NN` y se listan en
+`docs/revisiones/PR-0005/especificador-ronda-6.md`.
+Escrito por el especificador desde la documentación, sin mirar la implementación.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from guardian_adapters import sqlite_store
+from guardian_contracts import GuardianEvent, serialize_event
+from guardian_domain import retention
+from guardian_domain.clock import VirtualClock, format_utc
+
+pytestmark = pytest.mark.spec
+
+SqliteEventStore = sqlite_store.SqliteEventStore
+ReceiptStatus = sqlite_store.ReceiptStatus
+RetentionPolicy = retention.RetentionPolicy
+RetentionClass = retention.RetentionClass
+
+ACCEPTED = ReceiptStatus.ACCEPTED
+REFUSED = ReceiptStatus.REFUSED
+AGGREGATED = ReceiptStatus.AGGREGATED
+DUPLICATE = ReceiptStatus.DUPLICATE
+
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
+DEVICE = "sim-device-01"
+NEWCOMER = "sim-device-09"
+ROW_BYTES = 64  # §5.5: costo de cada fila nueva (compactación y agregados).
+P0_RESERVE = 20_000
+
+
+def size(event: GuardianEvent) -> int:
+    return len(serialize_event(event))
+
+
+def heartbeat_payload() -> dict[str, Any]:
+    return {
+        "uptime_s": 3600,
+        "security_state": "NORMAL",
+        "connectivity_state": "ONLINE",
+        "power_state": "MAIN",
+        "health_state": "HEALTHY",
+        "config_version": 1,
+        "outbox_backlog": 0,
+    }
+
+
+def identity_failed_payload() -> dict[str, Any]:
+    return {"method": "nfc_pin", "reason": "bad_pin", "attempt_count": 1}
+
+
+class Feed:
+    """Eventos sintéticos de un dispositivo con `event_id` y secuencia nuevos cada vez."""
+
+    def __init__(self, spec: SimpleNamespace, device_id: str = DEVICE, first_n: int = 0) -> None:
+        self.spec = spec
+        self.device_id = device_id
+        self.n = first_n
+        self.seq = 0
+
+    def make(
+        self,
+        event_type: str = "ignition.changed",
+        payload: Mapping[str, Any] | None = None,
+        *,
+        at: datetime = T0,
+    ) -> GuardianEvent:
+        if payload is None and event_type == "device.heartbeat":
+            payload = heartbeat_payload()
+        if payload is None and event_type == "identity.failed":
+            payload = identity_failed_payload()
+        event: GuardianEvent = self.spec.journal_event(
+            self.n,
+            sequence=self.seq,
+            device_id=self.device_id,
+            event_type=event_type,
+            payload=payload,
+            occurred_at=format_utc(at),
+        )
+        self.n += 1
+        self.seq += 1
+        return event
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Path:
+    return tmp_path / "data" / "journal.db"
+
+
+def _open(db: Path, spec: SimpleNamespace, n: int, *, policy: Any) -> Any:
+    return SqliteEventStore.open(
+        db, boot_id=spec.boot_uuid(n), policy=policy, clock=VirtualClock(T0)
+    )
+
+
+def _policy(general: int, *, p0_reserve: int = P0_RESERVE, critical: int = 0) -> Any:
+    """Política con un espacio general de exactamente `general` bytes."""
+    return RetentionPolicy(
+        total_bytes=general + p0_reserve,
+        p0_reserve_bytes=p0_reserve,
+        critical_reserve_bytes=critical,
+    )
+
+
+def _general(policy: Any) -> int:
+    limit = policy.limit(RetentionClass.CONTEXT)
+    assert isinstance(limit, int)
+    return limit
+
+
+def _assert_saturated(store: Any, policy: Any) -> None:
+    """`degraded` es `True` y no lo explica la regla vieja ni un resumen pendiente."""
+    state = store.budget()
+    assert state.used_bytes < _general(policy)
+    assert all(w.aggregated == 0 for w in store.open_flood_windows())
+    assert state.degraded is True
+
+
+def _assert_not_degraded(store: Any, policy: Any) -> None:
+    state = store.budget()
+    assert state.used_bytes < _general(policy)
+    assert state.degraded is False
+
+
+def _state_view(state: Any) -> tuple[Any, ...]:
+    """Todo `BudgetState` menos `degraded` (C6)."""
+    return (
+        state.policy,
+        state.used_bytes,
+        dict(state.by_class),
+        state.refused,
+        state.aggregated,
+    )
+
+
+# ---------------------------------------------------------------------------
+# C1 + C2: el escenario del verificador 3 (V3-01)
+# ---------------------------------------------------------------------------
+
+
+def test_endless_heartbeats_end_refused_and_degraded_below_the_limit(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """V3-01: latidos sostenidos (uno por ventana) con un presupuesto chico. Las filas de
+    compactación se cobran y nunca se devuelven del todo, así que llega un latido que no
+    cabe ni después de compactar. En ese punto lo usado queda por debajo del límite general
+    con un hueco menor que un latido, y aun así `degraded` es `True` (C1, C2)."""
+    beat_size = size(Feed(spec).make("device.heartbeat"))
+    feed = Feed(spec)
+    policy = _policy(40 * beat_size)
+    general = _general(policy)
+    accepted = 0
+    with _open(db, spec, 1, policy=policy) as store:
+        for hour in range(5000):
+            beat = feed.make("device.heartbeat", at=T0 + timedelta(hours=hour))
+            receipt = store.receive(beat)
+            if receipt.status == REFUSED:
+                break
+            assert receipt.status == ACCEPTED
+            accepted += 1
+            store.process_inbox()
+            # Mientras los latidos entran, el store no está saturado.
+            assert store.budget().degraded is (store.budget().used_bytes >= general)
+        assert receipt.status == REFUSED
+        assert accepted > 0
+        state = store.budget()
+        assert state.refused == 1
+        # "Aun después de compactar": el latido que no cupo disparó la compactación.
+        assert store.compactions() != []
+        # El hueco es menor que un latido, pero lo usado no llega al límite.
+        assert state.used_bytes < general
+        assert general - state.used_bytes < size(beat)
+        _assert_saturated(store, policy)
+        # Los latidos siguientes siguen `REFUSED` y el store sigue saturado.
+        for hour in range(5000, 5005):
+            beat = feed.make("device.heartbeat", at=T0 + timedelta(hours=hour))
+            assert store.receive(beat).status == REFUSED
+            _assert_saturated(store, policy)
+        assert store.budget().refused == 6
+        used = store.budget().used_bytes
+    # C5: después de reabrir sigue saturado y un latido sigue sin caber.
+    with _open(db, spec, 2, policy=policy) as store:
+        assert store.budget().used_bytes == used
+        _assert_saturated(store, policy)
+        beat = feed.make("device.heartbeat", at=T0 + timedelta(hours=6000))
+        assert store.receive(beat).status == REFUSED
+        _assert_saturated(store, policy)
+
+
+# ---------------------------------------------------------------------------
+# C2: cualquier `REFUSED` por espacio, de cualquier clase
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("event_type", "p0_reserve", "critical"),
+    [
+        ("camera.person_detected", P0_RESERVE, 0),  # context
+        ("device.heartbeat", P0_RESERVE, 0),  # telemetry, sin latidos que compactar
+        ("config.applied", 100, 50),  # protected: no cabe ni en su límite más alto
+        ("incident.action", 100, 50),  # critical: no cabe ni con toda la reserva
+    ],
+    ids=["context", "telemetry", "protected", "critical"],
+)
+def test_any_refused_by_space_marks_degraded(
+    db: Path, spec: SimpleNamespace, event_type: str, p0_reserve: int, critical: int
+) -> None:
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make(event_type)
+    hole = 10
+    policy = _policy(size(fill) + hole, p0_reserve=p0_reserve, critical=critical)
+    limit = policy.limit(retention.retention_class_of(event_type))
+    with _open(db, spec, 1, policy=policy) as store:
+        assert store.receive(fill).status == ACCEPTED
+        _assert_not_degraded(store, policy)
+        assert size(fill) + size(big) > limit
+        assert store.receive(big).status == REFUSED
+        assert store.budget().refused == 1
+        assert store.budget().used_bytes == size(fill)
+        _assert_saturated(store, policy)
+
+
+def test_refused_after_the_journal_was_compacted_marks_degraded(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """C1 "aun después de compactar": la compactación libera, pero no lo suficiente."""
+    feed = Feed(spec)
+    beat = feed.make("device.heartbeat")
+    door = feed.make("door.opened")
+    big = feed.make("camera.person_detected")
+    # Tras compactar el latido quedan la puerta y 4 filas (resumen, tramo, rango, registro).
+    after_compaction = size(door) + 4 * ROW_BYTES
+    policy = _policy(after_compaction + size(big) - 1)
+    assert size(beat) + size(door) + size(big) > _general(policy)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive_many([beat, door])
+        store.process_inbox()
+        _assert_not_degraded(store, policy)
+        assert store.receive(big).status == REFUSED
+        assert [r.heartbeats for r in store.compactions()] == [1]
+        assert store.budget().used_bytes == after_compaction
+        _assert_saturated(store, policy)
+
+
+def test_aggregate_whose_rows_do_not_fit_marks_degraded(db: Path, spec: SimpleNamespace) -> None:
+    """C2 "también el de un agregado cuyas filas no caben" (§5.5, ADV-0005-53)."""
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    same_device = feed.make("identity.failed")  # no cabe: AGGREGATED, primer rango, 0 B
+    newcomer = Feed(spec, NEWCOMER, first_n=90_000).make("identity.failed")
+    policy = _policy(size(fill) + ROW_BYTES - 1)
+    with _open(db, spec, 1, policy=policy) as store:
+        assert store.receive(fill).status == ACCEPTED
+        assert store.receive(same_device).status == AGGREGATED
+        assert store.budget().used_bytes == size(fill)
+        assert store.budget().refused == 0
+        assert store.budget().degraded is False
+        assert store.receive(newcomer).status == REFUSED  # la fila del dispositivo no cabe
+        assert store.budget().refused == 1
+        assert store.budget().used_bytes == size(fill)
+        # AMBIGÜEDAD S-05: hay una ventana abierta con un agregado cuyo resumen todavía no se
+        # intentó (no degrada, ADV-0005-03); por eso aquí no se usa `_assert_saturated`.
+        assert store.budget().used_bytes < _general(policy)
+        assert store.budget().degraded is True
+
+
+def test_the_last_one_decides_inside_a_batch(db: Path, spec: SimpleNamespace) -> None:
+    """C1 "el último evento que pidió espacio y no cupo ... y desde entonces no entró
+    ningún evento": dentro de un `receive_many` cuenta el orden."""
+    feed = Feed(spec)
+    big = feed.make("device.heartbeat")
+    small = feed.make("ignition.changed")
+    hole = size(small) + 1
+    assert hole < size(big)
+    with _open(db, spec, 1, policy=_policy(hole)) as store:
+        assert [r.status for r in store.receive_many([big, small])] == [REFUSED, ACCEPTED]
+        _assert_not_degraded(store, _policy(hole))
+    with _open(db.with_name("other.db"), spec, 1, policy=_policy(hole)) as store:
+        assert [r.status for r in store.receive_many([small, big])] == [ACCEPTED, REFUSED]
+        _assert_saturated(store, _policy(hole))
+
+
+# ---------------------------------------------------------------------------
+# C3: lo que lo quita
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("cleaner_type", "refused_type", "p0_reserve"),
+    [
+        ("ignition.changed", "device.heartbeat", P0_RESERVE),  # context
+        ("device.heartbeat", "incident.action", 0),  # telemetry
+        ("identity.failed", "device.heartbeat", P0_RESERVE),  # flood, ACCEPTED (bajo N)
+    ],
+    ids=["context", "telemetry", "flood"],
+)
+def test_accepted_into_the_general_space_clears_degraded(
+    db: Path, spec: SimpleNamespace, cleaner_type: str, refused_type: str, p0_reserve: int
+) -> None:
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make(refused_type)
+    cleaner = feed.make(cleaner_type)
+    hole = size(cleaner) + 1  # el que limpia cabe y deja lo usado bajo el límite
+    assert hole < size(big)
+    policy = _policy(size(fill) + hole, p0_reserve=p0_reserve)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(fill)
+        assert store.receive(big).status == REFUSED
+        _assert_saturated(store, policy)
+        assert store.receive(cleaner).status == ACCEPTED
+        assert retention.retention_class_of(cleaner_type) in {
+            RetentionClass.FLOOD,
+            RetentionClass.CONTEXT,
+            RetentionClass.TELEMETRY,
+        }
+        assert store.budget().used_bytes == size(fill) + size(cleaner)
+        _assert_not_degraded(store, policy)
+
+
+def test_aggregate_that_charges_new_rows_clears_degraded(db: Path, spec: SimpleNamespace) -> None:
+    """C3 "un AGGREGATED que cobró filas nuevas (`overhead > 0`)" lo quita; uno que no cobra
+    filas no lo quita (AMBIGÜEDAD S-01)."""
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make("camera.person_detected")
+    same_device = feed.make("identity.failed")  # dispositivo conocido, primer rango: 0 B
+    newcomer = Feed(spec, NEWCOMER, first_n=90_000).make("identity.failed")  # +64 B
+    hole = ROW_BYTES + 36
+    assert hole < size(same_device)  # no cabe uno a uno: va AGGREGATED
+    policy = _policy(size(fill) + hole)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(fill)
+        assert store.receive(big).status == REFUSED
+        flood_before = store.budget().by_class["flood"]
+        assert store.receive(same_device).status == AGGREGATED
+        assert store.budget().by_class["flood"] == flood_before  # sin filas nuevas
+        assert store.budget().used_bytes < _general(policy)
+        assert store.budget().degraded is True
+        assert store.receive(newcomer).status == AGGREGATED
+        assert store.budget().by_class["flood"] == flood_before + ROW_BYTES
+        assert store.budget().used_bytes == size(fill) + ROW_BYTES
+        assert store.budget().used_bytes < _general(policy)
+        assert store.budget().degraded is False
+
+
+# ---------------------------------------------------------------------------
+# C3 ("solo") y C4: lo que no lo quita
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "p0_type", ["panic.pressed", "config.applied"], ids=["critical", "protected"]
+)
+def test_accepted_p0_does_not_clear_degraded(db: Path, spec: SimpleNamespace, p0_type: str) -> None:
+    """C4: el P0 entra aunque el store esté saturado (y cabría hasta en el general), pero
+    no prueba que el espacio general tenga lugar. AMBIGÜEDAD S-03: aquí el P0 cabe también
+    en el límite general; se aplica la regla literal ("un ACCEPTED de P0 no lo quita")."""
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make("device.heartbeat")
+    p0 = feed.make(p0_type)
+    hole = size(p0) + 1
+    assert hole < size(big)
+    policy = _policy(size(fill) + hole)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(fill)
+        assert store.receive(big).status == REFUSED
+        _assert_saturated(store, policy)
+        assert store.receive(p0).status == ACCEPTED
+        assert store.budget().used_bytes == size(fill) + size(p0)
+        _assert_saturated(store, policy)
+
+
+def test_duplicate_and_process_inbox_do_not_clear_degraded(db: Path, spec: SimpleNamespace) -> None:
+    """C3 "solo": una re-entrega `DUPLICATE` y pasar el inbox al journal no son eventos que
+    entran al espacio general (AMBIGÜEDAD S-04)."""
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make("device.heartbeat")
+    policy = _policy(size(fill) + 10)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(fill)
+        assert store.receive(big).status == REFUSED
+        assert store.receive(fill).status == DUPLICATE
+        _assert_saturated(store, policy)
+        assert store.process_inbox() == 1
+        _assert_saturated(store, policy)
+
+
+# ---------------------------------------------------------------------------
+# C5: se guarda en la base
+# ---------------------------------------------------------------------------
+
+
+def test_saturation_survives_reopen(db: Path, spec: SimpleNamespace) -> None:
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make("device.heartbeat")
+    small = feed.make("ignition.changed")
+    hole = size(small) + 1
+    policy = _policy(size(fill) + hole)
+    with _open(db, spec, 1, policy=policy) as store:
+        store.receive(fill)
+        assert store.receive(big).status == REFUSED
+        _assert_saturated(store, policy)
+        before = _state_view(store.budget())
+    with _open(db, spec, 2, policy=policy) as store:
+        assert _state_view(store.budget()) == before
+        _assert_saturated(store, policy)
+    with _open(db, spec, 3, policy=policy) as store:
+        _assert_saturated(store, policy)
+        assert store.receive(small).status == ACCEPTED
+        _assert_not_degraded(store, policy)
+    with _open(db, spec, 4, policy=policy) as store:
+        _assert_not_degraded(store, policy)
+
+
+def test_a_fresh_store_is_not_saturated_after_reopen(db: Path, spec: SimpleNamespace) -> None:
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    policy = _policy(size(fill) + 10)
+    with _open(db, spec, 1, policy=policy) as store:
+        assert store.receive(fill).status == ACCEPTED
+        _assert_not_degraded(store, policy)
+    with _open(db, spec, 2, policy=policy) as store:
+        _assert_not_degraded(store, policy)
+
+
+# ---------------------------------------------------------------------------
+# C6: solo cambia `degraded`
+# ---------------------------------------------------------------------------
+
+
+def test_saturation_does_not_change_what_is_stored_or_refused(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """Saturado, lo que cabe entra igual, lo que no cabe se rechaza igual, y un `REFUSED`
+    no cambia nada del presupuesto salvo `refused`. Tampoco compacta de más: el latido del
+    inbox no se toca (solo se compactan los del journal)."""
+    feed = Feed(spec)
+    pending_beat = feed.make("device.heartbeat")  # queda en el inbox
+    big = feed.make("camera.person_detected")
+    p0 = feed.make("panic.pressed")
+    policy = _policy(size(pending_beat) + 10)
+    with _open(db, spec, 1, policy=policy) as store:
+        assert store.receive(pending_beat).status == ACCEPTED
+        assert store.receive(big).status == REFUSED
+        _assert_saturated(store, policy)
+        saturated = _state_view(store.budget())
+        # Otro rechazo: solo sube `refused`.
+        again = feed.make("camera.person_detected")
+        assert store.receive(again).status == REFUSED
+        view = _state_view(store.budget())
+        assert view[:3] == saturated[:3]
+        assert view[3] == saturated[3] + 1
+        assert view[4] == saturated[4]
+        # Un P0 que cabe en su límite entra aunque el store esté saturado.
+        assert store.receive(p0).status == ACCEPTED
+        assert store.compactions() == []
+        assert store.inbox_pending() == 2
+        assert store.process_inbox() == 2
+        assert [e.event_id for e in store.replay()] == [pending_beat.event_id, p0.event_id]
+        assert store.budget().used_bytes == size(pending_beat) + size(p0)
+        assert store.budget().refused == 2
+
+
+def test_saturated_store_accepts_what_fits_like_any_other(db: Path, spec: SimpleNamespace) -> None:
+    """C6: dos stores con el mismo contenido guardado, uno saturado y otro no, aceptan y
+    rechazan lo mismo y terminan con el mismo presupuesto (salvo `degraded`)."""
+    feed = Feed(spec)
+    fill = feed.make("door.opened")
+    big = feed.make("device.heartbeat")
+    follow = [
+        feed.make("camera.person_detected"),  # no cabe
+        feed.make("ignition.changed"),  # cabe
+        feed.make("device.heartbeat"),  # ya no cabe
+    ]
+    hole = size(follow[1]) + 1
+    assert size(follow[0]) > hole
+    policy = _policy(size(fill) + hole)
+    results = []
+    for name, refuse_first in (("saturated.db", True), ("clean.db", False)):
+        with _open(db.with_name(name), spec, 1, policy=policy) as store:
+            store.receive(fill)
+            if refuse_first:
+                assert store.receive(big).status == REFUSED
+                _assert_saturated(store, policy)
+            else:
+                _assert_not_degraded(store, policy)
+            statuses = [store.receive(e).status for e in follow]
+            state = store.budget()
+            store.process_inbox()
+            stored = [serialize_event(e) for e in store.replay()]
+            results.append((statuses, state.used_bytes, dict(state.by_class), stored))
+            # Tras el último REFUSED los dos quedan saturados.
+            _assert_saturated(store, policy)
+    assert results[0] == results[1]
+    assert results[0][0] == [REFUSED, ACCEPTED, REFUSED]

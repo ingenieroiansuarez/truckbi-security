@@ -155,7 +155,9 @@ jobs:
     name: G08 mutation testing sobre lo cambiado (mutmut)
     if: github.event_name == 'pull_request'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 90
+    # mutmut muta los archivos cambiados completos: un PR que toca sqlite_store.py genera
+    # unos 4000 mutantes, cerca de 2,5 h en el runner propio. 90 min lo cortaban (PR #9).
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

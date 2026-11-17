@@ -1062,16 +1062,19 @@ class SqliteEventStore:
                 if overhead > 0 and not _retention.fits(
                     conn, self._policy, cls, overhead, self._boot_id
                 ):
-                    _retention.count_refused(conn)
+                    _retention.count_refused(conn, cls, overhead)
                     return ReceiptStatus.REFUSED
                 _retention.count_aggregated(conn, event, raw, (key, digest), overhead)
+                if overhead > 0:
+                    _retention.count_admitted(conn, self._policy, cls, overhead)
                 return ReceiptStatus.AGGREGATED
             _retention.count_stored(conn, event, reason)
         elif not self._fits(cls, raw):
-            _retention.count_refused(conn)
+            _retention.count_refused(conn, cls, len(raw))
             return ReceiptStatus.REFUSED
         conn.execute(_SQL_INSERT_INBOX, (str(event.event_id), *key, raw, digest))
         _retention.add_usage(conn, cls.value, len(raw))
+        _retention.count_admitted(conn, self._policy, cls, len(raw))
         return ReceiptStatus.ACCEPTED
 
     def _fits(self, cls: RetentionClass, raw: bytes) -> bool:
