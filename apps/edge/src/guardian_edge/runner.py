@@ -82,10 +82,12 @@ PENDING_OUTBOX = "expect.outbox_count: pendiente (Sprint 4, outbox)"
 # Las expectativas que el contrato fija con ``const`` (hoy, 0 órdenes al vehículo) se
 # cumplen por construcción: el reducer no tiene decisiones de actuación (INV-01 a). El
 # conteo del puerto de salida instrumentado llega en el Sprint 4 (INV-01 b).
+_CONSTANT_PENDING = (
+    "por construcción (INV-01 a); el conteo del puerto de salida instrumentado queda "
+    "pendiente (Sprint 4, INV-01 b)"
+)
 PENDING_CONSTANTS = tuple(
-    f"expect.{name}: {value!r} por construcción (INV-01 a); el conteo del puerto de "
-    "salida instrumentado queda pendiente (Sprint 4, INV-01 b)"
-    for name, value in EXPECT_CONSTANTS.items()
+    f"expect.{name}: {value!r} {_CONSTANT_PENDING}" for name, value in EXPECT_CONSTANTS.items()
 )
 _FAULT_PENDING = "pendiente (Sprint 8, deriva de reloj)"
 _PENDING_FAULTS = frozenset({"clock_jump"})

@@ -131,7 +131,7 @@ class Incident:
     close_action_id: UUID | None = None
 
     @property
-    def is_open(self) -> bool:
+    def awaiting_close(self) -> bool:
         """Abierto para el operador: sin el primer cierre (``open`` o ``acknowledged``)."""
         return self.status in OPEN_STATUSES
 

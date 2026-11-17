@@ -132,10 +132,10 @@ def test_incident_lookup_and_sensor_default() -> None:
     assert s.incident(UUID(int=9)) is None
     assert s.sensor("door-1") is SensorStatus.STUCK
     assert s.sensor("other") is SensorStatus.OK
-    assert inc.is_open
-    assert replace(inc, status=IncidentStatus.acknowledged).is_open
-    assert not replace(inc, status=IncidentStatus.recovery).is_open
-    assert not replace(inc, status=IncidentStatus.closed).is_open
+    assert inc.awaiting_close
+    assert replace(inc, status=IncidentStatus.acknowledged).awaiting_close
+    assert not replace(inc, status=IncidentStatus.recovery).awaiting_close
+    assert not replace(inc, status=IncidentStatus.closed).awaiting_close
 
 
 def test_state_hash_is_stable_and_sensitive() -> None:

@@ -369,7 +369,9 @@ def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
     elif run.state.security in (SecurityState.ALERT, SecurityState.INCIDENT):
         # Una sola clave vigente: la evidencia se suma al incidente abierto de su clase.
         kind = run.state.evidence[-1].kind
-        current = next((i for i in run.state.incidents if i.kind == kind and i.is_open), None)
+        current = next(
+            (i for i in run.state.incidents if i.kind == kind and i.awaiting_close), None
+        )
         if current is not None:
             _open_or_update(run, kind, current.rule_id, current.security_state, ())
 
@@ -377,7 +379,7 @@ def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
 def _open_or_update(
     run: _Run, kind: str, rule_id: str, target: SecurityState, sources: tuple[UUID, ...]
 ) -> None:
-    current = next((i for i in run.state.incidents if i.kind == kind and i.is_open), None)
+    current = next((i for i in run.state.incidents if i.kind == kind and i.awaiting_close), None)
     if current is None:
         incident = Incident(
             incident_id=uuid5(INCIDENT_NAMESPACE, f"{run.event.event_id}:{rule_id}"),
@@ -431,7 +433,7 @@ def _action(run: _Run) -> None:
             return
         _close(run, incident)
         return
-    if not incident.is_open:
+    if not incident.awaiting_close:
         run.reject("incident_not_open", rule_id)
         return
     updated = replace(incident, status=IncidentStatus.acknowledged)
@@ -450,11 +452,11 @@ def _action_rule(action: str, incident: Incident | None) -> str:
 
 def _close(run: _Run, incident: Incident) -> None:
     event_id = run.event.event_id
-    if incident.is_open:
+    if incident.awaiting_close:
         updated = replace(incident, status=IncidentStatus.recovery, close_action_id=event_id)
         run.put_incident(updated)
         run.emit(IncidentUpdated(updated, event_id, "R-007", _version("R-007"), (event_id,)))
-        if not any(i.is_open for i in run.state.incidents):
+        if not any(i.awaiting_close for i in run.state.incidents):
             run.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-007", [event_id])
             run.state = replace(run.state, recovery_since=run.t)
         return
