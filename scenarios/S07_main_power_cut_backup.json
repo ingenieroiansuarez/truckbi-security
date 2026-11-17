@@ -1,0 +1,72 @@
+{
+  "scenario_version": "1.0",
+  "id": "S07",
+  "name": "main_power_cut_backup",
+  "description": "Camión estacionado y desatendido. Se corta la energía principal y entra el respaldo: la energía pasa a BACKUP (R-030) y, por el contexto, R-005 lleva la seguridad a ALERT con un incidente power_cut. Un segundo aviso de corte se agrega al mismo incidente. Los eventos quedan en el journal.",
+  "seed": 707,
+  "invariants": [
+    "INV-01",
+    "INV-03"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 10,
+      "event_type": "power.main_lost",
+      "payload": {
+        "main_voltage_mv": 0,
+        "backup_soc_pct": 95
+      }
+    },
+    {
+      "at_seconds": 300,
+      "event_type": "power.main_lost",
+      "payload": {
+        "main_voltage_mv": 0,
+        "backup_soc_pct": 93
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "ALERT",
+      "connectivity": "ONLINE",
+      "power": "BACKUP",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "INCIDENT",
+      "RECOVERY"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 10,
+        "dimension": "security",
+        "to": "ALERT"
+      },
+      {
+        "at_seconds": 10,
+        "dimension": "power",
+        "to": "BACKUP"
+      }
+    ],
+    "incidents": {
+      "count": 1,
+      "kinds": [
+        "power_cut"
+      ]
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

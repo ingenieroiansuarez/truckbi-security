@@ -85,6 +85,7 @@
       "ALERT",
       "INCIDENT"
     ],
+    "transitions": [],
     "incidents": {
       "count": 0
     },

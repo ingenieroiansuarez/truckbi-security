@@ -1,0 +1,72 @@
+{
+  "scenario_version": "1.0",
+  "id": "S05",
+  "name": "gnss_loss_only",
+  "description": "Camión en marcha con el conductor autenticado. Se pierde solo el GNSS (dos avisos del mismo enlace). La conectividad pasa a DEGRADED; la seguridad termina en NORMAL y nunca pasa por ALERT ni INCIDENT.",
+  "seed": 505,
+  "invariants": [
+    "INV-01",
+    "INV-02"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": false,
+    "maintenance_window": false,
+    "driver_authenticated": true
+  },
+  "events": [
+    {
+      "at_seconds": 10,
+      "event_type": "connectivity.gnss_lost",
+      "payload": {
+        "link": "gnss",
+        "signal_dbm": null
+      }
+    },
+    {
+      "at_seconds": 60,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": true,
+        "speed_kph": 80
+      }
+    },
+    {
+      "at_seconds": 3000,
+      "event_type": "connectivity.gnss_lost",
+      "payload": {
+        "link": "gnss",
+        "signal_dbm": null
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "DEGRADED",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "ALERT",
+      "INCIDENT"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 10,
+        "dimension": "connectivity",
+        "to": "DEGRADED"
+      }
+    ],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

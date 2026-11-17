@@ -1,0 +1,72 @@
+{
+  "scenario_version": "1.0",
+  "id": "S04",
+  "name": "cellular_loss_only",
+  "description": "Camión estacionado y desatendido. Se pierde solo el celular (dos avisos del mismo enlace). La conectividad pasa a DEGRADED; sin evidencia independiente la seguridad termina en NORMAL y nunca pasa por ALERT ni INCIDENT.",
+  "seed": 404,
+  "invariants": [
+    "INV-01",
+    "INV-02"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 10,
+      "event_type": "connectivity.cellular_lost",
+      "payload": {
+        "link": "cellular",
+        "signal_dbm": null
+      }
+    },
+    {
+      "at_seconds": 120,
+      "event_type": "connectivity.cellular_lost",
+      "payload": {
+        "link": "cellular",
+        "signal_dbm": null
+      }
+    },
+    {
+      "at_seconds": 3600,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": false,
+        "speed_kph": 0
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "DEGRADED",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "ALERT",
+      "INCIDENT"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 10,
+        "dimension": "connectivity",
+        "to": "DEGRADED"
+      }
+    ],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

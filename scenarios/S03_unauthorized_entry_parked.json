@@ -1,0 +1,75 @@
+{
+  "scenario_version": "1.0",
+  "id": "S03",
+  "name": "unauthorized_entry_parked",
+  "description": "Camión estacionado, sin conductor autenticado y fuera de mantenimiento. Se abre la puerta de carga: R-002 lleva la seguridad a ALERT y abre un incidente unauthorized_entry. Una segunda apertura del mismo sensor se agrega al mismo incidente.",
+  "seed": 303,
+  "invariants": [
+    "INV-01",
+    "INV-03"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 10,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "cargo",
+        "sensor_id": "door-cargo-1"
+      }
+    },
+    {
+      "at_seconds": 40,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "cargo",
+        "sensor_id": "door-cargo-1"
+      }
+    },
+    {
+      "at_seconds": 60,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "cargo",
+        "sensor_id": "door-cargo-1"
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "ALERT",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "INCIDENT",
+      "RECOVERY"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 10,
+        "dimension": "security",
+        "to": "ALERT"
+      }
+    ],
+    "incidents": {
+      "count": 1,
+      "kinds": [
+        "unauthorized_entry"
+      ]
+    },
+    "vehicle_actuator_commands": 0
+  }
+}
