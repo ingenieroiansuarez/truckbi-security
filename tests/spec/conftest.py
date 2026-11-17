@@ -1,4 +1,5 @@
-"""Soporte de los tests de especificación de los Sprints 1 y 2 (reloj, IDs, contratos y journal).
+"""Soporte de los tests de especificación de los Sprints 1 a 3 (reloj, IDs, contratos, journal y
+reducer).
 
 Escrito por el especificador a partir de la documentación del repo, sin mirar la
 implementación (METODOLOGIA §3.1). El autor no modifica estos tests: si cree que
@@ -20,7 +21,8 @@ from __future__ import annotations
 import copy
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -358,6 +360,232 @@ def _build_oracles() -> tuple[Callable[[Any], bool], Callable[[Any], bool]]:
         SCENARIO_SCHEMA, format_checker=checker, registry=registry
     )
     return event_validator.is_valid, scenario_validator.is_valid
+
+
+# ---------------------------------------------------------------------------
+# Sprint 3: kit del reducer (SPRINT-03-PLAN §4)
+# ---------------------------------------------------------------------------
+#
+# Los módulos `guardian_domain.state`, `.rules` y `.reducer` se importan dentro del fixture
+# `rk`: así los tests de los Sprints 1 y 2 no dependen de que existan.
+
+REDUCER_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
+SECOND_DRIVER_REF = "drv-" + "0" * 31 + "3"
+
+
+def session_uuid(n: int) -> UUID:
+    """`session_id` sintético (UUID v4 con ceros)."""
+    return UUID(synth_uuid(0x5E55_0000 + n))
+
+
+def _reducer_payloads() -> dict[str, dict[str, Any]]:
+    payloads = copy.deepcopy(VALID_PAYLOADS)
+    # Para el reducer la puerta que se cierra es, por defecto, la misma que se abre.
+    payloads["door.closed"] = {"door": "driver", "sensor_id": "door-driver"}
+    payloads["identity.authenticated"]["session_id"] = str(session_uuid(1))
+    payloads["incident.action"]["session_id"] = str(session_uuid(900))
+    return payloads
+
+
+REDUCER_PAYLOADS = _reducer_payloads()
+
+
+class ReducerFeed:
+    """Arma `InputEvent` sintéticos con `event_id` y secuencia propios del feed.
+
+    `t` es el desplazamiento en segundos desde la época virtual. Dos feeds con `base`
+    distinta nunca repiten `event_id`.
+    """
+
+    def __init__(self, input_event_cls: Any, base: int = 0) -> None:
+        self._cls = input_event_cls
+        self._base = base
+        self.sequence = 0
+        self.events: list[Any] = []
+
+    def ev(
+        self,
+        event_type: str,
+        t: float = 0,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        source: str | None = None,
+        **overrides: Any,
+    ) -> Any:
+        body = copy.deepcopy(dict(payload) if payload is not None else REDUCER_PAYLOADS[event_type])
+        body.update(overrides)
+        number = self.sequence
+        self.sequence += 1
+        event = self._cls(
+            event_id=UUID(synth_uuid(0xF000_0000 + self._base * 0x1_0000 + number)),
+            event_type=event_type,
+            sequence=number,
+            occurred_at=REDUCER_EPOCH + timedelta(seconds=t),
+            source=source or default_source(event_type),
+            payload=body,
+        )
+        self.events.append(event)
+        return event
+
+    def operator(
+        self,
+        t: float,
+        incident_id: Any,
+        action: str = "close",
+        *,
+        channel: str = "remote_signed",
+        session: int = 900,
+    ) -> Any:
+        return self.ev(
+            "incident.action",
+            t,
+            incident_id=str(incident_id),
+            action=action,
+            actor_kind="operator",
+            actor_ref=OPERATOR_REF,
+            session_id=str(session_uuid(session)),
+            channel=channel,
+        )
+
+    def close(self, t: float, incident_id: Any) -> Any:
+        return self.operator(t, incident_id, "close")
+
+    def driver(
+        self,
+        t: float,
+        incident_id: Any,
+        action: str = "acknowledge",
+        *,
+        session: int = 1,
+        channel: str = "local",
+    ) -> Any:
+        return self.ev(
+            "incident.action",
+            t,
+            incident_id=str(incident_id),
+            action=action,
+            actor_kind="driver",
+            actor_ref=DRIVER_REF,
+            session_id=str(session_uuid(session)),
+            channel=channel,
+        )
+
+    def login(self, t: float, session: int = 1) -> Any:
+        return self.ev(
+            "identity.authenticated",
+            t,
+            driver_ref=DRIVER_REF,
+            method="nfc_pin",
+            session_id=str(session_uuid(session)),
+        )
+
+
+def _reducer_kit() -> SimpleNamespace:
+    from guardian_domain import reducer, rules, state
+
+    def context(*, parked: bool = False, maintenance: bool = False, driver: bool = False) -> Any:
+        return state.Context(
+            parked=parked, maintenance_window=maintenance, driver_authenticated=driver
+        )
+
+    def initial(
+        *,
+        security: Any = None,
+        connectivity: Any = None,
+        power: Any = None,
+        health: Any = None,
+        parked: bool = False,
+        maintenance: bool = False,
+        driver: bool = False,
+        at: datetime = REDUCER_EPOCH,
+    ) -> Any:
+        return state.GuardianState.initial(
+            security=security if security is not None else state.SecurityState.NORMAL,
+            connectivity=connectivity
+            if connectivity is not None
+            else state.ConnectivityState.ONLINE,
+            power=power if power is not None else state.PowerState.MAIN,
+            health=health if health is not None else state.HealthState.HEALTHY,
+            context=context(parked=parked, maintenance=maintenance, driver=driver),
+            at=at,
+        )
+
+    def run(events: Iterable[Any], start: Any = None, config: Any = None) -> tuple[Any, Any]:
+        begin = start if start is not None else initial()
+        if config is None:
+            return reducer.fold(begin, tuple(events))
+        return reducer.fold(begin, tuple(events), config)
+
+    def decisions(steps: Iterable[Any]) -> list[Any]:
+        return [d for step in steps for d in step.decisions]
+
+    def of(items: Iterable[Any], cls: type) -> list[Any]:
+        return [d for d in items if isinstance(d, cls)]
+
+    def changes(steps: Iterable[Any], dimension: str | None = None) -> list[tuple[Any, ...]]:
+        """`(dimension, from, to, rule_id)` de cada `StateChanged`, en orden."""
+        return [
+            (d.dimension, d.from_state, d.to_state, d.rule_id)
+            for d in of(decisions(steps), reducer.StateChanged)
+            if dimension is None or d.dimension == dimension
+        ]
+
+    def security_trail(start: Any, steps: Sequence[Any]) -> list[Any]:
+        return [start.security, *(step.state.security for step in steps)]
+
+    def opened(steps: Iterable[Any]) -> list[Any]:
+        return [d.incident for d in of(decisions(steps), reducer.IncidentOpened)]
+
+    def latest(steps: Iterable[Any]) -> dict[UUID, Any]:
+        """Última versión de cada incidente según las decisiones."""
+        result: dict[UUID, Any] = {}
+        for d in decisions(steps):
+            if isinstance(d, reducer.IncidentOpened | reducer.IncidentUpdated):
+                result[d.incident.incident_id] = d.incident
+        return result
+
+    def in_state(current: Any, incident_id: UUID) -> Any:
+        """El incidente en `GuardianState.incidents`, o `None` si no está."""
+        for incident in current.incidents:
+            if incident.incident_id == incident_id:
+                return incident
+        return None
+
+    return SimpleNamespace(
+        state=state,
+        rules=rules,
+        reducer=reducer,
+        S=state.SecurityState,
+        C=state.ConnectivityState,
+        P=state.PowerState,
+        H=state.HealthState,
+        D=state.Dimension,
+        IS=state.IncidentStatus,
+        epoch=REDUCER_EPOCH,
+        at=lambda seconds: REDUCER_EPOCH + timedelta(seconds=seconds),
+        feed=lambda base=0: ReducerFeed(reducer.InputEvent, base),
+        context=context,
+        initial=initial,
+        run=run,
+        decisions=decisions,
+        of=of,
+        changes=changes,
+        security_trail=security_trail,
+        opened=opened,
+        latest=latest,
+        in_state=in_state,
+        session_uuid=session_uuid,
+        payloads=REDUCER_PAYLOADS,
+        driver_ref=DRIVER_REF,
+        second_driver_ref=SECOND_DRIVER_REF,
+        operator_ref=OPERATOR_REF,
+    )
+
+
+@pytest.fixture(scope="session")
+def rk() -> SimpleNamespace:
+    """Kit del reducer (Sprint 3). Falla con `ImportError` mientras no exista el dominio."""
+    return _reducer_kit()
 
 
 # ---------------------------------------------------------------------------
