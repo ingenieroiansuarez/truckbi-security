@@ -489,8 +489,15 @@ def _close(run: _Run, incident: Incident) -> None:
         if not any(i.awaiting_close for i in run.state.incidents):
             run.set_dimension(Dimension.security, SecurityState.RECOVERY, "R-007", [event_id])
             # La evidencia que llevó a los incidentes ya cerrados se consume: una relectura
-            # de esas claves es "una evidencia sola" en RECOVERY (§4.4, ADV-0010-01).
-            run.state = replace(run.state, recovery_since=run.t, evidence=(), identity_failures=())
+            # de esas claves es "una evidencia sola" en RECOVERY (§4.4, ADV-0010-01). De
+            # los fallos de identidad se consumen solo los que ya formaron evidencia; los
+            # que quedaron bajo el umbral siguen contando (V0010-03, V2-0010-01).
+            run.state = replace(
+                run.state,
+                recovery_since=run.t,
+                evidence=(),
+                identity_failures=_unconsumed_failures(run.state),
+            )
         return
     # Aquí el incidente está en ``recovery``: los ``closed`` ya no están en el estado.
     if incident.close_action_id == event_id:
@@ -586,6 +593,14 @@ def _tamper(run: _Run) -> None:
         _add_evidence(run, ("tamper", sensor), "tamper")
     if fresh:
         _escalate(run, None)
+
+
+def _unconsumed_failures(state: GuardianState) -> tuple[IdentityFailure, ...]:
+    """Fallos de identidad posteriores al que formó la última evidencia ``identity``."""
+    formed = {e.event_id for e in state.evidence if e.key == ("identity",)}
+    failures = state.identity_failures
+    last = max((n for n, f in enumerate(failures) if f.event_id in formed), default=-1)
+    return failures[last + 1 :]
 
 
 def _identity_failed(run: _Run) -> None:

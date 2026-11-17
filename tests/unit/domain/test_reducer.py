@@ -870,3 +870,18 @@ def test_fault_cap_evicts_the_oldest_and_its_open_door() -> None:
     assert all(d.sensor_id != "z-old" for d in s.doors_open)
     again = run(s, motion(True, at=1100))
     assert not any(isinstance(d, SensorFaultDetected) for d in again.decisions)
+
+
+def test_close_consumes_only_identity_failures_that_formed_evidence() -> None:
+    """R-007 consume los fallos que formaron evidencia, no los posteriores bajo el
+    umbral (V0010-03, V2-0010-01)."""
+    s, inc = alert_state()
+    below = run(s, failed(at=5), failed(at=6)).state
+    kept = reduce(below, action(inc, "close", 10)).state
+    assert kept.security is SecurityState.RECOVERY
+    assert [f.at for f in kept.identity_failures] == [T0 + timedelta(seconds=n) for n in (5, 6)]
+    formed = run(below, failed(at=7)).state
+    assert any(e.key == ("identity",) for e in formed.evidence)
+    after = reduce(formed, action(inc, "close", 10)).state
+    assert after.security is SecurityState.RECOVERY
+    assert after.identity_failures == ()
