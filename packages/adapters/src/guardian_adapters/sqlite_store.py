@@ -77,6 +77,7 @@ __all__ = [
     "HeartbeatSummary",
     "JournalCorrupted",
     "JournalEntry",
+    "JournalRowsHeld",
     "Migration",
     "MigrationError",
     "OutboxItem",
@@ -321,6 +322,12 @@ class StoreLocked(StoreError):  # noqa: N818 - nombre de la API publicada (SPRIN
 
 class JournalCorrupted(StoreError):  # noqa: N818 - nombre de la API publicada (SPRINT-02-PLAN §4.2)
     """La base no pasa ``integrity_check`` o una fila no cumple el contrato."""
+
+
+class JournalRowsHeld(JournalCorrupted):
+    """``outbox_batch`` encontró filas dañadas y ya las retuvo como ``journal_corrupted``: el
+    resto sale en la llamada siguiente (ADV-0013-03). Un ``JournalCorrupted`` que no es este
+    (una página dañada, por ejemplo) no retuvo nada (V3-0013-02)."""
 
 
 class StorageFull(StoreError):  # noqa: N818 - nombre de la API publicada (SPRINT-02-PLAN §4.2)
@@ -1429,7 +1436,7 @@ class SqliteEventStore:
             # Todas las filas dañadas de la ventana quedan retenidas de una vez: varias filas
             # seguidas (una página de SQLite) no cuestan un intento cada una (V2-0013-01).
             self._write(functools.partial(_outbox.hold_corrupted, event_ids=damaged))
-            raise JournalCorrupted("una fila no coincide con su huella o su contrato")
+            raise JournalRowsHeld("una fila no coincide con su huella o su contrato")
         for position, event, raw in decoded:
             if items and total + len(raw) > max_bytes:
                 break

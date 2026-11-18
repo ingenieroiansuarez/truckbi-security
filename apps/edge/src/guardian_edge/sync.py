@@ -19,7 +19,7 @@ from guardian_adapters.cloud import ACK_CODES, Ack, BatchResponse, RouteDenied, 
 from guardian_adapters.sqlite_store import (
     OUTBOX_BATCH_BYTES,
     OUTBOX_BATCH_LIMIT,
-    JournalCorrupted,
+    JournalRowsHeld,
     OutboxItem,
     StoreError,
 )
@@ -86,7 +86,7 @@ class SyncClient:
             return SyncResult((), (), self._next, self._unauthorized, False, self._route_denied)
         try:
             items = self._store.outbox_batch(self._policy.batch_limit, self._policy.max_batch_bytes)
-        except JournalCorrupted:
+        except JournalRowsHeld:
             # Las filas dañadas ya quedaron retenidas para revisión humana (ADV-0013-03): no es
             # una falla de la nube, así que no cuenta para el backoff (V2-0013-01).
             wait = self._rng.uniform(0, self._policy.base_backoff_s)

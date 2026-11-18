@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 
 from guardian_adapters.cloud import Ack, BatchResponse, RouteDenied
-from guardian_adapters.sqlite_store import JournalCorrupted, OutboxItem, StoreError
+from guardian_adapters.sqlite_store import JournalRowsHeld, OutboxItem, StoreError
 from guardian_edge.sync import SyncClient, SyncPolicy
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -135,7 +135,7 @@ class _CorruptStore(Store):
     def outbox_batch(self, limit: int = 500, max_bytes: int = 1) -> list[OutboxItem]:
         self.calls += 1
         if self.calls == 1:
-            raise JournalCorrupted("fila dañada")
+            raise JournalRowsHeld("fila dañada")
         return super().outbox_batch(limit, max_bytes)
 
 

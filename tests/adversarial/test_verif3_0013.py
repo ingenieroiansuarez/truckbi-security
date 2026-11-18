@@ -82,13 +82,6 @@ def _journal(store: SqliteEventStore, count: int) -> tuple[list[GuardianEvent], 
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V3-0013-01: la nube acepta que un incidente se baje a sí mismo (security_state "
-    "INCIDENT->ALERT, severity critical->low o un incident.created que reusa su incident_id) "
-    "sin acción del operador",
-)
 @pytest.mark.parametrize("via", ["updated_to_alert", "updated_to_low", "recreated_lower"])
 def test_v3_0013_01_an_incident_is_not_lowered_without_operator(
     cloud: kit.Cloud, fa: kit.EventFactory, via: str
@@ -132,12 +125,6 @@ def test_v3_0013_01_an_incident_is_not_lowered_without_operator(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V3-0013-02: una página dañada del índice del outbox es JournalCorrupted sin nada "
-    "retenido; el cliente reintenta cada <= base_backoff_s para siempre, sin backoff",
-)
 def test_v3_0013_02_a_damaged_page_with_nothing_held_still_backs_off(
     store: SqliteEventStore, tmp_path: Path
 ) -> None:
@@ -196,12 +183,6 @@ def _strip_strict(path: Path, restore: str | None) -> str:
     return str(sql)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="V3-0013-03: una fila del journal con raw TEXT hace que TypeError salga de "
-    "SyncClient.run_once en cada llamada; la fila no se retiene y el pánico no sale",
-)
 def test_v3_0013_03_a_row_whose_raw_is_not_a_blob_is_held_and_does_not_escape(
     store: SqliteEventStore, tmp_path: Path
 ) -> None:

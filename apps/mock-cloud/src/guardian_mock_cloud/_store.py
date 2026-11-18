@@ -43,6 +43,14 @@ _SCHEMA = (
     " tenant_id TEXT NOT NULL,"
     " device_id TEXT NOT NULL,"
     " event_id TEXT NOT NULL) STRICT",
+    "CREATE TABLE IF NOT EXISTS incidents ("
+    " tenant_id TEXT NOT NULL,"
+    " incident_id TEXT NOT NULL,"
+    " vehicle_id TEXT NOT NULL,"
+    " kind TEXT NOT NULL,"
+    " severity TEXT NOT NULL,"
+    " security_state TEXT NOT NULL,"
+    " PRIMARY KEY (tenant_id, incident_id)) STRICT",
     "CREATE TABLE IF NOT EXISTS nonces ("
     " device_id TEXT NOT NULL,"
     " nonce TEXT NOT NULL,"
@@ -65,6 +73,16 @@ class Stored:
     canonical: bytes
     event_type: str
     vehicle_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class IncidentView:
+    """Lo último que la nube aceptó de un incidente (V3-0013-01)."""
+
+    vehicle_id: str
+    kind: str
+    severity: str
+    security_state: str
 
 
 class CloudStore:
@@ -190,6 +208,29 @@ class Batch:
                 event.sequence,
                 event.event_type,
                 serialize_event(event),
+            ),
+        )
+
+    def incident(self, incident_id: str) -> IncidentView | None:
+        row = self._conn.execute(
+            "SELECT vehicle_id, kind, severity, security_state FROM incidents"
+            " WHERE tenant_id = ? AND incident_id = ?",
+            (self._tenant, incident_id),
+        ).fetchone()
+        return None if row is None else IncidentView(*(str(v) for v in row))
+
+    def put_incident(self, incident_id: str, view: IncidentView) -> None:
+        self._conn.execute(
+            "INSERT INTO incidents (tenant_id, incident_id, vehicle_id, kind, severity,"
+            " security_state) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, incident_id)"
+            " DO UPDATE SET security_state = excluded.security_state",
+            (
+                self._tenant,
+                incident_id,
+                view.vehicle_id,
+                view.kind,
+                view.severity,
+                view.security_state,
             ),
         )
 

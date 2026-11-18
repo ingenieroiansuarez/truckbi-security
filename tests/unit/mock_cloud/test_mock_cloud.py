@@ -408,3 +408,50 @@ def test_leaving_alert_needs_the_operator_and_escalating_from_it_does_not(
     worse["payload"]["from_state"] = "ALERT"
     acks = _ingest_all(store, [door, calm, worse])
     assert [a.get("reason") for a in acks] == [None, "close_not_supported", None]
+
+
+def _incident(n: int, cause: dict[str, Any], **payload: Any) -> dict[str, Any]:
+    body = {
+        "incident_id": "00000000-0000-4000-8000-0000000001c1",
+        "kind": "unauthorized_entry",
+        "severity": "high",
+        "status": "open",
+        "security_state": "ALERT",
+        "rule_id": "R-002",
+        "rule_version": 1,
+        "source_event_ids": [cause["event_id"]],
+    }
+    body.update(payload)
+    return _event(
+        event_id=f"00000000-0000-4000-8000-{n:012x}",
+        device_id="sim-edge-01",
+        sequence=n,
+        event_type="incident.updated",
+        source="edge",
+        causation_id=cause["event_id"],
+        payload=body,
+    )
+
+
+def test_an_update_without_its_creation_sets_the_view_and_may_escalate(
+    store: CloudStore,
+) -> None:
+    door = _source(1, "door.opened", DOOR)
+    first = _incident(2, door)
+    worse = _incident(3, door, security_state="INCIDENT")
+    lower = _incident(4, door)
+    acks = _ingest_all(store, [door, first, worse, lower])
+    assert [a.get("reason") for a in acks] == [None, None, None, "incident_lowered"]
+
+
+def test_an_incident_id_of_another_vehicle_is_reused(store: CloudStore) -> None:
+    from guardian_contracts import validate_event
+
+    door = _source(1, "door.opened", DOOR)
+    _ingest_all(store, [door, _incident(2, door)])
+    other = validate_event(
+        _incident(6, _source(5, "door.opened", DOOR)) | {"vehicle_id": "sim-vehicle-03"}
+    )
+    with store.batch("sim-tenant") as batch, pytest.raises(_ingest._RejectedError) as caught:
+        _ingest._check_continuity(other, other.payload, batch)
+    assert caught.value.reason == "incident_id_reused"

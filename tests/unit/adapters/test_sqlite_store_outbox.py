@@ -203,3 +203,16 @@ def test_a_corrupt_row_is_held_and_the_next_call_sends_the_rest(db: Path) -> Non
         reason = store._live().execute("SELECT reason FROM outbox WHERE state = 'held_invalid'")
         assert reason.fetchone()[0] == "journal_corrupted"
         assert [i.event_id for i in store.outbox_batch()] == [e.event_id for e in events[1:]]
+
+
+def test_a_raw_that_is_not_a_blob_reads_as_empty_and_is_held(db: Path) -> None:
+    class _Rows:
+        def fetchall(self) -> list[tuple[int, str, object, str]]:
+            return [(1, "e", "texto", "d")]
+
+    class _Conn:
+        def execute(self, sql: str, parameters: Any = ()) -> _Rows:
+            del sql, parameters
+            return _Rows()
+
+    assert _outbox.pending_rows(_Conn(), 1) == [(1, "e", b"", "d")]

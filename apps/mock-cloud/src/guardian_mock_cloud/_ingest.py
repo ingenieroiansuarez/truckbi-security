@@ -17,7 +17,7 @@ from uuid import UUID
 from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
 from guardian_domain.rules import EVIDENCE_TYPES
 from guardian_mock_cloud._auth import DeviceRecord
-from guardian_mock_cloud._store import Batch
+from guardian_mock_cloud._store import Batch, IncidentView
 
 __all__ = ["MAX_EVENTS", "BadEnvelopeError", "ForbiddenError", "ingest", "split_envelope"]
 
@@ -34,6 +34,7 @@ _ESCALATED = frozenset({"ALERT", "INCIDENT"})
 # R-007/R-008). Esa acción llega en el PR C; hasta entonces la nube no los acepta.
 _OPERATOR_ONLY = frozenset({"recovery", "closed"})
 _OPERATOR_HELD = frozenset({"ALERT", "INCIDENT", "RECOVERY"})
+_RANK = {"ALERT": 0, "INCIDENT": 1}
 _IDENTITY = ("tenant_id", "vehicle_id", "device_id")
 
 
@@ -254,6 +255,28 @@ def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Bat
     if event.causation_id is None or event.causation_id not in sources:
         raise _RejectedError("invalid", "causation_not_in_sources")
     _check_evidence(event, sources, batch)
+    _check_continuity(event, payload, batch)
+
+
+def _check_continuity(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
+    """Un incidente no se vuelve a crear ni baja de clase, severidad o estado sin operador:
+    el reducer solo le suma fuentes o cambia su ``status`` (V3-0013-01). Es lo último que se
+    comprueba: si pasa, el evento se acepta y queda la vista del incidente."""
+    incident_id = str(payload["incident_id"])
+    view = IncidentView(
+        event.vehicle_id, payload["kind"], payload["severity"], payload["security_state"]
+    )
+    stored = batch.incident(incident_id)
+    if stored is not None:
+        if event.event_type == "incident.created" or stored.vehicle_id != view.vehicle_id:
+            raise _RejectedError("invalid", "incident_id_reused")
+        if (stored.kind, stored.severity) != (view.kind, view.severity) or (
+            _RANK[view.security_state] < _RANK[stored.security_state]
+        ):
+            raise _RejectedError("invalid", "incident_lowered")
+    # Un ``incident.updated`` sin su ``incident.created`` (el del contrato lo admite) fija la
+    # vista desde ahí.
+    batch.put_incident(incident_id, view)
 
 
 def _check_evidence(event: GuardianEvent, refs: Sequence[UUID], batch: Batch) -> None:

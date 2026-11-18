@@ -135,9 +135,11 @@ def enqueue_last(conn: Connection) -> None:
 
 
 def pending_rows(conn: Connection, limit: int) -> list[tuple[int, str, bytes, str]]:
-    """Los pendientes más viejos, con los bytes y la huella de su fila del journal."""
+    """Los pendientes más viejos, con los bytes y la huella de su fila del journal. Un ``raw``
+    que no es BLOB (cabecera del registro dañada) vuelve vacío: no pasa su huella y la fila
+    queda retenida como cualquier otra dañada (V3-0013-03)."""
     return [
-        (int(p), str(e), bytes(raw), str(digest))
+        (int(p), str(e), raw if isinstance(raw, bytes) else b"", str(digest))
         for p, e, raw, digest in conn.execute(_SQL_PENDING, (limit,)).fetchall()
     ]
 
