@@ -529,7 +529,7 @@ def test_partly_written_step_writes_only_the_missing(
     # los que faltan, renumerados para que la secuencia del edge no tenga huecos.
     _put(store, make_event(0, event_type="panic.pressed", payload=PANIC))
     with monkeypatch.context() as patch:
-        patch.setattr(LiveProjection, "_send", _send_first_only)
+        patch.setattr(LiveProjection, "_store_derived", _send_first_only)
         LiveProjection(store, initial=_initial(), edge=EDGE)
     assert store.journal_count() == 2
     live = LiveProjection(store, initial=_initial(), edge=EDGE)
@@ -551,7 +551,7 @@ def _send_first_only(self: LiveProjection, events: list[GuardianEvent]) -> None:
 
 
 def test_projection_rejects_nothing_for_an_unknown_decision() -> None:
-    assert projection._payload(object()) is None  # type: ignore[arg-type]
+    assert projection._payload(object(), SecurityState.NORMAL) is None  # type: ignore[arg-type]
 
 
 def test_validate_event_accepts_every_derived_shape() -> None:
