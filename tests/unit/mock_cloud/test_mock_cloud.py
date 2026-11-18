@@ -458,3 +458,10 @@ def test_another_vehicle_may_use_the_same_incident_id(store: CloudStore) -> None
         batch.add(other_door)
         _ingest._check_continuity(other, other.payload, batch)
         assert batch.incident("sim-vehicle-03", str(other.payload["incident_id"])) is not None
+
+
+def test_recreating_an_incident_of_the_same_vehicle_is_reused(store: CloudStore) -> None:
+    door = _source(1, "door.opened", DOOR)
+    again = _incident(3, door) | {"event_type": "incident.created"}
+    acks = _ingest_all(store, [door, _incident(2, door), again])
+    assert acks[2].get("reason") == "incident_id_reused"
