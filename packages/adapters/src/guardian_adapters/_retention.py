@@ -271,6 +271,9 @@ class FloodWindow:
     # Sensores de los ``tamper.detected`` agregados hasta ahora (evidencia viva para el
     # reducer, ADV-0005-56): hasta ``SENSOR_CAP``.
     sensor_ids: tuple[str, ...] = ()
+    # ``(tenant_id, vehicle_id)`` del primer evento agregado, el del resumen que deja la
+    # ventana al cerrarse; ``None`` si todavía no agregó nada o esa fila no se lee.
+    vehicle: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -684,6 +687,16 @@ def _store_summary(conn: Connection, raw: bytes) -> None:
     add_usage(conn, bucket_of(RetentionClass.FLOOD), len(raw))
 
 
+def _first_vehicle(raw: bytes | None) -> tuple[str, str] | None:
+    if raw is None:
+        return None
+    try:
+        first = parse_event(bytes(raw))
+    except (ContractViolation, ValueError, TypeError):
+        return None
+    return (first.tenant_id, first.vehicle_id)
+
+
 def open_windows(conn: Connection) -> list[FloodWindow]:
     """Ventanas abiertas, por ``(event_type, reason)``."""
     return [
@@ -694,6 +707,7 @@ def open_windows(conn: Connection) -> list[FloodWindow]:
             int(r[4]),
             int(r[5]),
             tuple(str(x) for x in json.loads(r[9])),
+            _first_vehicle(r[6]),
         )
         for r in conn.execute(_SQL_WINDOWS).fetchall()
     ]

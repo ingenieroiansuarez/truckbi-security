@@ -1,8 +1,9 @@
 """L4: ``kill -9`` del edge vivo en cualquier punto de la proyección (ADR-0017, §6.7).
 
 El hijo (``_support/projection_child.py``) escribe eventos que producen decisiones y sus
-derivados; el padre lo mata con SIGKILL tras una espera aleatoria (semilla fija), también
-entre el commit de un evento y el de sus derivados o en medio de ``catch_up``. Al final:
+derivados, P0 en conflicto (marcas) y ``clock.tick`` (ADV-0011-08); el padre lo mata con
+SIGKILL tras una espera aleatoria (semilla fija), también entre el commit de un evento y el
+de sus derivados, entre un tic y su ``catch_up`` o en medio de ``catch_up``. Al final:
 
 - cada evento con ACK está en el journal una vez;
 - cada paso de la reducción tiene en el journal sus derivados, una sola vez;
@@ -28,7 +29,14 @@ from _support.projection_child import edge, initial
 from guardian_adapters.sqlite_store import SqliteEventStore
 from guardian_domain.reducer import fold
 from guardian_domain.state import state_hash
-from guardian_edge.projection import LiveProjection, derived_events, reduction_stream
+from guardian_edge.projection import (
+    _SKIPPED,
+    LiveProjection,
+    _ordered,
+    derived_events,
+    flood_evidence,
+    reduction_stream,
+)
 
 CHILD = Path(__file__).resolve().parents[1] / "_support" / "projection_child.py"
 ITERATIONS = int(os.environ.get("GUARDIAN_KILL_ITERATIONS", "100"))
@@ -76,29 +84,41 @@ def test_kill9_during_projection_leaves_each_derived_once(tmp_path: Path) -> Non
         store.process_inbox()
         rows = [e.event for e in store.journal_since()]
         inputs = [e for e in rows if e.device_id == "sim-device-01"]
-        derived = [e for e in rows if e.device_id == "sim-edge-01"]
+        derived = [e for e in rows if e.device_id == "sim-edge-01" and e.event_type != "clock.tick"]
+        ticks = [e for e in rows if e.event_type == "clock.tick"]
+        assert ticks, "ningún clock.tick escrito: el test no prueba el tic"
+        assert store.p0_conflict_marks(), "ninguna marca de conflicto: el test no las prueba"
         assert acked <= {e.sequence for e in inputs}
         assert derived, "ningún derivado escrito: el test no prueba nada"
         assert len({e.event_id for e in rows}) == len(rows)
         # Cada paso de la reducción del store tiene sus derivados una sola vez; no sobra
         # ninguno. Antes de proyectar de nuevo: lo que dejó el último kill -9 se cuenta.
-        final, steps = fold(initial(), reduction_stream(store, edge(boot).vehicle))
-        events = list(reduction_stream(store, edge(boot).vehicle))
-        expected = {
-            d.event_id
-            for cause, step in zip(events, steps, strict=True)
-            for d in derived_events(cause, step, edge(boot), 0)
-        }
+        owner = edge(boot).vehicle
+        final, steps = fold(initial(), reduction_stream(store, owner))
+        ordered = [
+            (mark, event)
+            for _, mark, event in _ordered(store.journal_since(), store.p0_conflict_marks(), owner)
+            if event is not _SKIPPED
+        ]
+        assert not flood_evidence(store, owner)
+        assert len(ordered) == len(steps)
+        per_step = [
+            {d.event_id for d in derived_events(cause, step, edge(boot), 0, mark)}
+            for (mark, cause), step in zip(ordered, steps, strict=True)
+        ]
+        assert any(len(ids) > 1 for ids in per_step), "ningún paso con varios derivados"
+        expected = set().union(*per_step)
         written = {e.event_id for e in derived}
         assert written <= expected, "hay derivados que ningún paso explica"
         missing = expected - written
         # A lo sumo falta el último paso (kill -9 entre el evento y sus derivados).
-        last = {d.event_id for d in derived_events(events[-1], steps[-1], edge(boot), 0)}
-        assert missing <= last
+        assert missing <= per_step[-1]
         live = LiveProjection(store, initial=initial(), edge=edge(boot))
         assert state_hash(live.state) == state_hash(final)
         again = {
-            e.event.event_id for e in store.journal_since() if e.event.device_id == "sim-edge-01"
+            e.event.event_id
+            for e in store.journal_since()
+            if e.event.device_id == "sim-edge-01" and e.event.event_type != "clock.tick"
         }
         assert again == expected
         sequences = sorted(

@@ -88,12 +88,6 @@ def store(tmp_path: Path) -> Iterator[SqliteEventStore]:
 # ---------------------------------------------------------------- ADV-0011-51
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-51: un evento ajeno con device_id del edge y sequence máxima hace que "
-    "derived_events lance ContractViolation; la proyección viva deja de reducir (también "
-    "un pánico) y no vuelve a arrancar",
-)
 def test_adv_0011_51_foreign_event_with_edge_device_and_max_sequence_stalls_projection(
     tmp_path: Path,
 ) -> None:
@@ -118,12 +112,6 @@ def test_adv_0011_51_foreign_event_with_edge_device_and_max_sequence_stalls_proj
 # ---------------------------------------------------------------- ADV-0011-52
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-52: has_event solo mira el event_id; un evento ajeno con el ID "
-    "determinista de un derivado (uuid5 público) hace que el paso se dé por escrito y el "
-    "incident.created del pánico nunca entra al journal (INV-03)",
-)
 def test_adv_0011_52_preempted_derived_ids_suppress_incident_created(
     store: SqliteEventStore,
 ) -> None:
@@ -192,12 +180,6 @@ def test_adv_0011_53_preempted_tick_id_blocks_every_deadline(store: SqliteEventS
 # ---------------------------------------------------------------- ADV-0011-54
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-54: un connectivity.* con occurred_at futuro envenena link_seen: "
-    "después ninguna pérdida real de ese enlace se aplica (el evento de señal no mueve el "
-    "reloj, ADV-0010-57, pero ahora sí ciega el enlace)",
-)
 def test_adv_0011_54_future_dated_signal_event_blinds_the_link() -> None:
     def ev(n: int, kind: str, payload: dict[str, Any], at: datetime) -> InputEvent:
         return InputEvent(UUID(int=n), kind, n, at, "teltonika", payload)
@@ -216,12 +198,6 @@ def test_adv_0011_54_future_dated_signal_event_blinds_the_link() -> None:
 # ---------------------------------------------------------------- ADV-0011-55
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-55: catch_up y health decodifican todas las anomalías en cada llamada; "
-    "con miles de P0 en conflicto (no tienen tope) un catch_up sin nada nuevo pasa de los "
-    "500 ms de P1 (QUALITY_GATES)",
-)
 def test_adv_0011_55_conflict_flood_makes_every_catch_up_slow(store: SqliteEventStore) -> None:
     _put(store, _panic(7))
     live = LiveProjection(store, initial=_initial(), edge=EDGE)
@@ -272,12 +248,6 @@ class _ConcurrentWriter:
         return self._store.journal_since(position)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-56: catch_up lee las marcas y el journal en dos lecturas sin "
-    "instantánea común; una marca registrada entre ambas se reduce después de filas que en "
-    "el replay van detrás de ella: estado vivo != replay (INV-04)",
-)
 def test_adv_0011_56_mark_registered_between_reads_breaks_live_equals_replay(
     store: SqliteEventStore,
 ) -> None:
@@ -346,13 +316,6 @@ def _close_action(incident_id: UUID, eid: int, sequence: int) -> GuardianEvent:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-57: un pánico en conflicto (event_id_reused) abre un incidente con el "
-    "incident_id uuid5(event_id:R-001) del incidente ya cerrado de la fila original: el "
-    "journal tiene dos incident.created con el mismo incident_id, el segundo después del "
-    "cierre del operador",
-)
 def test_adv_0011_57_conflict_panic_reuses_incident_id_of_closed_incident(
     store: SqliteEventStore,
 ) -> None:
@@ -434,12 +397,6 @@ def test_adv_0011_58_live_projection_memory_grows_with_every_event(
 # ---------------------------------------------------------------- ADV-0011-59
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-59: flood_evidence no filtra por identidad: tamper.detected de OTRO "
-    "vehículo agregados en una ventana abierta entran como evidencia del vehículo del edge "
-    "(cruce de identidad, contra ADV-0010-59)",
-)
 def test_adv_0011_59_foreign_vehicle_tamper_flood_becomes_local_evidence(
     store: SqliteEventStore,
 ) -> None:

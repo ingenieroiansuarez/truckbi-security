@@ -5,6 +5,7 @@ SQLite real en un directorio temporal (METODOLOGIA §2).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -16,7 +17,7 @@ import pytest
 
 from _support.events import BOOT, event_id, make_event
 from guardian_adapters.sqlite_store import ReceiptStatus, SqliteEventStore
-from guardian_contracts import GuardianEvent, validate_event
+from guardian_contracts import GuardianEvent, serialize_event, validate_event
 from guardian_contracts._json import to_plain_json
 from guardian_domain.clock import VirtualClock
 from guardian_domain.reducer import (
@@ -134,11 +135,27 @@ def test_stream_puts_a_conflict_mark_right_after_its_row(store: SqliteEventStore
     ]
 
 
-def test_stream_puts_a_mark_before_any_row_first(store: SqliteEventStore) -> None:
+def test_stream_puts_a_mark_after_the_rows_that_arrived_before_it(
+    store: SqliteEventStore,
+) -> None:
     store.receive(make_event(0))  # en el inbox
     store.receive(make_event(0, eid=900, event_type="panic.pressed", payload=PANIC))
+    # Mientras la fila que llegó antes siga en el inbox la marca no tiene lugar (ADV-0011-01).
+    assert store.p0_conflict_marks()[0].reduce_after is None
+    assert list(reduction_stream(store)) == []
     store.process_inbox()
-    assert [e.event_id for e in reduction_stream(store)] == [event_id(900), event_id(1)]
+    assert store.p0_conflict_marks()[0].reduce_after == 1
+    assert [e.event_id for e in reduction_stream(store)] == [event_id(1), event_id(900)]
+
+
+def test_a_quarantined_row_still_places_the_mark(store: SqliteEventStore) -> None:
+    _put(store, make_event(0))
+    store.receive(make_event(1))
+    store.receive(make_event(1, eid=900, event_type="panic.pressed", payload=PANIC))
+    store._live().execute("UPDATE inbox SET raw_sha256 = 'bad'")
+    store.process_inbox()
+    assert store.quarantined()
+    assert [e.event_id for e in reduction_stream(store)] == [event_id(1), event_id(900)]
 
 
 def test_stream_puts_leftover_marks_at_the_end(store: SqliteEventStore) -> None:
@@ -172,7 +189,24 @@ def test_stream_without_owner_takes_the_first_input(store: SqliteEventStore) -> 
 def test_stream_without_owner_and_without_rows_takes_the_first_mark(
     store: SqliteEventStore,
 ) -> None:
-    store.receive(make_event(0))
+    # Solo un derivado en el journal (no es entrada) y un pánico en conflicto con él.
+    derived = validate_event(
+        {
+            **json.loads(serialize_event(make_event(0))),
+            "event_type": "security.state_changed",
+            "source": "edge",
+            "schema_version": "1.2",
+            "payload": {
+                "dimension": "security",
+                "from_state": "NORMAL",
+                "to_state": "SUSPICIOUS",
+                "rule_id": "R-003",
+                "rule_version": 1,
+                "cause_event_ids": [str(event_id(5))],
+            },
+        }
+    )
+    _put(store, derived)
     store.receive(make_event(0, eid=900, event_type="panic.pressed", payload=PANIC))
     assert [e.event_id for e in reduction_stream(store)] == [event_id(900)]
 

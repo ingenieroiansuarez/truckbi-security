@@ -190,7 +190,9 @@ def _as_before_migration_5(db: Path) -> None:
     conn = sqlite3.connect(db)
     conn.execute("DELETE FROM usage WHERE bucket = 'compaction'")
     # La migración 6 (ADR-0017) es posterior: se deshace también.
-    conn.execute("ALTER TABLE anomalies DROP COLUMN after_position")
+    conn.execute("DROP INDEX anomalies_after_arrival")
+    for column in ("after_position", "after_arrival", "reduce_after"):
+        conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
     conn.execute("DELETE FROM schema_migrations WHERE version >= 5")
     conn.commit()
     conn.close()

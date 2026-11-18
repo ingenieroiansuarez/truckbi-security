@@ -117,7 +117,7 @@ def test_conflict_mark_records_the_last_journal_position(db: Path) -> None:
         panic = _panic(0, 900)
         assert store.receive(panic).status is ReceiptStatus.CONFLICT  # type: ignore[arg-type]
         marks = store.p0_conflict_marks()
-        assert marks == (ConflictMark(2, panic, marks[0].mark_id),)  # type: ignore[arg-type]
+        assert marks == (ConflictMark(2, panic, marks[0].mark_id, 2),)  # type: ignore[arg-type]
         assert marks[0].mark_id == 1
 
 
@@ -165,7 +165,9 @@ def test_migration_6_adds_after_position_with_the_last_row(db: Path) -> None:
         store.process_inbox()
     # La base como la dejaba la versión 5: sin la columna.
     conn = sqlite3.connect(db)
-    conn.execute("ALTER TABLE anomalies DROP COLUMN after_position")
+    conn.execute("DROP INDEX anomalies_after_arrival")
+    for column in ("after_position", "after_arrival", "reduce_after"):
+        conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
     conn.execute("DELETE FROM schema_migrations WHERE version = 6")
     conn.commit()
     conn.close()
@@ -179,7 +181,9 @@ def test_migration_6_on_an_empty_journal_backfills_zero(db: Path) -> None:
         store.receive(make_event(0))
         store.receive(_panic(0, 900))  # type: ignore[arg-type]
     conn = sqlite3.connect(db)
-    conn.execute("ALTER TABLE anomalies DROP COLUMN after_position")
+    conn.execute("DROP INDEX anomalies_after_arrival")
+    for column in ("after_position", "after_arrival", "reduce_after"):
+        conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
     conn.execute("DELETE FROM schema_migrations WHERE version = 6")
     conn.commit()
     conn.close()

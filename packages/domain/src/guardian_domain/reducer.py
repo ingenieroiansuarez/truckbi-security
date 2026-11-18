@@ -445,13 +445,28 @@ def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
         _add_source(run, current, current.rule_id)
 
 
+def _new_incident_id(run: _Run, rule_id: str) -> UUID:
+    """``uuid5(evento:regla)``. Si ese ID ya es de un incidente que el estado recuerda
+    (otro evento con el mismo ``event_id``, como un pánico en conflicto
+    ``event_id_reused``), se toma el siguiente candidato ``evento:regla:k`` libre: un
+    incidente nuevo nunca reusa el ID de uno cerrado (ADV-0011-57)."""
+    base = f"{run.event.event_id}:{rule_id}"
+    known = {i.incident_id for i in run.state.incidents} | set(run.state.closed_ids)
+    candidate = uuid5(INCIDENT_NAMESPACE, base)
+    attempt = 0
+    while candidate in known:
+        attempt += 1
+        candidate = uuid5(INCIDENT_NAMESPACE, f"{base}:{attempt}")
+    return candidate
+
+
 def _open_or_update(
     run: _Run, kind: str, rule_id: str, target: SecurityState, sources: tuple[UUID, ...]
 ) -> None:
     current = next((i for i in run.state.incidents if i.kind == kind and i.awaiting_close), None)
     if current is None:
         incident = Incident(
-            incident_id=uuid5(INCIDENT_NAMESPACE, f"{run.event.event_id}:{rule_id}"),
+            incident_id=_new_incident_id(run, rule_id),
             kind=kind,
             severity=_SEVERITY.get(kind, "high"),
             status=IncidentStatus("open"),
@@ -568,13 +583,20 @@ def _settle_door_overflow(run: _Run) -> None:
     _update_health(run, "R-043", [run.event.event_id])
 
 
+# Hasta cuánto más viejo que el último de su enlace se ignora un evento de enlace que
+# llega tarde. Más allá se aplica en orden de llegada: la hora de la fuente no puede fijar
+# el enlace más que este tiempo (ADV-0011-06).
+LINK_REORDER_WINDOW = timedelta(minutes=5)
+
+
 def _connectivity(run: _Run) -> None:
     link = _str(run.event.payload, "link")
     seen = dict(run.state.link_seen)
     at = run.event.occurred_at
-    if link in seen and at < seen[link]:
+    if link in seen and seen[link] - LINK_REORDER_WINDOW <= at < seen[link]:
         # Llegó tarde y es más viejo que el último del mismo enlace (fuera de orden en
-        # vivo, ADR-0017): no cambia nada.
+        # vivo, ADR-0017): no cambia nada. Solo dentro de ``LINK_REORDER_WINDOW``: un
+        # evento fechado en el futuro no congela el enlace para siempre (ADV-0011-06).
         return
     seen.pop(link, None)
     kept = list(seen.items())[-(STATE_COLLECTION_LIMIT - 1) :]
@@ -722,10 +744,7 @@ def _maintenance(run: _Run) -> None:
         # Tope acumulado: lo concedido en 24 h no pasa de ``maintenance_max_s``, también
         # para un ``window_id`` que el tope de 32 sacó del estado (V0010-04). Con 32
         # concesiones en 24 h no se concede otra (contar de más es la dirección segura).
-        horizon = run.t - _DAY
-        used = sum(((g.until - max(g.start, horizon)) for g in grants), timedelta(0))
-        left = timedelta(seconds=run.config.maintenance_max_s) - used
-        until = min(until, saturating_add(run.t, max(left, timedelta(0))))
+        until = _cap_grant(grants, run.t, until, timedelta(seconds=run.config.maintenance_max_s))
         if until > run.t:
             grants = (*grants, MaintenanceGrant(window_id, run.t, until))
     else:
@@ -736,6 +755,41 @@ def _maintenance(run: _Run) -> None:
 
 
 _DAY = timedelta(hours=24)
+
+
+def _overlap(start: datetime, until: datetime, a: datetime) -> timedelta:
+    """Lo que ``[start, until)`` cae dentro del periodo ``[a, a + 24 h)``."""
+    return max(min(until, saturating_add(a, _DAY)) - max(start, a), timedelta(0))
+
+
+def _fits(
+    grants: tuple[MaintenanceGrant, ...], t: datetime, until: datetime, limit: timedelta
+) -> bool:
+    # La suma de lo concedido en un periodo de 24 h es lineal por tramos en el inicio del
+    # periodo: su máximo está en un quiebre (un extremo de una concesión, o ese extremo
+    # menos 24 h). Solo cuentan los periodos que tocan la concesión nueva.
+    spans = [(g.start, g.until) for g in grants] + [(t, until)]
+    edges = {x for span in spans for x in span}
+    starts = {a for x in edges for a in (x, x - _DAY) if t - _DAY <= a < until}
+    return all(sum((_overlap(s, u, a) for s, u in spans), timedelta(0)) <= limit for a in starts)
+
+
+def _cap_grant(
+    grants: tuple[MaintenanceGrant, ...], t: datetime, until: datetime, limit: timedelta
+) -> datetime:
+    """El mayor ``until`` (hasta el pedido) tal que en ningún periodo de 24 h la suma de lo
+    concedido pasa de ``limit`` (SPRINT-03-PLAN §6.3, ADV-0011-07). Búsqueda binaria en
+    microsegundos: la suma crece con ``until``."""
+    if until <= t:
+        return t
+    low, high = 0, (until - t) // timedelta(microseconds=1)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if _fits(grants, t, t + timedelta(microseconds=mid), limit):
+            low = mid
+        else:
+            high = mid - 1
+    return t + timedelta(microseconds=low)
 
 
 def _recent_grants(run: _Run) -> tuple[MaintenanceGrant, ...]:
@@ -809,10 +863,12 @@ def reduce(state: GuardianState, event: InputEvent, config: RuleConfig = DEFAULT
     handler = _HANDLERS.get(event.event_type)
     if handler is None:
         raise ValueError(f"tipo de evento desconocido: {event.event_type}")
-    if event.event_type in SIGNAL_TYPES:
+    untrusted = event.conflict and event.event_type != "panic.pressed"
+    if event.event_type in SIGNAL_TYPES or untrusted:
         # ADR-0010 regla 2: un evento de señal cambia solo la conectividad. No mueve el
         # reloj de reglas ni aplica vencimientos; los aplica el siguiente evento con su
-        # propio instante (ADV-0010-57).
+        # propio instante (ADV-0010-57). Un P0 en conflicto que no es pánico tampoco: su
+        # contenido, también su instante, no es confiable (ADV-0011-09).
         run = _Run(state, event, config)
     else:
         run = _Run(replace(state, clock=max(state.clock, event.occurred_at)), event, config)

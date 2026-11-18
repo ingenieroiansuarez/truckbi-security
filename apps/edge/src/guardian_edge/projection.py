@@ -25,10 +25,11 @@ salida.
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid5
 
 from guardian_adapters.sqlite_store import (
@@ -38,6 +39,7 @@ from guardian_adapters.sqlite_store import (
     SqliteEventStore,
 )
 from guardian_contracts import GuardianEvent, validate_event
+from guardian_contracts.errors import ContractViolation
 from guardian_contracts.events import DERIVED_EVENT_TYPES
 from guardian_domain.reducer import (
     Decision,
@@ -78,6 +80,14 @@ _TAMPER = "tamper.detected"
 _TICK = "clock.tick"
 _MAX_IDS = 256  # ``maxItems`` de las listas de IDs del schema
 _HEALTH_ORDER = (HealthState.HEALTHY, HealthState.DEGRADED, HealthState.FAULT)
+MAX_SEQUENCE = 9007199254740991  # ``maximum`` de ``sequence`` en el schema
+# Un ``event_id`` determinista se puede calcular desde afuera y ocupar antes (ADV-0011-04,
+# -52, -53): se prueban candidatos ``uuid5(ns, f"{base}:{k}")`` hasta uno libre.
+_ID_ATTEMPTS = 8
+# Una secuencia del edge ocupada por otra fuente se salta (ADV-0011-03, -51).
+_SEQUENCE_ATTEMPTS = 64
+# Pasos que la proyección guarda (los últimos): el replay da todos (ADV-0011-58).
+STEPS_KEPT = 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,11 +139,16 @@ def _ordered(
     owner: tuple[str, str] | None,
 ) -> Iterator[tuple[int | None, int | None, InputEvent]]:
     """Filas y marcas en el orden único: ``(position, mark_id, evento)``. Una marca va antes
-    de la primera fila con ``position > after_position``; las que quedan, al final."""
-    pending = sorted(marks, key=lambda m: (m.after_position, m.mark_id))
+    de la primera fila con ``position > reduce_after``; las que quedan, al final. Una marca
+    sin lugar todavía (``reduce_after`` es ``None``: lo que llegó antes que ella sigue en el
+    inbox) no se reduce hasta tenerlo (ADV-0011-01)."""
+    pending = sorted(
+        (m for m in marks if m.reduce_after is not None),
+        key=lambda m: (m.reduce_after, m.mark_id),
+    )
     index = 0
     for entry in entries:
-        while index < len(pending) and pending[index].after_position < entry.position:
+        while index < len(pending) and cast(int, pending[index].reduce_after) < entry.position:
             mark = pending[index]
             index += 1
             if _reducible(mark.event, owner):
@@ -147,13 +162,20 @@ def _ordered(
             yield None, mark.mark_id, _conflict_input(mark)
 
 
-def flood_evidence(store: SqliteEventStore) -> tuple[InputEvent, ...]:
+def flood_evidence(
+    store: SqliteEventStore, owner: tuple[str, str] | None = None
+) -> tuple[InputEvent, ...]:
     """Evidencia viva de las ventanas abiertas de ``tamper.detected``: un evento sintético
     por sensor agregado, con ``event_id`` determinista sobre la ventana y el sensor y
-    ``occurred_at`` el inicio de la ventana (ADV-0005-56)."""
+    ``occurred_at`` el inicio de la ventana (ADV-0005-56).
+
+    Con ``owner``, solo las ventanas cuyo resumen será de ese vehículo (el del primer evento
+    agregado), igual que las filas del journal (ADV-0011-59)."""
     evidence: list[InputEvent] = []
     for window in store.open_flood_windows():
         if window.event_type != _TAMPER:
+            continue
+        if owner is not None and window.vehicle != owner:
             continue
         started = window.started_at
         for sensor_id in window.sensor_ids:
@@ -180,14 +202,21 @@ def reduction_stream(
     reducible (como ``reduce_journal``)."""
     marks = store.p0_conflict_marks()
     if owner is None:
-        first = next((e.event for e in store.journal_since() if _is_input(e.event)), None)
+        first = next((e.event for e in _journal(store) if _is_input(e.event)), None)
         if first is None:
             first = next((m.event for m in marks), None)
         owner = None if first is None else (first.tenant_id, first.vehicle_id)
-    for _, _, event in _ordered(store.journal_since(), marks, owner):
+    for _, _, event in _ordered(_journal(store), marks, owner):
         if event is not _SKIPPED:
             yield event
-    yield from flood_evidence(store)
+    yield from flood_evidence(store, owner)
+
+
+def _journal(store: SqliteEventStore, position: int = 0) -> Iterator[JournalEntry]:
+    # Con la base vuelta atrás se reduce lo que hay y la salud es ``FAULT`` (ADV-0011-02).
+    if store.rolled_back:
+        return store.journal_rows(position)
+    return store.journal_since(position)
 
 
 def _is_input(event: GuardianEvent) -> bool:
@@ -339,6 +368,41 @@ class _Cursor:
     marks: set[int] = field(default_factory=set)
 
 
+def _same_derived(existing: GuardianEvent, expected: GuardianEvent) -> bool:
+    """¿La fila con ese ``event_id`` es el derivado esperado? No se comparan ``boot_id``
+    ni ``sequence``: cambian con el arranque que lo escribió (ADV-0011-04)."""
+    return (
+        existing.device_id,
+        existing.source,
+        existing.event_type,
+        existing.causation_id,
+        existing.correlation_id,
+        existing.occurred_at,
+        existing.payload,
+    ) == (
+        expected.device_id,
+        expected.source,
+        expected.event_type,
+        expected.causation_id,
+        expected.correlation_id,
+        expected.occurred_at,
+        expected.payload,
+    )
+
+
+def _candidate(namespace: UUID, base: UUID, attempt: int) -> UUID:
+    return base if attempt == 0 else uuid5(namespace, f"{base}:{attempt}")
+
+
+# Motivos de salud propios de la proyección (además de los del store).
+_REASON_LEVEL = {
+    "derived_id_taken": HealthState.DEGRADED,
+    "derived_id_exhausted": HealthState.FAULT,
+    "derived_invalid": HealthState.FAULT,
+    "edge_sequence_exhausted": HealthState.FAULT,
+}
+
+
 class LiveProjection:
     """El reducer sobre el store vivo del edge (ADR-0017)."""
 
@@ -354,11 +418,16 @@ class LiveProjection:
         self._edge = edge
         self._config = config
         self._committed = initial
-        self._steps: list[Step] = []
+        self._steps: deque[Step] = deque(maxlen=STEPS_KEPT)
         self._cursor = _Cursor()
         # Derivados que el store no aceptó (sin espacio): se reintentan en cada ``catch_up``.
         self._unwritten: list[GuardianEvent] = []
         self._last_tick: GuardianEvent | None = None
+        # Próxima secuencia del edge. Sale de lo que la proyección escribió o confirmó como
+        # suyo, no de ``next_sequence``: otra fuente puede declarar el ``device_id`` del
+        # edge (ADV-0011-03, -51).
+        self._sequence = 0
+        self._reasons: set[str] = set()
         # Reinicio: reduce todo lo que ya hay y escribe solo los derivados que faltan.
         self.catch_up()
 
@@ -376,7 +445,7 @@ class LiveProjection:
 
     @property
     def steps(self) -> tuple[Step, ...]:
-        """Pasos confirmados, en el orden de reducción."""
+        """Los últimos ``STEPS_KEPT`` pasos confirmados, en el orden de reducción."""
         return tuple(self._steps)
 
     @property
@@ -390,9 +459,17 @@ class LiveProjection:
         return len(self._unwritten)
 
     @property
+    def reasons(self) -> tuple[str, ...]:
+        """Motivos de salud propios de la proyección, ordenados (``derived_id_taken``,
+        ``derived_id_exhausted``, ``derived_invalid``, ``edge_sequence_exhausted``)."""
+        return tuple(sorted(self._reasons))
+
+    @property
     def health(self) -> HealthState:
-        """La peor entre la salud del estado vivo y las señales del store."""
-        return _worst(self.state.health, store_health(self._store)[0])
+        """La peor entre la salud del estado vivo, las señales del store y las de la
+        proyección (un derivado que no se pudo escribir)."""
+        own = (_REASON_LEVEL[r] for r in self._reasons)
+        return _worst(self.state.health, store_health(self._store)[0], *own)
 
     def next_deadline(self) -> datetime | None:
         """Próximo plazo del estado confirmado (los tics se escriben en el journal)."""
@@ -404,8 +481,17 @@ class LiveProjection:
         """Reduce lo nuevo del orden de reducción y escribe sus derivados. Devuelve
         cuántos eventos redujo."""
         self._retry_unwritten()
-        marks = [m for m in self._store.p0_conflict_marks() if m.mark_id not in self._cursor.marks]
-        entries = self._store.journal_since(self._cursor.position)
+        # Primero la última posición y después las marcas: una marca registrada después va
+        # detrás de todo lo que se lee ahora, también en el replay (ADV-0011-56).
+        last = self._store.last_position()
+        marks = [
+            m
+            for m in self._store.p0_conflict_marks()
+            if m.mark_id not in self._cursor.marks
+            and m.reduce_after is not None
+            and m.reduce_after <= last
+        ]
+        entries = self._bounded(_journal(self._store, self._cursor.position), last)
         reduced = 0
         for position, mark_id, event in _ordered(entries, marks, self._edge.vehicle):
             if position is not None:
@@ -421,36 +507,72 @@ class LiveProjection:
             reduced += 1
         return reduced
 
+    def _bounded(self, entries: Iterator[JournalEntry], last: int) -> Iterator[JournalEntry]:
+        for entry in entries:
+            if entry.position > last:
+                return
+            self._note_own_tick(entry.event)
+            yield entry
+
+    def _note_own_tick(self, event: GuardianEvent) -> None:
+        # Un ``clock.tick`` que escribió el edge (en este arranque o en otro) ocupa su
+        # secuencia: se reconoce por su ``event_id``.
+        if event.event_type != _TICK or event.device_id != self._edge.device_id:
+            return
+        base = _tick_id(event.device_id, event.boot_id, event.sequence)
+        if any(event.event_id == _candidate(NS_TICK, base, k) for k in range(_ID_ATTEMPTS)):
+            self._sequence = max(self._sequence, event.sequence + 1)
+
     def tick(self, now: datetime) -> bool:
         """Si el próximo plazo ya venció, escribe un ``clock.tick`` y reduce. Devuelve si
-        escribió."""
+        escribió (``False`` también si el store no lo aceptó, ADV-0011-05)."""
         due = self.next_deadline()
         if due is None or due > now:
             return False
-        sequence = self._store.next_sequence(self._edge.device_id)
-        tick = validate_event(
-            {
-                "schema_version": EDGE_SCHEMA_VERSION,
-                "event_id": str(
-                    uuid5(NS_TICK, f"{self._edge.device_id}:{self._edge.boot_id}:{sequence}")
-                ),
-                "tenant_id": self._edge.tenant_id,
-                "device_id": self._edge.device_id,
-                "vehicle_id": self._edge.vehicle_id,
-                "boot_id": str(self._edge.boot_id),
-                "sequence": sequence,
-                "occurred_at": format_utc(now),
-                "clock_uncertainty_ms": 0,
-                "event_type": _TICK,
-                "source": "edge",
-                "payload": {"due_at": format_utc(due)},
-            }
-        )
-        self._store.receive(tick)
-        self._store.process_inbox()
-        self._last_tick = tick
-        self.catch_up()
-        return True
+        for _ in range(_SEQUENCE_ATTEMPTS):
+            sequence = self._sequence
+            if sequence > MAX_SEQUENCE:
+                break
+            tick_id = self._free_tick_id(sequence)
+            if tick_id is None:
+                self._reasons.add("derived_id_exhausted")
+                return False
+            tick = validate_event(
+                {
+                    "schema_version": EDGE_SCHEMA_VERSION,
+                    "event_id": str(tick_id),
+                    "tenant_id": self._edge.tenant_id,
+                    "device_id": self._edge.device_id,
+                    "vehicle_id": self._edge.vehicle_id,
+                    "boot_id": str(self._edge.boot_id),
+                    "sequence": sequence,
+                    "occurred_at": format_utc(now),
+                    "clock_uncertainty_ms": 0,
+                    "event_type": _TICK,
+                    "source": "edge",
+                    "payload": {"due_at": format_utc(due)},
+                }
+            )
+            status = self._store.receive(tick).status
+            self._store.process_inbox()
+            if status is ReceiptStatus.REFUSED:
+                return False
+            self._sequence = sequence + 1
+            if status is ReceiptStatus.CONFLICT:
+                continue  # la secuencia la ocupó otra fuente: se salta
+            self._last_tick = tick
+            self.catch_up()
+            return True
+        self._reasons.add("edge_sequence_exhausted")
+        return False
+
+    def _free_tick_id(self, sequence: int) -> UUID | None:
+        base = _tick_id(self._edge.device_id, self._edge.boot_id, sequence)
+        for attempt in range(_ID_ATTEMPTS):
+            candidate = _candidate(NS_TICK, base, attempt)
+            if not self._store.has_event(candidate):
+                return candidate
+        return None
 
     @property
     def last_tick(self) -> GuardianEvent | None:
@@ -460,35 +582,67 @@ class LiveProjection:
     # ---------- escritura de derivados ----------
 
     def _write(self, cause: InputEvent, step: Step, mark_id: int | None) -> None:
-        events = derived_events(
-            cause, step, self._edge, self._store.next_sequence(self._edge.device_id), mark_id
-        )
-        missing = [e for e in events if not self._store.has_event(e.event_id)]
-        if not missing:
+        if not step.decisions:
             return
-        if len(missing) != len(events):
-            # Una parte ya está (reintento tras un rechazo por espacio): se renumera lo que
-            # falta para que la secuencia del edge siga sin huecos.
-            missing = self._renumber(missing)
-        self._store_derived(missing)
+        try:
+            events = derived_events(cause, step, self._edge, 0, mark_id)
+        except ContractViolation:
+            # Un derivado que no cumple el contrato no detiene la reducción: la proyección
+            # sigue y la salud lo informa (ADV-0011-03).
+            self._reasons.add("derived_invalid")
+            return
+        self._store_derived(list(events))
 
-    def _renumber(self, events: list[GuardianEvent]) -> list[GuardianEvent]:
-        first = self._store.next_sequence(self._edge.device_id)
-        return [e.model_copy(update={"sequence": first + n}) for n, e in enumerate(events)]
+    def _resolve(self, event: GuardianEvent) -> GuardianEvent | None:
+        """El derivado con un ``event_id`` libre, o ``None`` si ya está escrito (una fila
+        con ese ID que es este mismo derivado) o si todos los candidatos están ocupados."""
+        for attempt in range(_ID_ATTEMPTS):
+            candidate = event.model_copy(
+                update={"event_id": _candidate(NS_DERIVED, event.event_id, attempt)}
+            )
+            existing = self._store.event(candidate.event_id)
+            if existing is None:
+                if attempt:
+                    self._reasons.add("derived_id_taken")
+                return candidate
+            if _same_derived(existing, candidate):
+                if existing.device_id == self._edge.device_id:
+                    self._sequence = max(self._sequence, existing.sequence + 1)
+                if attempt:
+                    self._reasons.add("derived_id_taken")
+                return None
+        self._reasons.add("derived_id_exhausted")
+        return None
 
     def _store_derived(self, events: list[GuardianEvent]) -> None:
-        receipts = self._store.receive_many(events)
-        self._store.process_inbox()
-        refused = {r.event_id for r in receipts if r.status is ReceiptStatus.REFUSED}
-        self._unwritten.extend(e for e in events if e.event_id in refused)
+        queue = [e for e in (self._resolve(e) for e in events) if e is not None]
+        for _ in range(_SEQUENCE_ATTEMPTS):
+            if not queue:
+                return
+            if self._sequence + len(queue) - 1 > MAX_SEQUENCE:
+                break
+            numbered = [
+                e.model_copy(update={"sequence": self._sequence + n}) for n, e in enumerate(queue)
+            ]
+            receipts = self._store.receive_many(numbered)
+            self._store.process_inbox()
+            queue = []
+            for event, receipt in zip(numbered, receipts, strict=True):
+                if receipt.status is ReceiptStatus.REFUSED:
+                    self._unwritten.append(event)
+                    continue
+                # Aceptado, o su secuencia ya estaba ocupada: la siguiente va después.
+                self._sequence = max(self._sequence, event.sequence + 1)
+                if receipt.status is ReceiptStatus.CONFLICT:
+                    queue.append(event)
+        if queue:
+            self._reasons.add("edge_sequence_exhausted")
 
     def _retry_unwritten(self) -> None:
         if not self._unwritten:
             return
-        pending = [e for e in self._unwritten if not self._store.has_event(e.event_id)]
-        self._unwritten = []
-        if pending:
-            self._store_derived(self._renumber(pending))
+        pending, self._unwritten = self._unwritten, []
+        self._store_derived(pending)
 
     # ---------- evidencia provisional ----------
 
@@ -496,8 +650,12 @@ class LiveProjection:
         # Se recalcula en cada lectura: las ventanas cambian con cada ``receive``.
         state = self._committed
         steps: list[Step] = []
-        for event in flood_evidence(self._store):
+        for event in flood_evidence(self._store, self._edge.vehicle):
             step = reduce(state, event, self._config)
             state = step.state
             steps.append(step)
         return state, tuple(steps)
+
+
+def _tick_id(device_id: str, boot_id: UUID, sequence: int) -> UUID:
+    return uuid5(NS_TICK, f"{device_id}:{boot_id}:{sequence}")

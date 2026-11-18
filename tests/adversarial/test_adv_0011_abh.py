@@ -21,7 +21,7 @@ import pytest
 
 from _support import projection_child
 from _support.events import BOOT, make_event
-from guardian_adapters.sqlite_store import JournalCorrupted, ReceiptStatus, SqliteEventStore
+from guardian_adapters.sqlite_store import ReceiptStatus, SqliteEventStore
 from guardian_contracts import GuardianEvent
 from guardian_domain.reducer import InputEvent, fold, reduce
 from guardian_domain.retention import RetentionPolicy
@@ -99,11 +99,6 @@ def _close_action(incident_id: UUID, eid: int) -> GuardianEvent:
 # ---------------------------------------------------------------- ADV-0011-01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-01: un P0 en conflicto se reduce antes que filas que llegaron antes "
-    "(pendientes en el inbox del mismo lote); un pánico posterior a un cierre queda absorbido",
-)
 def test_adv_0011_01_conflict_panic_after_close_in_same_batch_opens_incident(
     store: SqliteEventStore,
 ) -> None:
@@ -141,12 +136,6 @@ def test_adv_0011_01_control_same_batch_without_conflict(store: SqliteEventStore
 # ---------------------------------------------------------------- ADV-0011-02
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=JournalCorrupted,
-    reason="ADV-0011-02: con la base vuelta atrás la proyección viva no se puede construir "
-    "(journal_since lanza): el reducer del edge queda detenido y FAULT nunca se informa",
-)
 def test_adv_0011_02_rolled_back_store_still_projects_and_reports_fault(db: Path) -> None:
     with SqliteEventStore.open(db, boot_id=BOOT) as s:
         s.receive(make_event(0))
@@ -170,11 +159,6 @@ def test_adv_0011_02_rolled_back_store_still_projects_and_reports_fault(db: Path
 # ---------------------------------------------------------------- ADV-0011-03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-03: un evento con el device_id del edge y la secuencia máxima del schema "
-    "hace que cada derivado posterior viole el contrato: catch_up y el reinicio lanzan",
-)
 def test_adv_0011_03_spoofed_edge_sequence_does_not_stop_the_reducer(
     store: SqliteEventStore,
 ) -> None:
@@ -200,11 +184,6 @@ def test_adv_0011_03_spoofed_edge_sequence_does_not_stop_the_reducer(
 # ---------------------------------------------------------------- ADV-0011-04
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-04: has_event toma cualquier evento con el event_id del derivado como "
-    "'ya escrito'; un evento de otra fuente con ese ID suprime el incident.created",
-)
 def test_adv_0011_04_foreign_event_with_derived_id_does_not_suppress_derived(
     store: SqliteEventStore,
 ) -> None:
@@ -232,11 +211,6 @@ def test_adv_0011_04_foreign_event_with_derived_id_does_not_suppress_derived(
 # ---------------------------------------------------------------- ADV-0011-05
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-05: tick() devuelve True aunque el store rechazó el clock.tick (REFUSED); "
-    "el plazo nunca vence y el runner termina en 'demasiados tics'",
-)
 def test_adv_0011_05_tick_reports_false_when_the_store_refuses_it(db: Path) -> None:
     with SqliteEventStore.open(db, boot_id=BOOT, policy=RetentionPolicy(total_bytes=8000)) as s:
         s.receive(
@@ -272,11 +246,6 @@ def test_adv_0011_05_tick_reports_false_when_the_store_refuses_it(db: Path) -> N
 # ---------------------------------------------------------------- ADV-0011-06
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-06: link_seen guarda el occurred_at del evento de señal; uno fechado en "
-    "el futuro congela el enlace: toda pérdida real posterior se ignora",
-)
 def test_adv_0011_06_future_signal_does_not_freeze_the_link() -> None:
     poisoned = InputEvent(
         _uid(1),
@@ -320,11 +289,6 @@ def _window(eid: int, window: int, at: datetime, hours: float) -> InputEvent:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-07: el tope acumulado suma lo concedido en las 24 h hacia atrás más la "
-    "concesión nueva hacia adelante; recorta ventanas que caben en todo periodo de 24 h",
-)
 def test_adv_0011_07_daily_maintenance_that_fits_every_24h_period_is_granted() -> None:
     # Día 1: 00:00-12:00. Día 2: 00:00-12:00. Ningún periodo de 24 h suma más de 12 h.
     first = _window(1, 1, T0, 12)
@@ -337,11 +301,6 @@ def test_adv_0011_07_daily_maintenance_that_fits_every_24h_period_is_granted() -
 # ---------------------------------------------------------------- ADV-0011-08
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-08: el L4 de kill -9 solo produce pasos de un derivado sin tics ni "
-    "marcas de conflicto; no prueba la escritura parcial, el tic ni la fórmula con mark_id",
-)
 def test_adv_0011_08_l4_child_exercises_ticks_conflicts_and_multi_derived_steps() -> None:
     source = inspect.getsource(projection_child)
     kinds: tuple[Any, ...] = projection_child.KINDS
@@ -353,11 +312,6 @@ def test_adv_0011_08_l4_child_exercises_ticks_conflicts_and_multi_derived_steps(
 # ---------------------------------------------------------------- ADV-0011-09
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0011-09: un P0 en conflicto no es confiable (§6.3) pero su occurred_at mueve "
-    "el reloj de reglas y aplica vencimientos (SUSPICIOUS -> NORMAL)",
-)
 def test_adv_0011_09_untrusted_conflict_event_does_not_move_the_rule_clock() -> None:
     tamper = InputEvent(
         _uid(1),
