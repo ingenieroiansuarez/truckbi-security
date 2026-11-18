@@ -178,8 +178,8 @@ def test_migration_4_runs_its_python_step() -> None:
     assert sqlite_store._MARK_SINCE == 4
 
 
-def test_migration_5_is_the_last_and_charges_rows_at_row_cost() -> None:
-    fifth = MIGRATIONS[-1]
+def test_migration_5_charges_rows_at_row_cost() -> None:
+    fifth = MIGRATIONS[4]
     assert (fifth.version, fifth.after) == (5, None)
     assert f"{_retention.ROW_COST} * rows" in fifth.sql
 
@@ -189,7 +189,9 @@ def _as_before_migration_5(db: Path) -> None:
     # y su bucket no (CX-03).
     conn = sqlite3.connect(db)
     conn.execute("DELETE FROM usage WHERE bucket = 'compaction'")
-    conn.execute("DELETE FROM schema_migrations WHERE version = 5")
+    # La migración 6 (ADR-0017) es posterior: se deshace también.
+    conn.execute("ALTER TABLE anomalies DROP COLUMN after_position")
+    conn.execute("DELETE FROM schema_migrations WHERE version >= 5")
     conn.commit()
     conn.close()
 

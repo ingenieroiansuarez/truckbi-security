@@ -244,6 +244,10 @@ class GuardianState:
     door_overflow: UUID | None = None
     # Lo concedido a ventanas de mantenimiento en las últimas 24 h (tope acumulado).
     maintenance_grants: tuple[MaintenanceGrant, ...] = ()
+    # ``occurred_at`` del último evento aplicado de cada enlace: en vivo los eventos se
+    # reducen en orden de commit y uno que llega tarde, más viejo, no pisa al nuevo
+    # (ADR-0017, S11).
+    link_seen: tuple[tuple[str, datetime], ...] = ()
 
     @classmethod
     def initial(  # noqa: PLR0913 - API publicada (SPRINT-03-PLAN §4.1), solo por nombre

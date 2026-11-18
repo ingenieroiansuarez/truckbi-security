@@ -33,7 +33,10 @@ EDGE_ONLY = {
     "maintenance.window_opened",
     "maintenance.window_closed",
     "config.applied",
+    "clock.tick",
 }
+# Tipos que exigen una versión del schema mayor que la del sobre base.
+MIN_VERSION = {"clock.tick": "1.2"}
 SENSITIVE_KEYS = [
     "pin",
     "PIN",
@@ -57,7 +60,14 @@ def event(event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
     source = "edge" if event_type in EDGE_ONLY else "simulation"
     if event_type == "camera.person_detected":
         source = "camera"
-    return {**ENVELOPE, "event_type": event_type, "source": source, "payload": payload}
+    version = MIN_VERSION.get(event_type, ENVELOPE["schema_version"])
+    return {
+        **ENVELOPE,
+        "schema_version": version,
+        "event_type": event_type,
+        "source": source,
+        "payload": payload,
+    }
 
 
 @pytest.mark.parametrize("event_type", sorted(PAYLOADS))

@@ -69,9 +69,11 @@ __all__ = [
     "Anomaly",
     "BudgetState",
     "Compaction",
+    "ConflictMark",
     "FloodWindow",
     "HeartbeatSummary",
     "JournalCorrupted",
+    "JournalEntry",
     "Migration",
     "MigrationError",
     "PriorityEvidence",
@@ -184,8 +186,9 @@ _SQL_COUNT_OVERFLOW = (
 _SQL_OVERFLOW = "SELECT coalesce(sum(dropped), 0) FROM anomaly_overflow"
 _SQL_INSERT_ANOMALY = (
     "INSERT OR IGNORE INTO anomalies "
-    "(kind, event_id, device_id, sequence, raw, raw_sha256, boot_id) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "(kind, event_id, device_id, sequence, raw, raw_sha256, boot_id, after_position) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, "
+    "(SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = 'journal'))"
 )
 _SQL_COUNT_INBOX = "SELECT count(*) FROM inbox"
 _SQL_COUNT_JOURNAL = "SELECT count(*) FROM journal"
@@ -198,6 +201,14 @@ _SQL_SCHEMA_VERSION = "SELECT coalesce(max(version), 0) FROM schema_migrations"
 _SQL_BOOTS = "SELECT boot_id FROM boots ORDER BY ordinal"
 _SQL_ANOMALIES = "SELECT kind, event_id, device_id, sequence, raw FROM anomalies ORDER BY id"
 _SQL_ANOMALY_EVIDENCE = "SELECT raw, raw_sha256 FROM anomalies ORDER BY id"
+_SQL_CONFLICT_MARKS = "SELECT id, after_position, raw, raw_sha256 FROM anomalies ORDER BY id"
+_SQL_HAS_EVENT = (
+    "SELECT 1 FROM journal WHERE event_id = ? UNION ALL SELECT 1 FROM inbox WHERE event_id = ?"
+)
+_SQL_JOURNAL_SINCE = (
+    "SELECT position, event_id, device_id, sequence, raw, raw_sha256 FROM journal "
+    "WHERE position > ? ORDER BY position LIMIT ?"
+)
 _SQL_INBOX_BATCH = "SELECT arrival, raw, raw_sha256 FROM inbox ORDER BY arrival LIMIT ?"
 _SQL_MOVE_TO_JOURNAL = (
     "INSERT INTO journal (event_id, device_id, device_epoch, sequence, event_type, "
@@ -534,6 +545,19 @@ MIGRATIONS: tuple[Migration, ...] = (
         ) WHERE rows > 0
         """,
     ),
+    Migration(
+        6,
+        "anomaly_after_position",
+        # Cada anomalía guarda la última posición asignada del journal al registrarse (la de
+        # ``sqlite_sequence``: no baja aunque una compactación borre la última fila). La
+        # proyección viva y el replay aplican un P0 en conflicto justo después de esa fila
+        # (ADR-0017). Una anomalía anterior a la migración va después de la última.
+        """
+        ALTER TABLE anomalies ADD COLUMN after_position INTEGER CHECK (after_position >= 0);
+        UPDATE anomalies SET after_position =
+            (SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name = 'journal')
+        """,
+    ),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
 
@@ -581,6 +605,25 @@ class PriorityEvidence:
     # La base volvió a un estado anterior a su última apertura o cierre: pudo perderse
     # evidencia (ADV-0004-04). El reducer lo trata como ``damaged``.
     rolled_back: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class JournalEntry:
+    """Fila del journal con su posición de commit (ADR-0017): el orden de reducción."""
+
+    position: int
+    event: GuardianEvent
+
+
+@dataclass(frozen=True, slots=True)
+class ConflictMark:
+    """Evento P0 que recibió ``CONFLICT``, con el lugar donde entra en el orden de reducción:
+    justo después de la fila ``after_position`` del journal (ADR-0017). ``mark_id`` es su
+    orden de detección (el ``id`` de la anomalía)."""
+
+    after_position: int
+    event: GuardianEvent
+    mark_id: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -1171,6 +1214,41 @@ class SqliteEventStore:
             if priority_of(event.event_type) is Priority.P0:
                 events.append(event)
         return PriorityEvidence(tuple(events), damaged, self._rolled_back)
+
+    def p0_conflict_marks(self) -> tuple[ConflictMark, ...]:
+        """Los mismos P0 de ``p0_conflicts`` con su lugar en el orden de reducción, en orden
+        de detección. Una anomalía dañada no tiene evento que reducir: la cuenta
+        ``p0_conflicts().damaged``."""
+        marks: list[ConflictMark] = []
+        for mark_id, after, raw, digest in self._rows(_SQL_CONFLICT_MARKS):
+            try:
+                event = _decode(bytes(raw), str(digest))
+            except JournalCorrupted:
+                continue
+            if priority_of(event.event_type) is Priority.P0:
+                marks.append(ConflictMark(int(after), event, int(mark_id)))
+        return tuple(marks)
+
+    def journal_since(self, position: int = 0) -> Iterator[JournalEntry]:
+        """Filas del journal con ``position`` mayor que la dada, en orden de commit,
+        revalidadas como ``replay`` (huella, contrato y coincidencia con su evento). La
+        cadena completa se verifica al abrir y en ``replay``, no en cada lectura: la
+        proyección viva lee aquí después de cada lote."""
+        while rows := self._rows(_SQL_JOURNAL_SINCE, (position, _READ_CHUNK)):
+            for row_position, event_id, row_device, sequence, raw, digest in rows:
+                event = _decode(bytes(raw), str(digest))
+                if (str(event.event_id), event.device_id, event.sequence) != (
+                    event_id,
+                    row_device,
+                    sequence,
+                ):
+                    raise JournalCorrupted("una fila no coincide con su evento")
+                position = int(row_position)
+                yield JournalEntry(position, event)
+
+    def has_event(self, event_id: UUID) -> bool:
+        """¿El evento ya está confirmado (journal o inbox)?"""
+        return bool(self._rows(_SQL_HAS_EVENT, (str(event_id), str(event_id))))
 
     def is_aggregated(self, event_id: UUID) -> bool:
         """¿Ese evento se confirmó como ``AGGREGATED``? (entre los últimos

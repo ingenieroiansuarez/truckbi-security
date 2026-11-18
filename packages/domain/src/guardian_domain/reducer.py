@@ -568,6 +568,15 @@ def _settle_door_overflow(run: _Run) -> None:
 
 def _connectivity(run: _Run) -> None:
     link = _str(run.event.payload, "link")
+    seen = dict(run.state.link_seen)
+    at = run.event.occurred_at
+    if link in seen and at < seen[link]:
+        # Llegó tarde y es más viejo que el último del mismo enlace (fuera de orden en
+        # vivo, ADR-0017): no cambia nada.
+        return
+    seen.pop(link, None)
+    kept = list(seen.items())[-(STATE_COLLECTION_LIMIT - 1) :]
+    run.state = replace(run.state, link_seen=(*kept, (link, at)))
     lost = set(run.state.lost_links)
     if run.event.event_type == "connectivity.restored":
         lost.discard(link)
