@@ -6,6 +6,7 @@ SQLite real en un directorio temporal (METODOLOGIA §2).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -559,3 +560,41 @@ def test_validate_event_accepts_every_derived_shape() -> None:
     change = StateChanged(Dimension.security, "INCIDENT", "RECOVERY", "R-010", 1, (event_id(7),))
     (event,) = derived_events(CAUSE, _step(change), EDGE, 0)
     assert validate_event(event.model_dump(mode="json", exclude_none=True)) == event
+
+
+def test_unwritten_derived_already_in_the_store_is_not_resent(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from guardian_adapters.sqlite_store import Receipt
+
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _put(store, make_event(0, event_type="tamper.detected", payload=_tamper()))
+        real = SqliteEventStore.receive_many
+        refused: list[GuardianEvent] = []
+
+        def refuse(_self: SqliteEventStore, events: list[GuardianEvent]) -> list[Receipt]:
+            refused.extend(events)
+            return [Receipt(e.event_id, ReceiptStatus.REFUSED) for e in events]
+
+        monkeypatch.setattr(SqliteEventStore, "receive_many", refuse)
+        live = LiveProjection(store, initial=_initial(), edge=EDGE)
+        assert live.unwritten == 1
+        monkeypatch.setattr(SqliteEventStore, "receive_many", real)
+        # Otro arranque ya lo escribió: el reintento no lo vuelve a mandar.
+        _put(store, *refused)
+        rows = store.journal_count()
+        live.catch_up()
+        assert (live.unwritten, store.journal_count()) == (0, rows)
+
+
+def test_a_closed_update_never_reports_an_unresolved_level() -> None:
+    closed = replace(INCIDENT, status=IncidentStatus("closed"))
+    update = IncidentUpdated(closed, event_id(9), "R-010", 1, (event_id(9),))
+    to_normal = StateChanged(Dimension.security, "ALERT", "NORMAL", "R-010", 1, (event_id(9),))
+    # Con una transición posterior a un nivel resuelto, ese nivel.
+    first, _ = derived_events(CAUSE, _step(update, to_normal), EDGE, 0)
+    assert first.payload["security_state"] == "NORMAL"
+    # Sin transición, y con el vehículo en INCIDENT después del paso: RECOVERY.
+    step = Step(replace(_initial(), security=SecurityState.INCIDENT), (update,))
+    (only,) = derived_events(CAUSE, step, EDGE, 0)
+    assert only.payload["security_state"] == "RECOVERY"

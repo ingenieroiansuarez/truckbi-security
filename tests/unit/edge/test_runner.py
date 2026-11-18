@@ -511,3 +511,13 @@ def test_duplicate_of_an_aggregate_counts_as_aggregated(s06: dict[str, Any]) -> 
     )
     assert runner._Run.send(run, event) is True  # type: ignore[arg-type]
     assert (run.acked, run.aggregated) == (set(), {event.event_id})
+
+
+def test_too_many_ticks_in_a_gap_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Cada tic quita su plazo; si no lo hiciera, el runner no se queda en un bucle.
+    from guardian_contracts import load_scenario
+
+    monkeypatch.setattr(runner, "_MAX_TICKS_PER_GAP", 0)
+    s10 = Path(__file__).resolve().parents[3] / "scenarios" / "S10_door_sensor_stuck_open.json"
+    with pytest.raises(RuntimeError, match=r"^demasiados tics en un hueco"):
+        run_scenario(load_scenario(s10), replays=1)

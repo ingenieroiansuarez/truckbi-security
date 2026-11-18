@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 from guardian_adapters.simulated import (
@@ -276,11 +277,9 @@ class _Run:
             due = live.next_deadline()
             if due is None or due >= before:
                 return
-            if not live.tick(due):  # pragma: no cover - el plazo ya venció
-                return
-            tick = live.last_tick
-            if tick is not None:
-                self.at_seconds[tick.event_id] = (due - self.start).total_seconds()
+            live.tick(due)  # el plazo ya venció: siempre escribe
+            tick = cast(GuardianEvent, live.last_tick)
+            self.at_seconds[tick.event_id] = (due - self.start).total_seconds()
         raise RuntimeError("demasiados tics en un hueco: el reducer no quita sus plazos")
 
     def resume_source(self) -> None:
