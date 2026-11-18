@@ -71,13 +71,6 @@ class _AcceptingCloud:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V4-0013-01: un edge de otro vehículo del mismo tenant ocupa antes el incident_id "
-    "derivable del pánico de la víctima; el incident.created correcto de la víctima se rechaza "
-    "incident_id_reused",
-)
 def test_v4_0013_01_a_foreign_vehicle_cannot_take_an_incident_id_first(cloud: kit.Cloud) -> None:
     fa = kit.EventFactory(cloud.creds["a"], base=1)
     f3 = kit.EventFactory(cloud.creds["a3"], base=3)
@@ -110,13 +103,6 @@ def test_v4_0013_01_a_foreign_vehicle_cannot_take_an_incident_id_first(cloud: ki
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V4-0013-02: con el índice outbox_by_state desfasado, outbox_batch lanza "
-    "JournalRowsHeld sin retener nada en cada llamada; el cliente reintenta sin backoff y el "
-    "pánico de detrás no sale",
-)
 def test_v4_0013_02_rows_held_without_anything_held_still_backs_off(
     store: SqliteEventStore, tmp_path: Path
 ) -> None:

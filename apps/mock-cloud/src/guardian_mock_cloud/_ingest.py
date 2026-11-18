@@ -259,16 +259,17 @@ def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Bat
 
 
 def _check_continuity(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
-    """Un incidente no se vuelve a crear ni baja de clase, severidad o estado sin operador:
+    """Un incidente no se vuelve a crear ni baja de clase, severidad o estado sin operador
+    (la vista es por vehículo: otro no puede ocupar su id, V4-0013-01):
     el reducer solo le suma fuentes o cambia su ``status`` (V3-0013-01). Es lo último que se
     comprueba: si pasa, el evento se acepta y queda la vista del incidente."""
     incident_id = str(payload["incident_id"])
     view = IncidentView(
         event.vehicle_id, payload["kind"], payload["severity"], payload["security_state"]
     )
-    stored = batch.incident(incident_id)
+    stored = batch.incident(event.vehicle_id, incident_id)
     if stored is not None:
-        if event.event_type == "incident.created" or stored.vehicle_id != view.vehicle_id:
+        if event.event_type == "incident.created":
             raise _RejectedError("invalid", "incident_id_reused")
         if (stored.kind, stored.severity) != (view.kind, view.severity) or (
             _RANK[view.security_state] < _RANK[stored.security_state]

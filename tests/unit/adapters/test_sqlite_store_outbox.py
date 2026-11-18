@@ -216,3 +216,20 @@ def test_a_raw_that_is_not_a_blob_reads_as_empty_and_is_held(db: Path) -> None:
             return _Rows()
 
     assert _outbox.pending_rows(_Conn(), 1) == [(1, "e", b"", "d")]
+
+
+def test_a_damaged_row_that_was_already_held_is_plain_corruption(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si retener no cambió nada (índice desfasado), no es ``JournalRowsHeld`` (V4-0013-02)."""
+    events = [make_event(n) for n in range(2)]
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _deliver(store, events)
+        store._live().execute(
+            "UPDATE journal SET raw_sha256 = ? WHERE event_id = ?",
+            ("0" * 64, str(events[0].event_id)),
+        )
+        monkeypatch.setattr(_outbox, "hold_corrupted", lambda conn, ids: 0)
+        with pytest.raises(JournalCorrupted) as caught:
+            store.outbox_batch()
+        assert not isinstance(caught.value, sqlite_store.JournalRowsHeld)

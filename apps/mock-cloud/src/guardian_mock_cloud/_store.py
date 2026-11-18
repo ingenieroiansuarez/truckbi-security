@@ -50,7 +50,7 @@ _SCHEMA = (
     " kind TEXT NOT NULL,"
     " severity TEXT NOT NULL,"
     " security_state TEXT NOT NULL,"
-    " PRIMARY KEY (tenant_id, incident_id)) STRICT",
+    " PRIMARY KEY (tenant_id, vehicle_id, incident_id)) STRICT",
     "CREATE TABLE IF NOT EXISTS nonces ("
     " device_id TEXT NOT NULL,"
     " nonce TEXT NOT NULL,"
@@ -211,18 +211,21 @@ class Batch:
             ),
         )
 
-    def incident(self, incident_id: str) -> IncidentView | None:
+    def incident(self, vehicle_id: str, incident_id: str) -> IncidentView | None:
+        """La vista del incidente, por vehículo: otro vehículo no puede ocupar su id
+        (V4-0013-01)."""
         row = self._conn.execute(
             "SELECT vehicle_id, kind, severity, security_state FROM incidents"
-            " WHERE tenant_id = ? AND incident_id = ?",
-            (self._tenant, incident_id),
+            " WHERE tenant_id = ? AND vehicle_id = ? AND incident_id = ?",
+            (self._tenant, vehicle_id, incident_id),
         ).fetchone()
         return None if row is None else IncidentView(*(str(v) for v in row))
 
     def put_incident(self, incident_id: str, view: IncidentView) -> None:
         self._conn.execute(
             "INSERT INTO incidents (tenant_id, incident_id, vehicle_id, kind, severity,"
-            " security_state) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, incident_id)"
+            " security_state) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (tenant_id, vehicle_id, incident_id)"
             " DO UPDATE SET security_state = excluded.security_state",
             (
                 self._tenant,

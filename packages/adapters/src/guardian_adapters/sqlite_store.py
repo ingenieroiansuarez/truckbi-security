@@ -30,7 +30,6 @@ lo use como evidencia y marque ``DEGRADED`` (ADV-0003-58, decisión de ian).
 from __future__ import annotations
 
 import fcntl
-import functools
 import hashlib
 import json
 import sqlite3
@@ -1435,8 +1434,13 @@ class SqliteEventStore:
         if damaged:
             # Todas las filas dañadas de la ventana quedan retenidas de una vez: varias filas
             # seguidas (una página de SQLite) no cuestan un intento cada una (V2-0013-01).
-            self._write(functools.partial(_outbox.hold_corrupted, event_ids=damaged))
-            raise JournalRowsHeld("una fila no coincide con su huella o su contrato")
+            held: list[int] = []
+            self._write(lambda c: held.append(_outbox.hold_corrupted(c, damaged)))
+            if held[0]:
+                raise JournalRowsHeld("una fila no coincide con su huella o su contrato")
+            # Nada cambió (un índice desfasado devuelve una fila ya retenida): no es el caso
+            # de "ya quedó retenida", así que el cliente espera con backoff (V4-0013-02).
+            raise JournalCorrupted("una fila dañada ya estaba retenida")
         for position, event, raw in decoded:
             if items and total + len(raw) > max_bytes:
                 break

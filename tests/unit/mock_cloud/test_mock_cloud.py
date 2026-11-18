@@ -444,14 +444,17 @@ def test_an_update_without_its_creation_sets_the_view_and_may_escalate(
     assert [a.get("reason") for a in acks] == [None, None, None, "incident_lowered"]
 
 
-def test_an_incident_id_of_another_vehicle_is_reused(store: CloudStore) -> None:
+def test_another_vehicle_may_use_the_same_incident_id(store: CloudStore) -> None:
+    """La vista es por vehículo: otro no puede ocupar el id de un incidente (V4-0013-01)."""
     from guardian_contracts import validate_event
 
     door = _source(1, "door.opened", DOOR)
     _ingest_all(store, [door, _incident(2, door)])
+    other_door = validate_event(_source(5, "door.opened", DOOR) | {"vehicle_id": "sim-vehicle-03"})
     other = validate_event(
         _incident(6, _source(5, "door.opened", DOOR)) | {"vehicle_id": "sim-vehicle-03"}
     )
-    with store.batch("sim-tenant") as batch, pytest.raises(_ingest._RejectedError) as caught:
+    with store.batch("sim-tenant") as batch:
+        batch.add(other_door)
         _ingest._check_continuity(other, other.payload, batch)
-    assert caught.value.reason == "incident_id_reused"
+        assert batch.incident("sim-vehicle-03", str(other.payload["incident_id"])) is not None

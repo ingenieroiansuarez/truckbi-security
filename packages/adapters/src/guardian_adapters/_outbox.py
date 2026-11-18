@@ -207,7 +207,10 @@ def drop(conn: Connection, position: int) -> None:
         conn.execute(_SQL_ADD_TOTAL, (COMPACTED_UNSYNCED,))
 
 
-def hold_corrupted(conn: Connection, event_ids: Iterable[str]) -> None:
-    """Retiene las entradas de filas del journal que no pasan su huella o su contrato."""
-    for event_id in event_ids:
-        conn.execute(_SQL_HOLD, ("held_invalid", JOURNAL_CORRUPTED, event_id))
+def hold_corrupted(conn: Connection, event_ids: Iterable[str]) -> int:
+    """Retiene las entradas de filas del journal que no pasan su huella o su contrato.
+    Devuelve cuántas cambió: un índice desfasado puede devolver una ya retenida (V4-0013-02)."""
+    return sum(
+        int(conn.execute(_SQL_HOLD, ("held_invalid", JOURNAL_CORRUPTED, e)).rowcount)
+        for e in event_ids
+    )
