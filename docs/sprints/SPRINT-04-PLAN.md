@@ -131,7 +131,7 @@ Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (propuesto
   - `event_id` ∉ `source_event_ids`;
   - los eventos fuente existen;
   - `bbox` con x2 > x1 e y2 > y1;
-  - un incidente cuyas fuentes son solo `connectivity.*` o latidos da `rejected` con `invalid` (INV-02 en la nube);
+  - un incidente, o una escalada de seguridad a `ALERT`/`INCIDENT`, sin ninguna fuente de la lista cerrada de ADR-0010 regla 2 da `rejected` con `invalid` (INV-02 en la nube; ajustado por ADV-0013-51/52, PROTOCOLO §1);
   - `source: simulation` se rechaza salvo con `GUARDIAN_ENV=simulation`;
   - el cierre de un incidente queda para el PR C.
   - Una fuente que llega después que su derivado (orden distinto) queda como `rejected` con `invalid` (`missing_source`). El edge sube en orden de journal, así que no pasa con un edge correcto.
