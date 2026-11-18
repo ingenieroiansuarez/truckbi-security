@@ -2,7 +2,7 @@
 
 Este documento es el mapa de principio a fin. Toda sesión que trabaje en el repo empieza aquí: busca el **sprint activo**, lee su objetivo y criterios de salida, y no hace trabajo de sprints futuros sin acuerdo de ian.
 
-**Sprint activo: Sprint 2 (Journal SQLite, inbox y replay).** El Sprint 0 se cerró con el PR #1 y el Sprint 1 con el PR #2, ambos fusionados por ian el 13 de noviembre de 2026.
+**Sprint activo: Sprint 4 (Outbox, sincronización y nube mock).** El Sprint 0 se cerró con el PR #1 y el Sprint 1 con el PR #2 (13 de noviembre de 2026); el Sprint 2 con los PR #3 a #9 (14 a 17 de noviembre) y el Sprint 3 con los PR #10 y #11 (18 de noviembre), todos fusionados por ian.
 
 ## Cómo leer este roadmap
 
@@ -21,9 +21,9 @@ Este documento es el mapa de principio a fin. Toda sesión que trabaje en el rep
 FASE 1 · MVP de software
   Sprint 0  Fundación (documentación y CI de docs)          ✓ PR #1
   Sprint 1  Esqueleto, contratos y reloj virtual            ✓ PR #2
-  Sprint 2  Journal SQLite, inbox y replay                  ← en curso
-  Sprint 3  Reducer de estados y motor de reglas
-  Sprint 4  Outbox, sincronización y nube mock
+  Sprint 2  Journal SQLite, inbox y replay                  ✓ PR #3 a #9
+  Sprint 3  Reducer de estados y motor de reglas            ✓ PR #10 y #11
+  Sprint 4  Outbox, sincronización y nube mock              ← en curso
   Sprint 5  Simulador web
   Sprint 6  Identidad, pánico, tamper y auditoría
   Sprint 7  Evidencia: video de archivo, clips y cifrado
