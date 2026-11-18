@@ -670,3 +670,51 @@ def test_a_tick_whose_catch_up_failed_is_not_written_again(
     ticks = [e for e in _edge_rows(store) if e.event_type == "clock.tick"]
     assert len(ticks) == 1
     assert live.next_deadline() != due
+
+
+def test_a_pending_whose_id_another_event_took_uses_the_next_candidate(
+    store: SqliteEventStore,
+) -> None:
+    # V4-0011-02: el reintento vuelve a resolver el ID desde la misma cadena de candidatos.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    (row,) = _edge_rows(store)
+    base = uuid5(NS_DERIVED, "otro-derivado")
+    first = uuid5(NS_DERIVED, f"{base}:1")
+    for n, taken in enumerate((base, first)):
+        foreign = make_event(n, eid=50 + n, device_id="evil-01", **_QUIET)
+        _put(store, foreign.model_copy(update={"event_id": taken}))
+    # Un pendiente con el ID del candidato 1, que otro evento ocupó entretanto.
+    live._bases[first] = base
+    live._unwritten = [row.model_copy(update={"event_id": first, "causation_id": base})]
+    live.catch_up()
+    assert live.unwritten == 0
+    assert live.reasons == ("derived_id_taken",)
+    assert _edge_rows(store)[-1].event_id == uuid5(NS_DERIVED, f"{base}:2")
+    assert not [a for a in store.anomalies() if a.device_id == EDGE.device_id]
+
+
+def test_a_tick_whose_inbox_step_failed_is_not_written_again(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V4-0011-01: si lanza ``process_inbox`` tras aceptar el tic, no se escribe otro.
+    live = _suspicious(store)
+    due = live.next_deadline()
+    assert due is not None
+    real = SqliteEventStore.process_inbox
+    calls = iter(range(100))
+
+    def flaky(self: SqliteEventStore) -> Any:
+        if next(calls) == 0:
+            raise RuntimeError("E/S")
+        return real(self)
+
+    monkeypatch.setattr(SqliteEventStore, "process_inbox", flaky)
+    with pytest.raises(RuntimeError, match="E/S"):
+        live.tick(due)
+    assert live.tick(due + timedelta(seconds=1)) is True
+    ticks = [e for e in _edge_rows(store) if e.event_type == "clock.tick"]
+    assert len(ticks) == 1
+    assert live.reasons == ()
+    assert not [a for a in store.anomalies() if a.device_id == EDGE.device_id]

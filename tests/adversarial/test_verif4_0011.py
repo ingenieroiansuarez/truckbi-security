@@ -210,14 +210,6 @@ def test_verif4_retry_of_an_already_written_pending_is_silent(
 # ---------------------------------------------------------------- V4-0011-01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V4-0011-01: si process_inbox (o receive) lanza en tick() después de que el store "
-    "aceptó el clock.tick, _tick_unreduced no se fijó ni _sequence avanzó; el tick() "
-    "siguiente ve el ID del tic ocupado (derived_id_taken), choca con su propia secuencia "
-    "(anomalía sequence_reused del edge) y escribe un segundo tic por el mismo plazo: "
-    "V3-0011-04 sigue abierto por ese camino",
-)
 def test_v4_0011_01_error_in_tick_process_inbox_writes_another_tick(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -251,14 +243,6 @@ def test_v4_0011_01_error_in_tick_process_inbox_writes_another_tick(
 # ---------------------------------------------------------------- V4-0011-02
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V4-0011-02: _retry_unwritten usa _resolve solo como filtro y reenvía el evento "
-    "con su event_id original aunque _resolve encontró ese ID ocupado por un evento ajeno y "
-    "eligió otro candidato; el store da CONFLICT (event_id_reused), _written dice que no es "
-    "el mismo derivado y se reintenta 64 veces con secuencias nuevas en cada catch_up, sin "
-    "escribirlo nunca: anomalías del edge, secuencias quemadas y FAULT permanente",
-)
 def test_v4_0011_02_pending_whose_id_a_foreign_event_took_is_never_written(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -298,13 +282,6 @@ def test_v4_0011_02_pending_whose_id_a_foreign_event_took_is_never_written(
 # ---------------------------------------------------------------- V4-0011-03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V4-0011-03: _pend recorre _unwritten entero por cada derivado (all(...)) y "
-    "_retry_unwritten vuelve a pasar todos los pendientes por _pend en cada catch_up "
-    "mientras el store los rechace: costo cuadrático en el número de pendientes, que no "
-    "tiene tope",
-)
 def test_v4_0011_03_pend_is_quadratic(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

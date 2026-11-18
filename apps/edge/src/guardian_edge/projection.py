@@ -438,7 +438,10 @@ class LiveProjection:
         self._steps: deque[Step] = deque(maxlen=STEPS_KEPT)
         self._cursor = _Cursor()
         # Derivados que el store no aceptó (sin espacio): se reintentan en cada ``catch_up``.
-        self._unwritten: list[GuardianEvent] = []
+        self._unwritten = []
+        # ``event_id`` de un candidato > 0 → su ID base (V4-0011-02): para volver a resolver
+        # un pendiente desde la misma cadena de candidatos que el reinicio va a recorrer.
+        self._bases: dict[UUID, UUID] = {}
         self._last_tick: GuardianEvent | None = None
         # Plazo de un tic ya escrito cuyo ``catch_up`` lanzó (V3-0011-04).
         self._tick_unreduced: datetime | None = None
@@ -474,6 +477,17 @@ class LiveProjection:
     def provisional_steps(self) -> tuple[Step, ...]:
         """Pasos de la evidencia de las ventanas abiertas (no se escriben en el journal)."""
         return self._with_overlay()[1]
+
+    @property
+    def _unwritten(self) -> list[GuardianEvent]:
+        return self._pending
+
+    @_unwritten.setter
+    def _unwritten(self, events: list[GuardianEvent]) -> None:
+        # La lista y el conjunto de sus ``event_id`` van juntos: ``_pend`` no recorre la
+        # lista (V4-0011-03).
+        self._pending = list(events)
+        self._pending_ids = {e.event_id for e in self._pending}
 
     @property
     def unwritten(self) -> int:
@@ -595,8 +609,9 @@ class LiveProjection:
         if due is None or due > now:
             return False
         if self._tick_unreduced == due:
-            # Ya se escribió un tic por este plazo y su ``catch_up`` lanzó: no se escribe
-            # otro, solo se reduce (V3-0011-04).
+            # Ya se escribió un tic por este plazo y lo que siguió lanzó: no se escribe otro,
+            # solo se termina de pasar al journal y se reduce (V3-0011-04, V4-0011-01).
+            self._store.process_inbox()
             self.catch_up()
             self._tick_unreduced = None
             return True
@@ -625,14 +640,17 @@ class LiveProjection:
                 }
             )
             status = self._store.receive(tick).status
+            if status is not ReceiptStatus.REFUSED:
+                # El tic ya está en el store: lo que sigue puede lanzar (V4-0011-01).
+                self._sequence = sequence + 1
+                if status is not ReceiptStatus.CONFLICT:
+                    self._last_tick = tick
+                    self._tick_unreduced = due
             self._store.process_inbox()
             if status is ReceiptStatus.REFUSED:
                 return False
-            self._sequence = sequence + 1
             if status is ReceiptStatus.CONFLICT:
                 continue  # la secuencia la ocupó otra fuente: se salta
-            self._last_tick = tick
-            self._tick_unreduced = due
             self.catch_up()
             self._tick_unreduced = None
             return True
@@ -674,12 +692,15 @@ class LiveProjection:
         """El derivado con un ``event_id`` libre, o ``None`` si ya está escrito (una fila
         con ese ID que es este mismo derivado) o si todos los candidatos están ocupados."""
         base = UUID(envelope["event_id"])
+        base = self._bases.get(base, base)
         for attempt in range(_ID_ATTEMPTS):
-            candidate = {**envelope, "event_id": str(_candidate(NS_DERIVED, base, attempt))}
-            existing = self._store.event_json(UUID(candidate["event_id"]))
+            candidate_id = _candidate(NS_DERIVED, base, attempt)
+            candidate = {**envelope, "event_id": str(candidate_id)}
+            existing = self._store.event_json(candidate_id)
             if existing is None:
                 if attempt:
                     self._reasons.add("derived_id_taken")
+                    self._bases[candidate_id] = base
                 return candidate
             if _same_derived(existing, candidate):
                 # Es del edge (``_same_derived`` compara el ``device_id``).
@@ -709,8 +730,12 @@ class LiveProjection:
                     continue
                 # Aceptado, o su secuencia ya estaba ocupada: la siguiente va después.
                 self._sequence = max(self._sequence, event.sequence + 1)
-                if receipt.status is ReceiptStatus.CONFLICT and not self._written(event):
-                    queue.append(event)
+                if receipt.status is ReceiptStatus.CONFLICT:
+                    again = self._again(event)
+                    if again is not None:
+                        queue.append(again)
+                else:
+                    self._bases.pop(event.event_id, None)
         if queue:
             # No se descartan: quedan pendientes como los que el store rechazó (V0011-01).
             self._reasons.add("edge_sequence_exhausted")
@@ -719,28 +744,27 @@ class LiveProjection:
 
     def _pend(self, event: GuardianEvent) -> None:
         # Un derivado pendiente una sola vez por ``event_id`` (V3-0011-02).
-        if all(e.event_id != event.event_id for e in self._unwritten):
-            self._unwritten.append(event)
+        if event.event_id not in self._pending_ids:
+            self._pending_ids.add(event.event_id)
+            self._pending.append(event)
 
-    def _written(self, event: GuardianEvent) -> bool:
-        """¿El ``CONFLICT`` es porque ese mismo derivado ya está escrito (``event_id``
-        repetido con otra secuencia)? Entonces no se reintenta (V3-0011-02)."""
-        existing = self._store.event_json(event.event_id)
-        expected = event.model_dump(mode="json", exclude_none=True)
-        return existing is not None and _same_derived(existing, expected)
+    def _again(self, event: GuardianEvent) -> GuardianEvent | None:
+        """Qué reintentar tras un ``CONFLICT``: nada si ese mismo derivado ya está escrito
+        (V3-0011-02); con el candidato siguiente si otro evento ocupó su ``event_id``
+        (V4-0011-02); igual si solo la secuencia estaba ocupada."""
+        resolved = self._resolve(event.model_dump(mode="json", exclude_none=True))
+        if resolved is None:
+            return None
+        return event.model_copy(update={"event_id": UUID(resolved["event_id"])})
 
     def _retry_unwritten(self) -> None:
         if not self._unwritten:
             return
         pending, self._unwritten = self._unwritten, []
         # Ya tenían un ``event_id`` libre; se vuelve a mirar por si entretanto se escribió.
-        self._store_derived(
-            [
-                e
-                for e in pending
-                if self._resolve(e.model_dump(mode="json", exclude_none=True)) is not None
-            ]
-        )
+        # Se reenvía el candidato que da ``_resolve``: si otro evento ocupó el ``event_id``
+        # entretanto, el siguiente (V4-0011-02).
+        self._store_derived([again for e in pending if (again := self._again(e)) is not None])
 
     # ---------- evidencia provisional ----------
 
