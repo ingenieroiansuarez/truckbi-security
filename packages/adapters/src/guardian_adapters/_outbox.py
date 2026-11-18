@@ -205,6 +205,7 @@ def drop(conn: Connection, position: int) -> None:
         conn.execute(_SQL_ADD_TOTAL, (COMPACTED_UNSYNCED,))
 
 
-def hold_corrupted(conn: Connection, event_id: str) -> None:
-    """Retiene la entrada de una fila del journal que no pasa su huella o su contrato."""
-    conn.execute(_SQL_HOLD, ("held_invalid", JOURNAL_CORRUPTED, event_id))
+def hold_corrupted(conn: Connection, event_ids: Iterable[str]) -> None:
+    """Retiene las entradas de filas del journal que no pasan su huella o su contrato."""
+    for event_id in event_ids:
+        conn.execute(_SQL_HOLD, ("held_invalid", JOURNAL_CORRUPTED, event_id))

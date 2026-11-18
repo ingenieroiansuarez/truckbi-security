@@ -1418,12 +1418,19 @@ class SqliteEventStore:
         rows = self._read(lambda c: _outbox.pending_rows(c, limit))
         items: list[OutboxItem] = []
         total = 0
+        decoded: list[tuple[int, GuardianEvent, bytes]] = []
+        damaged: list[str] = []
         for position, event_id, raw, digest in rows:
             try:
-                event = _decode_row(raw, digest, event_id)
+                decoded.append((position, _decode_row(raw, digest, event_id), raw))
             except JournalCorrupted:
-                self._write(functools.partial(_outbox.hold_corrupted, event_id=event_id))
-                raise
+                damaged.append(event_id)
+        if damaged:
+            # Todas las filas dañadas de la ventana quedan retenidas de una vez: varias filas
+            # seguidas (una página de SQLite) no cuestan un intento cada una (V2-0013-01).
+            self._write(functools.partial(_outbox.hold_corrupted, event_ids=damaged))
+            raise JournalCorrupted("una fila no coincide con su huella o su contrato")
+        for position, event, raw in decoded:
             if items and total + len(raw) > max_bytes:
                 break
             items.append(OutboxItem(position, event.event_id, raw))

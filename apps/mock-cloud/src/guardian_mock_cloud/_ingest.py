@@ -34,7 +34,6 @@ _ESCALATED = frozenset({"ALERT", "INCIDENT"})
 # R-007/R-008). Esa acción llega en el PR C; hasta entonces la nube no los acepta.
 _OPERATOR_ONLY = frozenset({"recovery", "closed"})
 _OPERATOR_HELD = frozenset({"ALERT", "INCIDENT", "RECOVERY"})
-_CALM = frozenset({"RECOVERY", "NORMAL"})
 _IDENTITY = ("tenant_id", "vehicle_id", "device_id")
 
 
@@ -232,9 +231,10 @@ def _check_rules(event: GuardianEvent, batch: Batch, *, simulation: bool) -> Non
 
 def _check_security_change(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
     """Todo cambio de seguridad se rastrea hasta causas del vehículo (INV-03, V-0013-02); una
-    escalada necesita evidencia de la lista cerrada (INV-02); salir de ALERT, INCIDENT o
-    RECOVERY solo lo hace la acción del operador, que llega en el PR C (V-0013-03)."""
-    if payload["from_state"] in _OPERATOR_HELD and payload["to_state"] in _CALM:
+    escalada necesita evidencia de la lista cerrada (INV-02); desde ALERT, INCIDENT o
+    RECOVERY solo se sube a ALERT o INCIDENT: bajar lo hace la acción del operador, que llega
+    en el PR C (V-0013-03, V2-0013-02). Un incidente siempre declara ALERT o INCIDENT."""
+    if payload["from_state"] in _OPERATOR_HELD and payload["to_state"] not in _ESCALATED:
         raise _RejectedError("invalid", "close_not_supported")
     causes = [UUID(c) for c in payload["cause_event_ids"]]
     if payload["to_state"] in _ESCALATED:
@@ -244,7 +244,7 @@ def _check_security_change(event: GuardianEvent, payload: Mapping[str, Any], bat
 
 
 def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
-    if payload["status"] in _OPERATOR_ONLY or payload["security_state"] in _CALM:
+    if payload["status"] in _OPERATOR_ONLY or payload["security_state"] not in _ESCALATED:
         # El cierre y su primer paso exigen la acción firmada del operador (ADR-0010 regla 5,
         # ADV-0013-53), que llega en el PR C.
         raise _RejectedError("invalid", "close_not_supported")

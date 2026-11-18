@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 
 from guardian_adapters.cloud import Ack, BatchResponse, RouteDenied
-from guardian_adapters.sqlite_store import JournalCorrupted, OutboxItem
+from guardian_adapters.sqlite_store import JournalCorrupted, OutboxItem, StoreError
 from guardian_edge.sync import SyncClient, SyncPolicy
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -175,3 +175,17 @@ def test_a_wait_longer_than_the_maximum_is_not_honoured() -> None:
     client = _client(store, Cloud(BatchResponse(401), BatchResponse(401)))
     client.run_once(NOW + timedelta(days=365))
     assert client.run_once(NOW).sent == tuple(IDS)
+
+
+class _BrokenStore(Store):
+    def outbox_batch(self, limit: int = 500, max_bytes: int = 1) -> list[OutboxItem]:
+        del limit, max_bytes
+        raise StoreError("base cerrada")
+
+
+def test_another_store_error_backs_off_and_counts_as_a_failure() -> None:
+    client = _client(_BrokenStore(IDS), Cloud())
+    first = client.run_once(NOW)
+    assert first.sent == ()
+    assert first.next_attempt_at >= NOW
+    assert client._failures == 1

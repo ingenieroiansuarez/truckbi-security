@@ -75,11 +75,6 @@ class _AcceptingCloud:
         return BatchResponse(200, tuple(Ack(parse_event(e).event_id, "accepted") for e in events))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V2-0013-01: cada fila retenida como journal_corrupted dispara el backoff "
-    "exponencial del cliente; con 20 filas dañadas delante, el pánico sale tras ~83 min",
-)
 def test_v2_0013_01_damaged_rows_do_not_delay_a_later_panic_by_backoff(
     store: SqliteEventStore, tmp_path: Path
 ) -> None:
@@ -127,11 +122,6 @@ def test_v2_0013_01_damaged_rows_do_not_delay_a_later_panic_by_backoff(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V2-0013-02: la nube acepta security.state_changed ALERT->SUSPICIOUS y un "
-    "incident.updated con security_state SUSPICIOUS: sale de ALERT/INCIDENT sin operador",
-)
 @pytest.mark.parametrize(
     "via",
     ["state_changed_alert_to_suspicious", "updated_open_suspicious", "updated_ack_suspicious"],
