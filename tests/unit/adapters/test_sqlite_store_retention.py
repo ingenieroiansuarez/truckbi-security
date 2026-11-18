@@ -239,7 +239,11 @@ def test_first_n_are_stored_then_aggregated(db: Path, clock: Clock) -> None:
         statuses = [store.receive(failed(i)).status for i in range(5)]
         assert statuses == [S.ACCEPTED] * 3 + [S.AGGREGATED] * 2
         assert store.next_sequence("sim-device-01") == 5
-        assert store.open_flood_windows() == [FloodWindow("identity.failed", "bad_pin", T0, 3, 2)]
+        assert store.open_flood_windows() == [
+            FloodWindow(
+                "identity.failed", "bad_pin", T0, 3, 2, (), ("sim-tenant", "sim-vehicle-01")
+            )
+        ]
         assert store.inbox_pending() == 3
         assert store.budget().aggregated == 2
 

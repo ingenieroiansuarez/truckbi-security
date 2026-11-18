@@ -3,7 +3,7 @@
 - Estado: Propuesto (PR del Sprint 3, PR B)
 - Fecha: 2026-11-18
 - Decisores: ian
-- Revisión adversarial: PR-0011 (pendiente)
+- Revisión adversarial: PR-0011 (hallazgos ADV-0011-01 a -12 y -51 a -59)
 
 ## Contexto
 
@@ -19,12 +19,12 @@ Además, sin eventos no vence nada (ADR-0016 decisión 2), y los latidos no sirv
 
 1. **Un solo orden de reducción** (`reduction_stream`), igual en vivo y en replay:
    - las filas del journal en orden de commit (`position`), no por dispositivo;
-   - cada P0 en conflicto justo después de la fila que era la última cuando se registró (`after_position`, migración 6);
+   - cada P0 en conflicto justo después de la última fila que llegó antes que él (`reduce_after`, migración 6). Si esa fila todavía estaba en el inbox, la marca espera a que pase al journal (ADV-0011-01);
    - al final, la evidencia viva de las ventanas de inundación abiertas.
 
    No se espera una secuencia que falta: un hueco es una anomalía del store (ADR-0011) y un P0 nunca espera.
 2. **Reloj: `clock.tick`**, un evento de entrada nuevo del edge (schema 1.2, P1, no compactable). El edge lo escribe solo cuando hay un plazo que produce una decisión (`next_deadline`), así el journal no crece con ticks vacíos y el replay lo reproduce igual. *Decidido por ian el 2026-11-18.*
-3. **Derivados con ID determinista** (`uuid5` sobre el evento causa y el índice de la decisión) y escritos juntos por paso, en una transacción. Al reiniciar, la proyección reduce todo de nuevo y salta los pasos cuyos derivados ya están (`has_event`). Un `kill -9` entre el commit de un evento y sus derivados deja el paso sin escribir, y el reinicio lo escribe una vez.
+3. **Derivados con ID determinista** (`uuid5` sobre el evento causa y el índice de la decisión) y escritos juntos por paso, en una transacción. Al reiniciar, la proyección reduce todo de nuevo y escribe solo los derivados que faltan: uno ya está si la fila con su `event_id` es ese mismo derivado. Como el ID se puede calcular desde afuera, un ID ocupado por otro evento pasa al siguiente candidato y la salud lo informa. La secuencia del edge sale de lo que el edge escribió, no de lo que declaran otras fuentes. Un `kill -9` entre el commit de un evento y sus derivados deja el paso sin escribir, y el reinicio lo escribe una vez.
 4. **Un P0 en conflicto entra al reducer** con `conflict=True`:
    - un pánico aplica R-001 y R-042 (salud `DEGRADED`, con el evento en la traza); *decidido por ian el 2026-11-17*;
    - otro tipo P0 en conflicto solo aplica R-042.
@@ -38,7 +38,9 @@ Además, sin eventos no vence nada (ADR-0016 decisión 2), y los latidos no sirv
 
 ## Consecuencias
 
-- La evidencia de una ventana de inundación abierta se aplica al final del orden. En vivo se aplica cuando la proyección la ve, que puede ser antes de filas que llegan después. Mientras la ventana siga abierta, el estado vivo y el de un replay pueden diferir en el orden de esas evidencias; al cerrarse la ventana, su resumen queda en el journal. Se registra como riesgo para la revisión adversarial.
+- La evidencia de una ventana de inundación abierta se aplica al final del orden, sobre el estado confirmado, cada vez que se lee: el estado vivo es igual al de reducir `reduction_stream` del mismo store también con la ventana abierta (ADV-0011-10). Sus decisiones son provisionales y no se escriben; al cerrarse la ventana, su resumen queda en el journal y el incidente que abra tiene la causa del resumen, no la de la evidencia provisional.
+- Una marca de conflicto anterior a la migración 6 va al final del orden: un pánico en conflicto viejo abre un incidente al primer arranque después de actualizar (dirección segura, ADV-0011-12).
+- Con la base vuelta atrás la proyección sigue reduciendo lo que hay y la salud es `FAULT` (ADV-0011-02).
 - `clock.tick` es un cambio menor del schema: el receptor (mock de nube, Sprint 4) se actualiza antes que los emisores.
 - Las señales del store no tienen derivado en el journal: no hay evento causa que citar. Quedan en el estado que informa el edge.
 

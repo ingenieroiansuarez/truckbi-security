@@ -1,0 +1,390 @@
+"""L1: ``LiveProjection`` tras la revisión adversarial del PR-0011 (autor).
+
+Base vuelta atrás (ADV-0011-02), secuencia propia del edge (-03, -51), IDs de derivados y de
+tics ocupados por otra fuente (-04, -52, -53), tic rechazado (-05), la ingesta que rechaza
+eventos ajenos (-51, -59) y el ID de un incidente nuevo (-57). SQLite real.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid5
+
+import pytest
+
+from _support.events import BOOT, event_id, make_event
+from guardian_adapters.sqlite_store import SqliteEventStore
+from guardian_contracts import GuardianEvent, serialize_event, validate_event
+from guardian_domain.reducer import INCIDENT_NAMESPACE, InputEvent, reduce
+from guardian_domain.retention import RetentionPolicy
+from guardian_domain.state import (
+    ConnectivityState,
+    Context,
+    GuardianState,
+    HealthState,
+    PowerState,
+    SecurityState,
+)
+from guardian_edge import projection
+from guardian_edge.ingest import IngestPipeline
+from guardian_edge.projection import (
+    MAX_SEQUENCE,
+    NS_DERIVED,
+    NS_TICK,
+    EdgeIdentity,
+    LiveProjection,
+    format_utc,
+)
+
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
+EDGE = EdgeIdentity("sim-tenant", "sim-vehicle-01", "sim-edge-01", BOOT)
+PANIC = {"input_id": "panic-1", "mode": "silent"}
+TAMPER = {"sensor_id": "s1", "kind": "enclosure_open"}
+OTHER_BOOT = UUID("00000000-0000-4000-8000-0000000000b1")
+# Un evento sin efecto en las reglas: ocupa un ID o una secuencia sin producir derivados.
+_QUIET: dict[str, Any] = {
+    "event_type": "ignition.changed",
+    "payload": {"ignition_on": True},
+    "source": "teltonika",
+}
+
+
+def _initial() -> GuardianState:
+    return GuardianState.initial(
+        security=SecurityState.NORMAL,
+        connectivity=ConnectivityState.ONLINE,
+        power=PowerState.MAIN,
+        health=HealthState.HEALTHY,
+        context=Context(parked=True, maintenance_window=False, driver_authenticated=False),
+        at=T0,
+    )
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Path:
+    return tmp_path / "data" / "journal.sqlite3"
+
+
+@pytest.fixture
+def store(db: Path) -> Iterator[SqliteEventStore]:
+    with SqliteEventStore.open(db, boot_id=BOOT) as s:
+        yield s
+
+
+def _put(store: SqliteEventStore, *events: GuardianEvent) -> None:
+    store.receive_many(list(events))
+    store.process_inbox()
+
+
+def _edge_rows(store: SqliteEventStore) -> list[GuardianEvent]:
+    return [e.event for e in store.journal_since() if e.event.device_id == EDGE.device_id]
+
+
+def _tamper(sequence: int = 0, eid: int | None = None) -> GuardianEvent:
+    return make_event(sequence, eid=eid, event_type="tamper.detected", payload=TAMPER)
+
+
+# ---------- base vuelta atrás ----------
+
+
+def test_rolled_back_store_is_projected_with_fault(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as s:
+        _put(s, _tamper())
+    old = db.read_bytes()
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as s:
+        _put(s, make_event(1))
+    db.write_bytes(old)
+    with SqliteEventStore.open(db, boot_id=BOOT) as s:
+        assert s.rolled_back is True
+        live = LiveProjection(s, initial=_initial(), edge=EDGE)
+        assert live.committed_state.security is SecurityState.SUSPICIOUS
+        assert live.health is HealthState.FAULT
+        assert [e.event_type for e in projection.reduction_stream(s)] == ["tamper.detected"]
+
+
+# ---------- motivos propios ----------
+
+
+def test_reasons_start_empty(store: SqliteEventStore) -> None:
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    assert live.reasons == ()
+    assert live.health is HealthState.HEALTHY
+
+
+def test_a_taken_derived_id_uses_the_next_candidate(store: SqliteEventStore) -> None:
+    base = uuid5(NS_DERIVED, f"{event_id(1)}:0")
+    _put(
+        store,
+        make_event(0, eid=50, device_id="evil-01", **_QUIET).model_copy(update={"event_id": base}),
+    )
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    (written,) = _edge_rows(store)
+    assert written.event_id == uuid5(NS_DERIVED, f"{base}:1")
+    assert live.reasons == ("derived_id_taken",)
+    assert live.health is HealthState.DEGRADED
+    # Al reiniciar se reconoce el derivado del candidato y no se escribe otra vez.
+    again = LiveProjection(store, initial=_initial(), edge=EDGE)
+    assert len(_edge_rows(store)) == 1
+    assert again.reasons == ("derived_id_taken",)
+
+
+def test_every_candidate_taken_is_a_fault_and_reduction_goes_on(store: SqliteEventStore) -> None:
+    base = uuid5(NS_DERIVED, f"{event_id(1)}:0")
+    planted = [
+        make_event(n, eid=50 + n, device_id="evil-01", **_QUIET).model_copy(
+            update={"event_id": projection._candidate(NS_DERIVED, base, n)}
+        )
+        for n in range(projection._ID_ATTEMPTS)
+    ]
+    _put(store, *planted)
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    assert _edge_rows(store) == []
+    assert live.committed_state.security is SecurityState.SUSPICIOUS
+    assert "derived_id_exhausted" in live.reasons
+    assert live.health is HealthState.FAULT
+
+
+def test_an_invalid_derived_does_not_stop_the_reduction(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_: Any, **__: Any) -> tuple[GuardianEvent, ...]:
+        return (validate_event({}),)  # lanza ContractViolation
+
+    monkeypatch.setattr(projection, "derived_events", broken)
+    _put(store, _tamper())
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    assert live.committed_state.security is SecurityState.SUSPICIOUS
+    assert live.reasons == ("derived_invalid",)
+    assert live.health is HealthState.FAULT
+
+
+# ---------- secuencia propia del edge ----------
+
+
+def test_a_foreign_row_at_the_edge_sequence_is_skipped(store: SqliteEventStore) -> None:
+    _put(store, make_event(0, eid=50, device_id=EDGE.device_id, **_QUIET))
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    rows = [e for e in _edge_rows(store) if e.event_type == "security.state_changed"]
+    assert [e.sequence for e in rows] == [1]
+    assert live.reasons == ()
+
+
+def test_a_full_edge_sequence_is_a_fault(store: SqliteEventStore) -> None:
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    live._sequence = MAX_SEQUENCE + 1
+    _put(store, _tamper())
+    live.catch_up()
+    assert _edge_rows(store) == []
+    assert live.committed_state.security is SecurityState.SUSPICIOUS
+    assert live.reasons == ("edge_sequence_exhausted",)
+
+
+def test_too_many_taken_sequences_is_a_fault(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(projection, "_SEQUENCE_ATTEMPTS", 2)
+    _put(store, *[make_event(n, eid=50 + n, device_id=EDGE.device_id, **_QUIET) for n in range(3)])
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    assert _edge_rows(store)[-1].event_type != "security.state_changed"
+    assert live.reasons == ("edge_sequence_exhausted",)
+
+
+# ---------- clock.tick ----------
+
+
+def _suspicious(store: SqliteEventStore) -> LiveProjection:
+    _put(store, _tamper())
+    return LiveProjection(store, initial=_initial(), edge=EDGE)
+
+
+def test_tick_skips_a_sequence_taken_by_another_source(store: SqliteEventStore) -> None:
+    live = _suspicious(store)
+    _put(store, make_event(1, eid=50, device_id=EDGE.device_id, **_QUIET))
+    due = live.next_deadline()
+    assert due is not None
+    assert live.tick(due) is True
+    tick = live.last_tick
+    assert tick is not None
+    assert tick.sequence == 2
+    assert tick.event_id == uuid5(NS_TICK, f"{EDGE.device_id}:{BOOT}:2")
+    assert live.committed_state.security is SecurityState.NORMAL
+
+
+def test_tick_with_a_taken_id_uses_the_next_candidate(store: SqliteEventStore) -> None:
+    live = _suspicious(store)
+    base = uuid5(NS_TICK, f"{EDGE.device_id}:{BOOT}:1")
+    _put(
+        store,
+        make_event(0, eid=50, device_id="evil-01", **_QUIET).model_copy(update={"event_id": base}),
+    )
+    due = live.next_deadline()
+    assert due is not None
+    assert live.tick(due) is True
+    tick = live.last_tick
+    assert tick is not None
+    assert tick.event_id == uuid5(NS_TICK, f"{base}:1")
+    assert live.committed_state.security is SecurityState.NORMAL
+
+
+def test_tick_with_every_id_taken_is_a_fault(store: SqliteEventStore) -> None:
+    live = _suspicious(store)
+    base = uuid5(NS_TICK, f"{EDGE.device_id}:{BOOT}:1")
+    _put(
+        store,
+        *[
+            make_event(n, eid=50 + n, device_id="evil-01", **_QUIET).model_copy(
+                update={"event_id": projection._candidate(NS_TICK, base, n)}
+            )
+            for n in range(projection._ID_ATTEMPTS)
+        ],
+    )
+    due = live.next_deadline()
+    assert due is not None
+    assert live.tick(due) is False
+    assert live.last_tick is None
+    assert live.reasons == ("derived_id_exhausted",)
+
+
+def test_tick_with_the_edge_sequence_full_is_a_fault(store: SqliteEventStore) -> None:
+    live = _suspicious(store)
+    live._sequence = MAX_SEQUENCE + 1
+    due = live.next_deadline()
+    assert due is not None
+    assert live.tick(due) is False
+    assert live.reasons == ("edge_sequence_exhausted",)
+
+
+def test_tick_refused_by_the_store_returns_false(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT, policy=RetentionPolicy(total_bytes=8000)) as s:
+        live = _suspicious(s)
+        n = 1
+        while (
+            s.receive(
+                make_event(
+                    n, eid=100 + n, event_type="ignition.changed", payload={"ignition_on": True}
+                )
+            ).status.value
+            != "refused"
+        ):
+            s.process_inbox()
+            n += 1
+        s.process_inbox()
+        live.catch_up()
+        due = live.next_deadline()
+        assert due is not None
+        assert live.tick(due) is False
+        assert live.last_tick is None
+        assert not [e for e in s.journal_since() if e.event.event_type == "clock.tick"]
+
+
+def test_restart_continues_after_its_own_ticks(store: SqliteEventStore) -> None:
+    live = _suspicious(store)
+    due = live.next_deadline()
+    assert due is not None
+    assert live.tick(due) is True
+    sequences = [e.sequence for e in _edge_rows(store)]
+    again = LiveProjection(store, initial=_initial(), edge=EDGE)
+    assert again._sequence == max(sequences) + 1
+
+
+def test_a_foreign_tick_does_not_move_the_edge_sequence(store: SqliteEventStore) -> None:
+    forged = validate_event(
+        {
+            **json.loads(serialize_event(make_event(40, eid=60, device_id=EDGE.device_id))),
+            "schema_version": "1.2",
+            "event_type": "clock.tick",
+            "source": "edge",
+            "payload": {"due_at": format_utc(T0)},
+        }
+    )
+    _put(store, forged)
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    assert live._sequence == 0
+
+
+# ---------- store.event ----------
+
+
+def test_store_event_returns_the_event_or_none(store: SqliteEventStore) -> None:
+    event = make_event(0)
+    store.receive(event)
+    assert store.event(event.event_id) == event  # en el inbox
+    store.process_inbox()
+    assert store.event(event.event_id) == event
+    assert store.event(event_id(99)) is None
+    with pytest.raises(TypeError):
+        store.event(str(event.event_id))  # type: ignore[arg-type]
+
+
+# ---------- ingesta ----------
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        make_event(0, device_id="sim-edge-01"),
+        make_event(0).model_copy(update={"vehicle_id": "sim-vehicle-99"}),
+        make_event(0).model_copy(update={"tenant_id": "other-tenant"}),
+    ],
+)
+def test_ingest_rejects_events_that_are_not_from_the_vehicle(
+    store: SqliteEventStore, event: GuardianEvent
+) -> None:
+    pipeline = IngestPipeline(store, capacity=4, batch_size=2, edge=EDGE)
+    pipeline.start()
+    try:
+        assert pipeline.offer(event) is False
+        assert pipeline.rejected_foreign == 1
+        assert pipeline.rejected_stopped == 0
+    finally:
+        pipeline.stop()
+    assert store.journal_count() == 0
+
+
+def test_ingest_with_edge_accepts_the_vehicle_sources(store: SqliteEventStore) -> None:
+    pipeline = IngestPipeline(store, capacity=4, batch_size=2, edge=EDGE)
+    pipeline.start()
+    try:
+        assert pipeline.offer(make_event(0)) is True
+    finally:
+        pipeline.stop()
+    assert pipeline.rejected_foreign == 0
+    assert store.inbox_pending() + store.journal_count() == 1
+
+
+# ---------- incident_id ----------
+
+
+def test_a_new_incident_does_not_reuse_a_remembered_id() -> None:
+    panic = InputEvent(event_id(1), "panic.pressed", 0, T0, "simulation", PANIC)
+    base = uuid5(INCIDENT_NAMESPACE, f"{event_id(1)}:R-001")
+    first = uuid5(INCIDENT_NAMESPACE, f"{event_id(1)}:R-001:1")
+    state = GuardianState.initial(
+        security=SecurityState.NORMAL,
+        connectivity=ConnectivityState.ONLINE,
+        power=PowerState.MAIN,
+        health=HealthState.HEALTHY,
+        context=Context(parked=True, maintenance_window=False, driver_authenticated=False),
+        at=T0 - timedelta(seconds=1),
+    )
+    remembered = state.__class__(**{**_fields(state), "closed_ids": (base, first)})
+    (incident,) = reduce(remembered, panic).state.incidents
+    assert incident.incident_id == uuid5(INCIDENT_NAMESPACE, f"{event_id(1)}:R-001:2")
+    (fresh,) = reduce(state, panic).state.incidents
+    assert fresh.incident_id == base
+
+
+def _fields(state: GuardianState) -> dict[str, Any]:
+    return {name: getattr(state, name) for name in state.__dataclass_fields__}
