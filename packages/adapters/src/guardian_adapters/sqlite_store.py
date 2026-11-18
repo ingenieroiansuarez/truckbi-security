@@ -222,6 +222,7 @@ _SQL_EVENT_BY_ID = (
     "SELECT raw, raw_sha256 FROM journal WHERE event_id = ? "
     "UNION ALL SELECT raw, raw_sha256 FROM inbox WHERE event_id = ?"
 )
+_SQL_INBOX_OF_DEVICE = "SELECT raw, raw_sha256 FROM inbox WHERE device_id = ? ORDER BY arrival"
 _SQL_HAS_EVENT = (
     "SELECT 1 FROM journal WHERE event_id = ? UNION ALL SELECT 1 FROM inbox WHERE event_id = ?"
 )
@@ -1291,6 +1292,13 @@ class SqliteEventStore:
             raise TypeError(f"event_id debe ser UUID, no {type(event_id).__name__}")
         rows = self._rows(_SQL_EVENT_BY_ID, (str(event_id), str(event_id)))
         return _decode(bytes(rows[0][0]), str(rows[0][1])) if rows else None
+
+    def inbox_of(self, device_id: str) -> list[GuardianEvent]:
+        """Los eventos de ``device_id`` confirmados en el inbox y todavía no pasados al
+        journal, revalidados: el edge reconoce al arrancar lo suyo que quedó ahí antes de
+        un corte (V5-0011-02)."""
+        rows = self._rows(_SQL_INBOX_OF_DEVICE, (device_id,))
+        return [_decode(bytes(raw), str(digest)) for raw, digest in rows]
 
     def event_json(self, event_id: UUID) -> dict[str, Any] | None:
         """Como ``event``, pero el JSON guardado sin validar el schema (sí la huella): para

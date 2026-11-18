@@ -718,3 +718,72 @@ def test_a_tick_whose_inbox_step_failed_is_not_written_again(
     assert len(ticks) == 1
     assert live.reasons == ()
     assert not [a for a in store.anomalies() if a.device_id == EDGE.device_id]
+
+
+def test_a_derived_id_taken_by_an_aggregated_event_uses_the_next_candidate(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V5-0011-01: un ID que ocupa un evento agregado (que ``event_json`` no ve) está ocupado.
+    base = uuid5(NS_DERIVED, f"{event_id(1)}:0")
+    real = SqliteEventStore.is_aggregated
+    monkeypatch.setattr(
+        SqliteEventStore, "is_aggregated", lambda self, eid: eid == base or real(self, eid)
+    )
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    (written,) = _edge_rows(store)
+    assert written.event_id == uuid5(NS_DERIVED, f"{base}:1")
+    assert live.reasons == ("derived_id_taken",)
+
+
+def test_a_tick_id_taken_by_an_aggregated_event_uses_the_next_candidate(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _suspicious(store)
+    due = live.next_deadline()
+    assert due is not None
+    sequence = live._sequence
+    base = projection._tick_id(EDGE.device_id, EDGE.boot_id, sequence)
+    real = SqliteEventStore.is_aggregated
+    monkeypatch.setattr(
+        SqliteEventStore, "is_aggregated", lambda self, eid: eid == base or real(self, eid)
+    )
+    assert live.tick(due) is True
+    assert live.last_tick is not None
+    assert live.last_tick.event_id == uuid5(NS_TICK, f"{base}:1")
+
+
+def test_an_own_tick_left_in_the_inbox_is_reduced_not_written_again(db: Path) -> None:
+    # V5-0011-02: tras un corte con el tic confirmado en el inbox, no se escribe otro.
+    armed = False
+
+    def crash(point: str) -> None:
+        if armed and point == "after_commit":
+            raise KeyboardInterrupt(point)
+
+    with SqliteEventStore.open(db, boot_id=BOOT, fault_hook=crash) as store:
+        live = _suspicious(store)
+        due = live.next_deadline()
+        assert due is not None
+        tick = live._sequence
+        armed = True
+        with pytest.raises(KeyboardInterrupt):
+            live.tick(due)
+        armed = False
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        assert store.inbox_pending() == 1
+        again = LiveProjection(store, initial=_initial(), edge=EDGE)
+        assert again._sequence == tick + 1
+        assert again.tick(due + timedelta(seconds=1)) is True
+        ticks = [e for e in _edge_rows(store) if e.event_type == "clock.tick"]
+        assert len(ticks) == 1
+        assert again.next_deadline() != due
+
+
+def test_a_foreign_tick_left_in_the_inbox_is_not_taken_as_own(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive(make_event(0, eid=60, device_id=EDGE.device_id, **_QUIET))
+        live = LiveProjection(store, initial=_initial(), edge=EDGE)
+        assert live._tick_unreduced is None
+        assert live._sequence == 0

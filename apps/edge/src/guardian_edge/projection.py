@@ -453,6 +453,12 @@ class LiveProjection:
         self._initial = initial
         # Reinicio: reduce todo lo que ya hay y escribe solo los derivados que faltan.
         self._restarting = True
+        # Un tic propio que quedó confirmado en el inbox antes de un corte ocupa su
+        # secuencia, y su plazo no pide otro tic: ``tick()`` lo pasa al journal y lo reduce
+        # (V5-0011-02).
+        for event in store.inbox_of(edge.device_id):
+            if self._note_own_tick(event):
+                self._tick_unreduced = _instant(event.payload["due_at"])
         self.catch_up()
         self._restarting = False
 
@@ -593,14 +599,16 @@ class LiveProjection:
             self._note_own_tick(entry.event)
             yield entry
 
-    def _note_own_tick(self, event: GuardianEvent) -> None:
+    def _note_own_tick(self, event: GuardianEvent) -> bool:
         # Un ``clock.tick`` que escribió el edge (en este arranque o en otro) ocupa su
-        # secuencia: se reconoce por su ``event_id``.
+        # secuencia: se reconoce por su ``event_id``. Devuelve si es uno propio.
         if event.event_type != _TICK or event.device_id != self._edge.device_id:
-            return
+            return False
         base = _tick_id(event.device_id, event.boot_id, event.sequence)
         if any(event.event_id == _candidate(NS_TICK, base, k) for k in range(_ID_ATTEMPTS)):
             self._sequence = max(self._sequence, event.sequence + 1)
+            return True
+        return False
 
     def tick(self, now: datetime) -> bool:
         """Si el próximo plazo ya venció, escribe un ``clock.tick`` y reduce. Devuelve si
@@ -661,7 +669,7 @@ class LiveProjection:
         base = _tick_id(self._edge.device_id, self._edge.boot_id, sequence)
         for attempt in range(_ID_ATTEMPTS):
             candidate = _candidate(NS_TICK, base, attempt)
-            if not self._store.has_event(candidate):
+            if not self._store.has_event(candidate) and not self._store.is_aggregated(candidate):
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return candidate
@@ -697,6 +705,8 @@ class LiveProjection:
             candidate_id = _candidate(NS_DERIVED, base, attempt)
             candidate = {**envelope, "event_id": str(candidate_id)}
             existing = self._store.event_json(candidate_id)
+            if existing is None and self._store.is_aggregated(candidate_id):
+                continue  # lo ocupa un evento agregado, que ``event_json`` no ve (V5-0011-01)
             if existing is None:
                 if attempt:
                     self._reasons.add("derived_id_taken")

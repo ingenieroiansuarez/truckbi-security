@@ -228,3 +228,14 @@ def test_after_position_does_not_go_back_when_the_last_row_is_deleted(db: Path) 
         store._live().execute("DELETE FROM journal WHERE position = 2")
         store.receive(_panic(0, 900))  # type: ignore[arg-type]
         assert [m.after_position for m in store.p0_conflict_marks()] == [2]
+
+
+def test_inbox_of_lists_a_device_events_still_in_the_inbox(db: Path) -> None:
+    # V5-0011-02: lo de un dispositivo que quedó en el inbox, en orden de llegada.
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        assert store.inbox_of("sim-device-01") == []
+        store.receive_many([make_event(0), make_event(1), make_event(2, device_id="other-01")])
+        assert [e.event_id for e in store.inbox_of("sim-device-01")] == [event_id(1), event_id(2)]
+        assert [e.event_id for e in store.inbox_of("other-01")] == [event_id(3)]
+        store.process_inbox()
+        assert store.inbox_of("sim-device-01") == []

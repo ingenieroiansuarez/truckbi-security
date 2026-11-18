@@ -324,17 +324,6 @@ def test_verif5_pend_is_linear(store: SqliteEventStore, monkeypatch: pytest.Monk
 # ---------------------------------------------------------------- V5-0011-01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V5-0011-01: la variante de V4-0011-02 con el event_id ocupado por un evento "
-    "AGGREGATED (un tamper.detected de una ventana de inundación desbordada) sigue abierta: "
-    "_resolve mira event_json, que no ve los recibos agregados, y da el candidato 0 por "
-    "libre; el store responde CONFLICT (event_id_reused, porque _receive_one sí consulta "
-    "aggregated_receipt), _again vuelve a resolver el mismo candidato 0 y se reintenta 64 "
-    "veces con secuencias nuevas en cada catch_up: el incident.created del pánico no se "
-    "escribe nunca, 64 anomalías propias por catch_up y FAULT permanente, sin necesidad de "
-    "que el store rechace nada",
-)
 def test_v5_0011_01_derived_id_taken_by_an_aggregated_event_is_never_written(
     db: Path,
 ) -> None:
@@ -373,15 +362,6 @@ def test_v5_0011_01_derived_id_taken_by_an_aggregated_event_is_never_written(
 # ---------------------------------------------------------------- V5-0011-02
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V5-0011-02: residual de V4-0011-01 por el camino del reinicio. Un kill -9 "
-    "después del commit del clock.tick (antes de process_inbox) deja el tic en el inbox; "
-    "al arrancar, la proyección toma la secuencia del edge solo de las filas del journal "
-    "(_note_own_tick) y _tick_unreduced se perdió con el proceso, así que el primer tick() "
-    "reusa la secuencia del tic del inbox (anomalía sequence_reused del propio edge) y "
-    "escribe un segundo tic por el mismo plazo",
-)
 def test_v5_0011_02_tick_committed_before_a_crash_is_written_again_on_restart(
     db: Path,
 ) -> None:
