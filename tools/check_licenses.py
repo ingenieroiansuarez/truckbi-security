@@ -1,7 +1,8 @@
 """G17: solo licencias de la lista permitida (QUALITY_GATES §1).
 
 Lee la salida JSON de ``pip-licenses`` por la entrada estándar. Permitidas: MIT, BSD,
-Apache-2.0, ISC, PSF, MPL-2.0. GPL/AGPL/LGPL o cualquier licencia no reconocida fallan
+Apache-2.0, ISC, PSF, MPL-2.0 y MIT-0 (MIT sin atribución; la trae cffi, dependencia de
+cryptography, en el Sprint 4). GPL/AGPL/LGPL o cualquier licencia no reconocida fallan
 (requieren ADR). Los paquetes propios del workspace son ``LicenseRef-Proprietary``.
 """
 
@@ -12,7 +13,7 @@ import re
 import sys
 
 ALLOWED = re.compile(
-    r"^(MIT( License)?|BSD( License)?|BSD-[23]-Clause|Apache-2\.0|Apache Software License|"
+    r"^(MIT( License)?|MIT-0|BSD( License)?|BSD-[23]-Clause|Apache-2\.0|Apache Software License|"
     r"ISC( License)?|PSF-2\.0|Python Software Foundation License|MPL-2\.0|"
     r"Mozilla Public License 2\.0 \(MPL 2\.0\))$"
 )
@@ -20,7 +21,13 @@ COPYLEFT = re.compile(r"GPL|AGPL|LGPL|SSPL|EUPL|CC-BY-SA", re.IGNORECASE)
 # Solo los paquetes del workspace (ADV-0002, observación Info del adversario A/B): un
 # paquete externo que se llame ``guardian-algo`` no hereda la excepción.
 OWN_PACKAGES = frozenset(
-    {"guardian-domain", "guardian-contracts", "guardian-adapters", "guardian-edge"}
+    {
+        "guardian-domain",
+        "guardian-contracts",
+        "guardian-adapters",
+        "guardian-edge",
+        "guardian-mock-cloud",
+    }
 )
 
 
