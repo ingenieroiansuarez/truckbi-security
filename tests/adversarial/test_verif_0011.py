@@ -249,13 +249,6 @@ def _fill_general_space(store: SqliteEventStore) -> None:
             return
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V0011-01: al reiniciar, _sequence se reconstruye en el orden de los pasos; un "
-    "derivado que quedó REFUSED se reescribe con una secuencia que ya usaron derivados "
-    "posteriores del propio edge: cada choque deja una anomalía sequence_reused del edge y "
-    "con 64 choques el derivado no se escribe nunca y la salud queda FAULT",
-)
 def test_v0011_01_restart_rewrites_a_refused_derived_without_colliding_with_its_own(
     tmp_path: Path,
 ) -> None:
@@ -302,12 +295,6 @@ def test_v0011_01_restart_rewrites_a_refused_derived_without_colliding_with_its_
 # ---------------------------------------------------------------- V0011-02
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V0011-02: con LINK_REORDER_WINDOW un connectivity.restored que llega más de 5 "
-    "min tarde se aplica en orden de llegada y tapa una pérdida real posterior sin plazo "
-    "(antes se ignoraba); el residual documentado es 'hasta 5 min'",
-)
 def test_v0011_02_late_restored_older_than_the_window_does_not_hide_a_newer_loss() -> None:
     def ev(n: int, kind: str, payload: dict[str, object], s: float) -> InputEvent:
         return InputEvent(UUID(int=n), kind, n, T0 + timedelta(seconds=s), "teltonika", payload)

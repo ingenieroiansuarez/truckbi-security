@@ -521,3 +521,14 @@ def test_too_many_ticks_in_a_gap_is_an_error(monkeypatch: pytest.MonkeyPatch) ->
     s10 = Path(__file__).resolve().parents[3] / "scenarios" / "S10_door_sensor_stuck_open.json"
     with pytest.raises(RuntimeError, match=r"^demasiados tics en un hueco"):
         run_scenario(load_scenario(s10), replays=1)
+
+
+def test_a_tick_the_store_does_not_accept_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # V0011-03: si ``tick`` no escribe, el runner no atribuye el tic anterior a este plazo.
+    from guardian_contracts import load_scenario
+    from guardian_edge.projection import LiveProjection
+
+    monkeypatch.setattr(LiveProjection, "tick", lambda self, now: False)
+    s10 = Path(__file__).resolve().parents[3] / "scenarios" / "S10_door_sensor_stuck_open.json"
+    with pytest.raises(RuntimeError, match=r"^el store no aceptó el clock\.tick de 20"):
+        run_scenario(load_scenario(s10), replays=1)

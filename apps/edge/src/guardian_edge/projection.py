@@ -507,6 +507,10 @@ class LiveProjection:
         ]
         entries = self._bounded(_journal(self._store, self._cursor.position), last)
         reduced = 0
+        # Los derivados que faltan se escriben al final: así ``_sequence`` ya pasó por todos
+        # los derivados y tics propios del tramo (al reiniciar, los de pasos posteriores a
+        # uno que quedó sin escribir), y no choca con ellos (V0011-01).
+        pending: list[GuardianEvent] = []
         for position, mark_id, event in _ordered(entries, marks, self._edge.vehicle):
             if position is not None:
                 self._cursor.position = position
@@ -517,8 +521,9 @@ class LiveProjection:
             step = reduce(self._committed, event, self._config)
             self._committed = step.state
             self._steps.append(step)
-            self._write(event, step, mark_id)
+            pending.extend(self._derived(event, step, mark_id))
             reduced += 1
+        self._store_derived(pending)
         return reduced
 
     def _bounded(self, entries: Iterator[JournalEntry], last: int) -> Iterator[JournalEntry]:
@@ -597,19 +602,19 @@ class LiveProjection:
 
     # ---------- escritura de derivados ----------
 
-    def _write(self, cause: InputEvent, step: Step, mark_id: int | None) -> None:
+    def _derived(self, cause: InputEvent, step: Step, mark_id: int | None) -> list[GuardianEvent]:
+        """Los derivados del paso que todavía no están en el journal, sin numerar."""
         if not step.decisions:
-            return
+            return []
         envelopes = _derived_envelopes(cause, step, self._edge, 0, mark_id)
         missing = [e for e in (self._resolve(e) for e in envelopes) if e is not None]
         try:
-            events = [validate_event(e) for e in missing]
+            return [validate_event(e) for e in missing]
         except ContractViolation:
             # Un derivado que no cumple el contrato no detiene la reducción: la proyección
             # sigue y la salud lo informa (ADV-0011-03).
             self._reasons.add("derived_invalid")
-            return
-        self._store_derived(events)
+            return []
 
     def _resolve(self, envelope: dict[str, Any]) -> dict[str, Any] | None:
         """El derivado con un ``event_id`` libre, o ``None`` si ya está escrito (una fila
@@ -653,7 +658,9 @@ class LiveProjection:
                 if receipt.status is ReceiptStatus.CONFLICT:
                     queue.append(event)
         if queue:
+            # No se descartan: quedan pendientes como los que el store rechazó (V0011-01).
             self._reasons.add("edge_sequence_exhausted")
+            self._unwritten.extend(queue)
 
     def _retry_unwritten(self) -> None:
         if not self._unwritten:

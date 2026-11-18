@@ -589,14 +589,23 @@ def _settle_door_overflow(run: _Run) -> None:
 LINK_REORDER_WINDOW = timedelta(minutes=5)
 
 
+def _credible_link(seen: datetime, at: datetime, clock: datetime) -> bool:
+    """Si el último evento de un enlace (``seen``) manda sobre uno más viejo (``at``).
+
+    Manda si el atraso cabe en ``LINK_REORDER_WINDOW`` o si ``seen`` no está adelantado al
+    reloj de reglas por más de esa ventana. Uno fechado en el futuro no congela el enlace
+    (ADV-0011-06, -54), y uno real no lo tapa un reintento muy atrasado (V0011-02).
+    """
+    return seen - LINK_REORDER_WINDOW <= at or seen <= clock + LINK_REORDER_WINDOW
+
+
 def _connectivity(run: _Run) -> None:
     link = _str(run.event.payload, "link")
     seen = dict(run.state.link_seen)
     at = run.event.occurred_at
-    if link in seen and seen[link] - LINK_REORDER_WINDOW <= at < seen[link]:
+    if link in seen and at < seen[link] and _credible_link(seen[link], at, run.state.clock):
         # Llegó tarde y es más viejo que el último del mismo enlace (fuera de orden en
-        # vivo, ADR-0017): no cambia nada. Solo dentro de ``LINK_REORDER_WINDOW``: un
-        # evento fechado en el futuro no congela el enlace para siempre (ADV-0011-06).
+        # vivo, ADR-0017): no cambia nada.
         return
     seen.pop(link, None)
     kept = list(seen.items())[-(STATE_COLLECTION_LIMIT - 1) :]

@@ -902,3 +902,31 @@ def test_fault_cap_drops_the_open_door_of_an_evicted_sensor_reopened_late() -> N
     assert {d.sensor_id for d in s.doors_open} == {*others[1:], "c"}
     step = reduce(s, motion(True, 440))
     assert not any(isinstance(d, SensorFaultDetected) for d in step.decisions)
+
+
+def _link(kind: str, at: float) -> InputEvent:
+    return ev(kind, {"link": "cellular", "signal_dbm": None}, at=at)
+
+
+def test_a_very_late_link_event_does_not_hide_a_newer_loss() -> None:
+    # V0011-02: el último no está adelantado al reloj de reglas, así que manda aunque el
+    # atrasado lo sea por más de LINK_REORDER_WINDOW.
+    s = run(start(), ev("ignition.changed", {"ignition_on": True}, at=1000)).state
+    s = run(
+        s, _link("connectivity.cellular_lost", 1000), _link("connectivity.restored", 1000 - 301)
+    ).state
+    assert s.lost_links == ("cellular",)
+
+
+def test_a_link_event_ahead_of_the_clock_rules_only_inside_the_window() -> None:
+    # ADV-0011-06, -54: el reloj de reglas sigue en T0; un `restored` adelantado no tapa
+    # una pérdida más vieja por más de la ventana, y sí una que cabe en ella.
+    ahead = run(start(), _link("connectivity.restored", 1000))
+    inside = run(ahead.state, _link("connectivity.cellular_lost", 1000 - 300))
+    assert inside.state.lost_links == ()
+    assert inside.decisions == ()
+    outside = run(ahead.state, _link("connectivity.cellular_lost", 1000 - 301))
+    assert outside.state.lost_links == ("cellular",)
+    # Al borde: adelantado justo la ventana todavía manda.
+    edge = run(start(), _link("connectivity.restored", 300))
+    assert run(edge.state, _link("connectivity.cellular_lost", 0)).state.lost_links == ()

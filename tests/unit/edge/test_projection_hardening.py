@@ -479,3 +479,21 @@ def test_event_json_of_a_row_that_is_not_an_object(store: SqliteEventStore) -> N
     )
     with pytest.raises(JournalCorrupted, match="contrato"):
         store.event_json(event.event_id)
+
+
+def test_derived_left_by_taken_sequences_stay_unwritten(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V0011-01: lo que no entra por secuencias agotadas no se descarta.
+    monkeypatch.setattr(projection, "_SEQUENCE_ATTEMPTS", 1)
+    _put(store, make_event(0, eid=50, device_id=EDGE.device_id, **_QUIET))
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    live._sequence = 0
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    assert live.reasons == ("edge_sequence_exhausted",)
+    assert live.unwritten == 1
+    monkeypatch.setattr(projection, "_SEQUENCE_ATTEMPTS", 64)
+    live.catch_up()
+    assert live.unwritten == 0
+    assert _edge_rows(store)[-1].event_type == "security.state_changed"

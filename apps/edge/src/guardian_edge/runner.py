@@ -277,7 +277,9 @@ class _Run:
             due = live.next_deadline()
             if due is None or due >= before:
                 return
-            live.tick(due)  # el plazo ya venció: siempre escribe
+            if not live.tick(due):
+                # El plazo ya venció: solo falla si el store no aceptó el tic (V0011-03).
+                raise RuntimeError(f"el store no aceptó el clock.tick de {due.isoformat()}")
             tick = cast(GuardianEvent, live.last_tick)
             self.at_seconds[tick.event_id] = (due - self.start).total_seconds()
         raise RuntimeError("demasiados tics en un hueco: el reducer no quita sus plazos")
