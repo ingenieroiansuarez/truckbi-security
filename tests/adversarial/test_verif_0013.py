@@ -63,12 +63,6 @@ def _statuses(reply: kit.Reply) -> list[tuple[str, str | None, str | None]]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V-0013-01: con un held_version en el outbox, una fila del journal que no es JSON "
-    "hace fallar json_each en _SQL_PENDING: StoreError en cada llamada, la fila no queda "
-    "held_invalid y nada más sale (ni el pánico)",
-)
 @pytest.mark.parametrize("raw", [b'{"truncated', b"\xff\xfe{}"], ids=["json", "utf8"])
 def test_v_0013_01_unparseable_row_with_a_held_version_does_not_block_the_outbox(
     store: SqliteEventStore, tmp_path: Path, raw: bytes
@@ -102,11 +96,6 @@ def test_v_0013_01_unparseable_row_with_a_held_version_does_not_block_the_outbox
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V-0013-02: security.state_changed a SUSPICIOUS o NORMAL con causas que no "
-    "existen o son de otro vehículo queda accepted: la traza se rompe en la nube",
-)
 @pytest.mark.parametrize(
     ("step", "cause"),
     [
@@ -148,12 +137,6 @@ def test_v_0013_02_security_change_with_unresolvable_causes_is_rejected(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V-0013-03: la nube acepta salir de INCIDENT sin acción del operador por "
-    "security.state_changed INCIDENT->RECOVERY (R-007) o por un incident.updated con status "
-    "open y security_state RECOVERY/NORMAL",
-)
 @pytest.mark.parametrize(
     "via", ["state_changed_r007", "updated_open_recovery", "updated_open_normal"]
 )

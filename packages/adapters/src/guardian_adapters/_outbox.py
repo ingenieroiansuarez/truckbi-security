@@ -55,15 +55,19 @@ _SQL_ENQUEUE_LAST = (
     "SELECT position, event_id, 'pending' FROM journal WHERE position = last_insert_rowid()"
 )
 # Un derivado que cita una fuente retenida por versión espera ``pending`` sin salir: la nube
-# no tiene esa fuente y lo rechazaría ``missing_source`` (ADV-0013-02).
+# no tiene esa fuente y lo rechazaría ``missing_source`` (ADV-0013-02). Una fila que no es
+# JSON no se mira (``json_each`` fallaría): sale a ``outbox_batch``, que la retiene como
+# ``journal_corrupted`` (V-0013-01).
 _SQL_PENDING = (
     "SELECT o.position, o.event_id, j.raw, j.raw_sha256 FROM outbox AS o "
     "JOIN journal AS j ON j.position = o.position "
     "WHERE o.state = 'pending' "
-    "AND NOT EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
-    "AND NOT EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    "AND CASE WHEN json_valid(CAST(j.raw AS TEXT)) THEN NOT EXISTS ("
+    "SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') ELSE 1 END "
+    "AND CASE WHEN json_valid(CAST(j.raw AS TEXT)) THEN NOT EXISTS ("
+    "SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') ELSE 1 END "
     "ORDER BY o.position LIMIT ?"
 )
 _SQL_MARK_SYNCED = (
@@ -73,11 +77,12 @@ _SQL_MARK_SYNCED = (
 _SQL_HOLD = "UPDATE outbox SET state = ?, reason = ? WHERE event_id = ? AND state = 'pending'"
 _SQL_WAITS_FOR_VERSION = (
     "SELECT 1 FROM outbox AS o JOIN journal AS j ON j.position = o.position "
-    "WHERE o.event_id = ? AND ("
+    "WHERE o.event_id = ? AND CASE WHEN json_valid(CAST(j.raw AS TEXT)) THEN ("
     "EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
     " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
     "OR EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version'))"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version')) "
+    "ELSE 0 END"
 )
 _SQL_HELD_VERSION = (
     "SELECT o.position, j.raw FROM outbox AS o JOIN journal AS j ON j.position = o.position "

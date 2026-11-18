@@ -396,3 +396,15 @@ def test_a_foreign_identity_in_a_duplicate_key_is_forbidden(duplicate: bytes) ->
 def test_identity_that_is_not_text_is_left_to_the_contract() -> None:
     raw = json.dumps(_event(tenant_id=3)).encode()
     _ingest.authorize(_ingest.split_envelope(b'{"events":[' + raw + b"]}"), _record())
+
+
+def test_leaving_alert_needs_the_operator_and_escalating_from_it_does_not(
+    store: CloudStore,
+) -> None:
+    door = _source(1, "door.opened", DOOR)
+    calm = _change(2, [door["event_id"]], dimension="security", to_state="NORMAL")
+    calm["payload"]["from_state"] = "ALERT"
+    worse = _change(3, [door["event_id"]], dimension="security", to_state="INCIDENT")
+    worse["payload"]["from_state"] = "ALERT"
+    acks = _ingest_all(store, [door, calm, worse])
+    assert [a.get("reason") for a in acks] == [None, "close_not_supported", None]

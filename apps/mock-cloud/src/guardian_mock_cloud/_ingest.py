@@ -33,6 +33,8 @@ _ESCALATED = frozenset({"ALERT", "INCIDENT"})
 # Estados del incidente que solo alcanza una acción firmada del operador (ADR-0010 regla 5,
 # R-007/R-008). Esa acción llega en el PR C; hasta entonces la nube no los acepta.
 _OPERATOR_ONLY = frozenset({"recovery", "closed"})
+_OPERATOR_HELD = frozenset({"ALERT", "INCIDENT", "RECOVERY"})
+_CALM = frozenset({"RECOVERY", "NORMAL"})
 _IDENTITY = ("tenant_id", "vehicle_id", "device_id")
 
 
@@ -224,16 +226,25 @@ def _check_rules(event: GuardianEvent, batch: Batch, *, simulation: bool) -> Non
             raise _RejectedError("invalid", "bbox_inverted")
     if event.event_type in _INCIDENTS:
         _check_incident(event, payload, batch)
-    elif (
-        event.event_type == "security.state_changed"
-        and payload["dimension"] == "security"
-        and payload["to_state"] in _ESCALATED
-    ):
-        _check_evidence(event, [UUID(c) for c in payload["cause_event_ids"]], batch)
+    elif event.event_type == "security.state_changed" and payload["dimension"] == "security":
+        _check_security_change(event, payload, batch)
+
+
+def _check_security_change(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
+    """Todo cambio de seguridad se rastrea hasta causas del vehículo (INV-03, V-0013-02); una
+    escalada necesita evidencia de la lista cerrada (INV-02); salir de ALERT, INCIDENT o
+    RECOVERY solo lo hace la acción del operador, que llega en el PR C (V-0013-03)."""
+    if payload["from_state"] in _OPERATOR_HELD and payload["to_state"] in _CALM:
+        raise _RejectedError("invalid", "close_not_supported")
+    causes = [UUID(c) for c in payload["cause_event_ids"]]
+    if payload["to_state"] in _ESCALATED:
+        _check_evidence(event, causes, batch)
+    else:
+        _resolve(event, causes, batch)
 
 
 def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
-    if payload["status"] in _OPERATOR_ONLY:
+    if payload["status"] in _OPERATOR_ONLY or payload["security_state"] in _CALM:
         # El cierre y su primer paso exigen la acción firmada del operador (ADR-0010 regla 5,
         # ADV-0013-53), que llega en el PR C.
         raise _RejectedError("invalid", "close_not_supported")
@@ -248,11 +259,16 @@ def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Bat
 def _check_evidence(event: GuardianEvent, refs: Sequence[UUID], batch: Batch) -> None:
     """Cada fuente existe y es del mismo vehículo (ADV-0013-55); al menos una es de la lista
     cerrada de evidencia (INV-02)."""
+    if not any(t in EVIDENCE_TYPES for t in _resolve(event, refs, batch)):
+        raise _RejectedError("invalid", "inv02_weak_sources")
+
+
+def _resolve(event: GuardianEvent, refs: Sequence[UUID], batch: Batch) -> list[str]:
+    """El tipo de cada referencia; ``missing_source`` si no existe o es de otro vehículo."""
     types = []
     for ref in refs:
         found = batch.find(ref)
         if found is None or found.vehicle_id != event.vehicle_id:
             raise _RejectedError("invalid", "missing_source")
         types.append(found.event_type)
-    if not any(t in EVIDENCE_TYPES for t in types):
-        raise _RejectedError("invalid", "inv02_weak_sources")
+    return types
