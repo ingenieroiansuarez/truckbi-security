@@ -28,6 +28,7 @@ _SCHEMA = (
     " position INTEGER PRIMARY KEY,"
     " tenant_id TEXT NOT NULL,"
     " event_id TEXT NOT NULL,"
+    " vehicle_id TEXT NOT NULL,"
     " device_id TEXT NOT NULL,"
     " boot_id TEXT NOT NULL,"
     " sequence INTEGER NOT NULL,"
@@ -63,6 +64,7 @@ class Stored:
 
     canonical: bytes
     event_type: str
+    vehicle_id: str
 
 
 class CloudStore:
@@ -161,10 +163,11 @@ class Batch:
 
     def find(self, event_id: UUID) -> Stored | None:
         row = self._conn.execute(
-            "SELECT canonical, event_type FROM events WHERE tenant_id = ? AND event_id = ?",
+            "SELECT canonical, event_type, vehicle_id FROM events"
+            " WHERE tenant_id = ? AND event_id = ?",
             (self._tenant, str(event_id)),
         ).fetchone()
-        return None if row is None else Stored(bytes(row[0]), str(row[1]))
+        return None if row is None else Stored(bytes(row[0]), str(row[1]), str(row[2]))
 
     def sequence_taken(self, event: GuardianEvent) -> bool:
         row = self._conn.execute(
@@ -176,11 +179,12 @@ class Batch:
 
     def add(self, event: GuardianEvent) -> None:
         self._conn.execute(
-            "INSERT INTO events (tenant_id, event_id, device_id, boot_id, sequence, event_type,"
-            " canonical) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO events (tenant_id, event_id, vehicle_id, device_id, boot_id, sequence,"
+            " event_type, canonical) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 self._tenant,
                 str(event.event_id),
+                event.vehicle_id,
                 event.device_id,
                 str(event.boot_id),
                 event.sequence,

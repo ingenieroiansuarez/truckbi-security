@@ -46,21 +46,39 @@ _VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
 # Código del ACK ``rejected`` de la nube → estado retenido (PROTOCOLO_EVENTOS §3.5).
 HOLD_CODES = {"invalid": "held_invalid", "unsupported_version": "held_version"}
 COMPACTED_UNSYNCED = "outbox_compacted_unsynced"
+# Motivo con que la nube rechaza un derivado cuya fuente no tiene (PROTOCOLO_EVENTOS §3.5).
+MISSING_SOURCE = "missing_source"
+JOURNAL_CORRUPTED = "journal_corrupted"
 
 _SQL_ENQUEUE_LAST = (
     "INSERT INTO outbox (position, event_id, state) "
     "SELECT position, event_id, 'pending' FROM journal WHERE position = last_insert_rowid()"
 )
+# Un derivado que cita una fuente retenida por versión espera ``pending`` sin salir: la nube
+# no tiene esa fuente y lo rechazaría ``missing_source`` (ADV-0013-02).
 _SQL_PENDING = (
     "SELECT o.position, o.event_id, j.raw, j.raw_sha256 FROM outbox AS o "
     "JOIN journal AS j ON j.position = o.position "
-    "WHERE o.state = 'pending' ORDER BY o.position LIMIT ?"
+    "WHERE o.state = 'pending' "
+    "AND NOT EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    "AND NOT EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    "ORDER BY o.position LIMIT ?"
 )
 _SQL_MARK_SYNCED = (
     "UPDATE outbox SET state = 'synced', reason = NULL "
-    "WHERE event_id IN (SELECT value FROM json_each(?)) AND state != 'synced'"
+    "WHERE event_id IN (SELECT value FROM json_each(?)) AND state = 'pending'"
 )
 _SQL_HOLD = "UPDATE outbox SET state = ?, reason = ? WHERE event_id = ? AND state = 'pending'"
+_SQL_RAW_OF = (
+    "SELECT j.raw FROM outbox AS o JOIN journal AS j ON j.position = o.position "
+    "WHERE o.event_id = ?"
+)
+_SQL_HELD_AMONG = (
+    "SELECT 1 FROM outbox WHERE state = 'held_version' "
+    "AND event_id IN (SELECT value FROM json_each(?)) LIMIT 1"
+)
 _SQL_HELD_VERSION = (
     "SELECT o.position, j.raw FROM outbox AS o JOIN journal AS j ON j.position = o.position "
     "WHERE o.state = 'held_version' ORDER BY o.position"
@@ -126,7 +144,31 @@ def mark_synced(conn: Connection, event_ids: Iterable[UUID]) -> None:
 
 
 def hold(conn: Connection, event_id: UUID, reason: str, code: str) -> None:
+    if code == "invalid" and reason == MISSING_SOURCE and _waits_for_version(conn, event_id):
+        # La fuente que la nube no encuentra está retenida por versión (en el mismo lote):
+        # el derivado sigue ``pending`` y no sale hasta que ``release_version`` la suelte
+        # (ADV-0013-02, PROTOCOLO_EVENTOS §3.5).
+        return
     conn.execute(_SQL_HOLD, (HOLD_CODES[code], reason, str(event_id)))
+
+
+def _waits_for_version(conn: Connection, event_id: UUID) -> bool:
+    row = conn.execute(_SQL_RAW_OF, (str(event_id),)).fetchone()
+    if row is None:
+        return False
+    payload = json.loads(bytes(row[0])).get("payload")
+    if not isinstance(payload, dict):
+        return False
+    refs = [
+        str(r)
+        for key in ("source_event_ids", "cause_event_ids")
+        if isinstance(payload.get(key), list)
+        for r in payload[key]
+    ]
+    if not refs:
+        return False
+    held = conn.execute(_SQL_HELD_AMONG, (json.dumps(refs),)).fetchone()
+    return held is not None
 
 
 def release_version(conn: Connection, max_minor: int) -> None:
@@ -171,3 +213,8 @@ def drop(conn: Connection, position: int) -> None:
     row = conn.execute(_SQL_DROP, (position,)).fetchone()
     if row is not None and str(row[0]) != "synced":
         conn.execute(_SQL_ADD_TOTAL, (COMPACTED_UNSYNCED,))
+
+
+def hold_corrupted(conn: Connection, event_id: str) -> None:
+    """Retiene la entrada de una fila del journal que no pasa su huella o su contrato."""
+    conn.execute(_SQL_HOLD, ("held_invalid", JOURNAL_CORRUPTED, event_id))

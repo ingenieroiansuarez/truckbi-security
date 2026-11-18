@@ -15,10 +15,11 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from guardian_adapters.cloud import ACK_CODES, Ack, BatchResponse, TransportError
+from guardian_adapters.cloud import ACK_CODES, Ack, BatchResponse, RouteDenied, TransportError
 from guardian_adapters.sqlite_store import (
     OUTBOX_BATCH_BYTES,
     OUTBOX_BATCH_LIMIT,
+    JournalCorrupted,
     OutboxItem,
 )
 
@@ -63,6 +64,7 @@ class SyncResult:
     next_attempt_at: datetime
     sync_unauthorized: bool = False
     protocol_error: bool = False
+    route_denied: bool = False
 
 
 class SyncClient:
@@ -76,23 +78,42 @@ class SyncClient:
         self._failures = 0
         self._next: datetime | None = None
         self._unauthorized = False
+        self._route_denied = False
 
     def run_once(self, now: datetime) -> SyncResult:
-        if self._next is not None and now < self._next:
-            return SyncResult((), (), self._next, self._unauthorized)
-        items = self._store.outbox_batch(self._policy.batch_limit, self._policy.max_batch_bytes)
+        if self._next is not None and self._waiting(now, self._next):
+            return SyncResult((), (), self._next, self._unauthorized, False, self._route_denied)
+        try:
+            items = self._store.outbox_batch(self._policy.batch_limit, self._policy.max_batch_bytes)
+        except JournalCorrupted:
+            # La fila dañada ya quedó retenida para revisión humana (ADV-0013-03).
+            return self._done(now, (), (), self._backoff(), protocol_error=False)
         if not items:
             return self._done(now, (), (), None, protocol_error=False)
+        return self._transmit(now, items)
+
+    def _transmit(self, now: datetime, items: Sequence[OutboxItem]) -> SyncResult:
         sent = tuple(event_id for _, event_id, _ in items)
         try:
             response = self._transport.send_batch([data for _, _, data in items])
         except TransportError:
             return self._done(now, sent, (), self._backoff(), protocol_error=False)
+        except RouteDenied:
+            # La lista negativa frenó la ruta antes de conectar (R27): no se arregla
+            # reintentando; queda pending y se avisa en la salud (ADV-0013-57).
+            self._failures += 1
+            self._route_denied = True
+            return self._done(now, sent, (), self._policy.max_backoff_s, protocol_error=False)
         if response.status != 200:
             return self._done(now, sent, (), self._wait_after(response), protocol_error=False)
         acks = tuple(response.acks)
         complete = self._apply(sent, acks)
         return self._done(now, sent, acks, None if complete else self._backoff(), not complete)
+
+    def _waiting(self, now: datetime, next_at: datetime) -> bool:
+        """Si todavía no toca intentar. Nunca más que ``max_backoff_s``: si el reloj se
+        corrige hacia atrás, la espera calculada con la hora vieja no vale (ADV-0013-05)."""
+        return now < next_at and next_at - now <= timedelta(seconds=self._policy.max_backoff_s)
 
     def _wait_after(self, response: BatchResponse) -> float:
         """La espera tras una respuesta que no es 200 (§4.3)."""
@@ -147,7 +168,10 @@ class SyncClient:
         if wait_s is None:
             self._failures = 0
             self._unauthorized = False
+            self._route_denied = False
             self._next = now
         else:
             self._next = now + timedelta(seconds=wait_s)
-        return SyncResult(sent, acks, self._next, self._unauthorized, protocol_error)
+        return SyncResult(
+            sent, acks, self._next, self._unauthorized, protocol_error, self._route_denied
+        )

@@ -194,11 +194,6 @@ def _incident(sequence: int, eid: int, source: UUID) -> GuardianEvent:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-02: una fuente held_version deja a su incidente held_invalid "
-    "(missing_source) para siempre; release_version no lo recupera",
-)
 def test_adv_0013_02_held_version_source_does_not_lose_its_incident(
     store: SqliteEventStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -271,10 +266,6 @@ def test_adv_0013_03_one_corrupt_row_does_not_block_the_outbox(
 # ---------------------------------------------------------------- ADV-0013-04
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-04: mark_synced pasa un held_invalid a synced y lo saca de revisión humana",
-)
 def test_adv_0013_04_mark_synced_does_not_clear_held_invalid(store: SqliteEventStore) -> None:
     event = make_event(0, event_type="ignition.changed", payload={"ignition_on": True})
     store.receive(event)
@@ -315,11 +306,6 @@ class _CountingCloud:
         return BatchResponse(self.statuses.pop(0))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-05: tras corregirse un reloj adelantado (el 401 de ADR-0018), "
-    "next_attempt_at queda en el futuro viejo y el cliente no reintenta en años",
-)
 def test_adv_0013_05_clock_correction_does_not_stall_sync() -> None:
     cloud = _CountingCloud(401, 500)
     sync = SyncClient(_FakeOutbox(), cloud, SyncPolicy(), random.Random(1))  # noqa: S311 - determinista

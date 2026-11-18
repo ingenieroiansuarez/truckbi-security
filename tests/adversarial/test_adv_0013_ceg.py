@@ -153,11 +153,6 @@ CONNECTIVITY_CHANGE = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-51: INV-02 en la nube acepta incidentes sostenidos solo por consecuencias "
-    "de la pérdida de enlace (sensor_fault missing, clock.tick, cambio de conectividad)",
-)
 @pytest.mark.parametrize(
     "weak",
     ["sensor_fault_missing", "lost_plus_sensor_missing", "lost_plus_tick", "lost_plus_change"],
@@ -187,11 +182,6 @@ def test_incident_backed_only_by_signal_loss_consequences_is_rejected(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-52: la nube acepta security.state_changed a ALERT/INCIDENT causado solo "
-    "por conectividad (INV-02 'ni en la nube')",
-)
 @pytest.mark.parametrize("to_state", ["ALERT", "INCIDENT"])
 def test_security_escalation_caused_only_by_signal_loss_is_rejected(
     cloud: kit.Cloud, fa: kit.EventFactory, to_state: str
@@ -212,11 +202,6 @@ def test_security_escalation_caused_only_by_signal_loss_is_rejected(
     assert acks[1][0] == "rejected", acks
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-52: la nube acepta security.state_changed con cause_event_ids que no "
-    "existen (traza rota, INV-03 en la nube)",
-)
 def test_state_change_with_unknown_causes_is_rejected(
     cloud: kit.Cloud, fa: kit.EventFactory
 ) -> None:
@@ -241,11 +226,6 @@ def test_state_change_with_unknown_causes_is_rejected(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-53: la nube acepta incident.updated a recovery (el cierre R-007) sin "
-    "acción de operador verificada",
-)
 @pytest.mark.parametrize("by", ["rule", "unknown_action"])
 def test_incident_moved_to_recovery_without_verified_operator_action_is_rejected(
     cloud: kit.Cloud, fa: kit.EventFactory, by: str
@@ -315,11 +295,6 @@ def _uuid(text: str) -> Any:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-55: un incidente del vehículo 01 se sostiene con un evento del vehículo 03 "
-    "y pasa INV-02 en la nube",
-)
 def test_incident_sources_must_belong_to_the_same_vehicle(cloud: kit.Cloud) -> None:
     f1 = kit.EventFactory(cloud.creds["a"], base=1)
     f3 = kit.EventFactory(cloud.creds["a3"], base=3)
@@ -338,11 +313,6 @@ def test_incident_sources_must_belong_to_the_same_vehicle(cloud: kit.Cloud) -> N
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-56: con un httpx.Client que sigue redirecciones, una 307 de la nube saca "
-    "una petición a una ruta de la lista negativa sin pasar por el puerto",
-)
 def test_outbound_port_never_follows_a_redirect_to_a_denied_route() -> None:
     seen: list[str] = []
 
@@ -369,12 +339,6 @@ def test_outbound_port_never_follows_a_redirect_to_a_denied_route() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=RouteDenied,
-    reason="ADV-0013-57: un device_id válido con 'lock' (R27) hace que run_once lance "
-    "RouteDenied en vez de devolver un resultado con espera y salud",
-)
 def test_sync_client_reports_a_denied_route_instead_of_raising(tmp_path: Path) -> None:
     device = "sim-clock-01"  # válido según el patrón ``id`` del schema
     private, _ = keypair()
@@ -397,11 +361,6 @@ def test_sync_client_reports_a_denied_route_instead_of_raising(tmp_path: Path) -
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-58: un evento con tenant_id duplicado (uno ajeno) no da 403 de lote "
-    "entero: la lectura permisiva se queda con la última clave",
-)
 def test_event_naming_a_foreign_tenant_in_a_duplicate_key_rejects_the_batch(
     cloud: kit.Cloud, fa: kit.EventFactory
 ) -> None:

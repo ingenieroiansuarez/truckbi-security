@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
+from guardian_domain.rules import EVIDENCE_TYPES
 from guardian_mock_cloud._auth import DeviceRecord
 from guardian_mock_cloud._store import Batch
 
@@ -24,15 +25,15 @@ MAX_EVENTS = 500
 _WHITESPACE = " \t\n\r"
 VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
 _INCIDENTS = frozenset({"incident.created", "incident.updated"})
-# INV-02 en la nube: estas fuentes solas nunca sostienen un incidente.
-_WEAK_SOURCES = frozenset(
-    {
-        "connectivity.cellular_lost",
-        "connectivity.gnss_lost",
-        "connectivity.restored",
-        "device.heartbeat",
-    }
-)
+# INV-02 en la nube (ADR-0010 regla 2): un incidente o una escalada a ALERT/INCIDENT necesita
+# al menos una fuente de la lista cerrada de evidencia; lo que es consecuencia de la pérdida
+# de enlace (connectivity.*, latidos, sensor_fault missing, ticks, cambios de estado) nunca
+# basta (ADV-0013-51/52). Es la misma lista del reducer, no una copia.
+_ESCALATED = frozenset({"ALERT", "INCIDENT"})
+# Estados del incidente que solo alcanza una acción firmada del operador (ADR-0010 regla 5,
+# R-007/R-008). Esa acción llega en el PR C; hasta entonces la nube no los acepta.
+_OPERATOR_ONLY = frozenset({"recovery", "closed"})
+_IDENTITY = ("tenant_id", "vehicle_id", "device_id")
 
 
 class BadEnvelopeError(Exception):
@@ -104,19 +105,30 @@ def _expect(text: str, i: int, char: str) -> None:
 
 
 def authorize(items: Sequence[Item], record: DeviceRecord) -> None:
-    """ADR-0018: tenant, vehículo y dispositivo de cada evento deben ser de la credencial."""
+    """ADR-0018: tenant, vehículo y dispositivo de cada evento deben ser de la credencial.
+
+    Se miran todas las apariciones de cada clave de identidad, no solo la última que se
+    queda la lectura permisiva: una clave duplicada que nombra a otro es 403 (ADV-0013-58).
+    """
     for item in items:
         if not isinstance(item.loose, dict):
             continue
-        tenant = item.loose.get("tenant_id")
-        vehicle = item.loose.get("vehicle_id")
-        device = item.loose.get("device_id")
-        if (
-            (isinstance(tenant, str) and tenant != record.tenant_id)
-            or (isinstance(vehicle, str) and vehicle != record.vehicle_id)
-            or (isinstance(device, str) and device not in record.authorized_device_ids)
-        ):
-            raise ForbiddenError
+        for key, value in _top_level_pairs(item.data):
+            if key in _IDENTITY and isinstance(value, str) and not _owns(record, key, value):
+                raise ForbiddenError
+
+
+def _top_level_pairs(data: bytes) -> list[tuple[str, Any]]:
+    pairs: list[tuple[str, Any]] = json.loads(data, object_pairs_hook=list)
+    return pairs
+
+
+def _owns(record: DeviceRecord, key: str, value: str) -> bool:
+    if key == "tenant_id":
+        return value == record.tenant_id
+    if key == "vehicle_id":
+        return value == record.vehicle_id
+    return value in record.authorized_device_ids
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,22 +224,35 @@ def _check_rules(event: GuardianEvent, batch: Batch, *, simulation: bool) -> Non
             raise _RejectedError("invalid", "bbox_inverted")
     if event.event_type in _INCIDENTS:
         _check_incident(event, payload, batch)
+    elif (
+        event.event_type == "security.state_changed"
+        and payload["dimension"] == "security"
+        and payload["to_state"] in _ESCALATED
+    ):
+        _check_evidence(event, [UUID(c) for c in payload["cause_event_ids"]], batch)
 
 
 def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
-    if payload["status"] == "closed":
-        # El cierre exige la acción firmada del operador (ADR-0010), que llega en el PR C.
+    if payload["status"] in _OPERATOR_ONLY:
+        # El cierre y su primer paso exigen la acción firmada del operador (ADR-0010 regla 5,
+        # ADV-0013-53), que llega en el PR C.
         raise _RejectedError("invalid", "close_not_supported")
     sources = [UUID(s) for s in payload["source_event_ids"]]
     if event.event_id in sources:
         raise _RejectedError("invalid", "self_source")
     if event.causation_id is None or event.causation_id not in sources:
         raise _RejectedError("invalid", "causation_not_in_sources")
+    _check_evidence(event, sources, batch)
+
+
+def _check_evidence(event: GuardianEvent, refs: Sequence[UUID], batch: Batch) -> None:
+    """Cada fuente existe y es del mismo vehículo (ADV-0013-55); al menos una es de la lista
+    cerrada de evidencia (INV-02)."""
     types = []
-    for source in sources:
-        found = batch.find(source)
-        if found is None:
+    for ref in refs:
+        found = batch.find(ref)
+        if found is None or found.vehicle_id != event.vehicle_id:
             raise _RejectedError("invalid", "missing_source")
         types.append(found.event_type)
-    if all(t in _WEAK_SOURCES for t in types):
+    if not any(t in EVIDENCE_TYPES for t in types):
         raise _RejectedError("invalid", "inv02_weak_sources")

@@ -30,6 +30,7 @@ lo use como evidencia y marque ``DEGRADED`` (ADV-0003-58, decisión de ian).
 from __future__ import annotations
 
 import fcntl
+import functools
 import hashlib
 import json
 import sqlite3
@@ -1405,19 +1406,24 @@ class SqliteEventStore:
     def outbox_batch(
         self, limit: int = OUTBOX_BATCH_LIMIT, max_bytes: int = OUTBOX_BATCH_BYTES
     ) -> list[OutboxItem]:
-        """Los pendientes más viejos, en orden de ``position``: a lo sumo ``limit`` y, en
+        """Los pendientes más viejos, en orden de ``position`` (sin los derivados que esperan a
+        una fuente ``held_version``, ADV-0013-02): a lo sumo ``limit`` y, en
         bytes guardados, a lo sumo ``max_bytes``, salvo un evento que solo no cabe, que sale
-        solo en su lote. Los bytes se revalidan con su huella y su contrato (un byte cambiado
-        es ``JournalCorrupted``). Solo lee."""
+        solo en su lote. Los bytes se revalidan con su huella y su contrato: una fila dañada
+        nunca sale a la nube; queda ``held_invalid`` con motivo ``journal_corrupted`` (para
+        revisión humana, sin tapar a las que siguen en la próxima llamada) y la llamada es
+        ``JournalCorrupted`` (ADV-0013-03). Fuera de eso solo lee."""
         _positive("limit", limit)
         _positive("max_bytes", max_bytes)
         rows = self._read(lambda c: _outbox.pending_rows(c, limit))
         items: list[OutboxItem] = []
         total = 0
         for position, event_id, raw, digest in rows:
-            event = _decode(raw, digest)
-            if str(event.event_id) != event_id:
-                raise JournalCorrupted("una fila no coincide con su evento")
+            try:
+                event = _decode_row(raw, digest, event_id)
+            except JournalCorrupted:
+                self._write(functools.partial(_outbox.hold_corrupted, event_id=event_id))
+                raise
             if items and total + len(raw) > max_bytes:
                 break
             items.append(OutboxItem(position, event.event_id, raw))
@@ -1434,7 +1440,9 @@ class SqliteEventStore:
 
     def hold(self, event_id: UUID, reason: str, code: str) -> None:
         """Retiene un pendiente que la nube rechazó: ``invalid`` (nunca se reintenta; queda
-        para revisión humana) o ``unsupported_version`` (vuelve con ``release_version``)."""
+        para revisión humana) o ``unsupported_version`` (vuelve con ``release_version``). Un
+        ``invalid``/``missing_source`` cuya fuente está ``held_version`` sigue ``pending`` y
+        no sale hasta que se suelte la fuente (ADV-0013-02)."""
         _uuid(event_id)
         if not isinstance(reason, str):
             raise TypeError("reason debe ser texto")
@@ -1742,6 +1750,13 @@ def _verify_chain(reader: sqlite3.Connection) -> None:
         count, chain = count + beats, after
     if (count, chain) != expected:
         raise JournalCorrupted("la cadena del journal no coincide")
+
+
+def _decode_row(raw: bytes, digest: str, event_id: str) -> GuardianEvent:
+    event = _decode(raw, digest)
+    if str(event.event_id) != event_id:
+        raise JournalCorrupted("una fila no coincide con su evento")
+    return event
 
 
 def _decode(raw: bytes, digest: str) -> GuardianEvent:

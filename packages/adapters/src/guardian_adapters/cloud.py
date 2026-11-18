@@ -117,7 +117,9 @@ def _denied(method: str, url: httpx.URL) -> str | None:
 
 
 class OutboundPort:
-    """El único camino de salida del edge (INV-01 b y c)."""
+    """El único camino de salida del edge (INV-01 b y c). Nunca sigue una redirección,
+    aunque el cliente lo tenga activado: la ruta a la que apunta no pasó por la lista
+    permitida (ADV-0013-56). Un 3xx vuelve como respuesta, que el cliente trata como fallo."""
 
     def __init__(self, client: httpx.Client) -> None:
         self._client = client
@@ -130,7 +132,9 @@ class OutboundPort:
         if reason is not None:
             _log.warning("salida denegada (%s): %s %s", reason, method, target.path)
             raise RouteDenied(reason)
-        return self._client.request(method, target, headers=dict(headers), content=content)
+        return self._client.request(
+            method, target, headers=dict(headers), content=content, follow_redirects=False
+        )
 
 
 class HttpCloudTransport:
