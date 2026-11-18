@@ -836,3 +836,24 @@ def test_a_damaged_inbox_row_on_a_later_candidate_counts_as_taken(
     live.catch_up()
     assert [e.event_id for e in _edge_rows(store)] == [base]
     assert live.reasons == ()
+
+
+def test_a_damaged_inbox_row_on_candidate_0_counts_as_taken(store: SqliteEventStore) -> None:
+    # V9-0011-01: con la fila dañada en el candidato 0 el ``except`` decide: cuenta como
+    # ocupada (no como libre) y el derivado va al candidato 1.
+    base = uuid5(NS_DERIVED, f"{event_id(1)}:0")
+    later = uuid5(NS_DERIVED, f"{base}:1")
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    store.receive(_tamper(eid=1))
+    squatter = make_event(0, eid=50, device_id="evil-01", **_QUIET)
+    store.receive(squatter.model_copy(update={"event_id": base}))
+    store.process_inbox(limit=1)
+    store._live().execute(
+        "UPDATE inbox SET raw_sha256 = ? WHERE event_id = ?", ("0" * 64, str(base))
+    )
+    live.catch_up()
+    assert [e.event_id for e in _edge_rows(store)] == [later]
+    assert live.reasons == ("derived_id_taken",)
+    store.process_inbox()
+    (quarantined,) = store.quarantined()
+    assert str(base).encode() in quarantined.raw

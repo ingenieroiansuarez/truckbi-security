@@ -309,15 +309,6 @@ def _run_tests_against(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V9-0011-01: ningún test de tests/unit ni tests/spec pone la fila dañada en el "
-    "candidato 0, el único caso en que el except JournalCorrupted de _resolve decide algo. "
-    "El test unitario corregido (test_a_damaged_inbox_row_on_a_later_candidate_counts_as_taken) "
-    "la pone en el candidato 1, con el 0 ya libre: los mutantes 'continue -> break' (el que "
-    "genera mutmut) y 'la fila dañada cuenta como libre' pasan todos los tests de la "
-    "proyección; solo los matan tests adversariales, que no entran en G08",
-)
 @pytest.mark.parametrize("mutant", sorted(_MUTANTS))
 def test_v9_0011_01_unit_tests_kill_the_except_mutants(tmp_path: Path, mutant: str) -> None:
     result = _run_tests_against(tmp_path, mutant, _PROJECTION_TESTS)
