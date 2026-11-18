@@ -189,7 +189,8 @@ def _as_before_migration_5(db: Path) -> None:
     # y su bucket no (CX-03).
     conn = sqlite3.connect(db)
     conn.execute("DELETE FROM usage WHERE bucket = 'compaction'")
-    # La migración 6 (ADR-0017) es posterior: se deshace también.
+    # Las migraciones 6 (ADR-0017) y 7 (outbox) son posteriores: se deshacen también.
+    conn.execute("DROP TABLE outbox")
     conn.execute("DROP INDEX anomalies_after_arrival")
     for column in ("after_position", "after_arrival", "reduce_after"):
         conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")

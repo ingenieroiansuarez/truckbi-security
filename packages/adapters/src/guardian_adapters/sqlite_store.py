@@ -34,7 +34,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -42,7 +42,8 @@ from pathlib import Path
 from typing import Any, BinaryIO, Self
 from uuid import UUID
 
-from guardian_adapters import _retention
+from guardian_adapters import _outbox, _retention
+from guardian_adapters._outbox import OutboxItem, OutboxState
 from guardian_adapters._retention import (
     AGGREGATED_RECEIPTS,
     ANOMALIES_BUCKET,
@@ -77,6 +78,8 @@ __all__ = [
     "JournalEntry",
     "Migration",
     "MigrationError",
+    "OutboxItem",
+    "OutboxState",
     "PriorityEvidence",
     "Quarantined",
     "Receipt",
@@ -588,8 +591,14 @@ MIGRATIONS: tuple[Migration, ...] = (
             WHERE reduce_after IS NULL
         """,
     ),
+    # Una entrada de outbox por fila del journal, escrita en la misma transacción que la
+    # fila (SPRINT-04-PLAN §4.2). Lo que ya estaba en el journal queda ``pending``.
+    Migration(7, "outbox", _outbox.MIGRATION_SQL),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
+# Lote de sincronización por defecto (PROTOCOLO_EVENTOS §4: hasta 500 eventos).
+OUTBOX_BATCH_LIMIT = 500
+OUTBOX_BATCH_BYTES = 1_048_576
 
 
 class ReceiptStatus(StrEnum):
@@ -1391,6 +1400,64 @@ class SqliteEventStore:
         """Compactaciones registradas, en orden."""
         return self._read(_retention.compactions)
 
+    # ---------- outbox (SPRINT-04-PLAN §4.2) ----------
+
+    def outbox_batch(
+        self, limit: int = OUTBOX_BATCH_LIMIT, max_bytes: int = OUTBOX_BATCH_BYTES
+    ) -> list[OutboxItem]:
+        """Los pendientes más viejos, en orden de ``position``: a lo sumo ``limit`` y, en
+        bytes guardados, a lo sumo ``max_bytes``, salvo un evento que solo no cabe, que sale
+        solo en su lote. Los bytes se revalidan con su huella y su contrato (un byte cambiado
+        es ``JournalCorrupted``). Solo lee."""
+        _positive("limit", limit)
+        _positive("max_bytes", max_bytes)
+        rows = self._read(lambda c: _outbox.pending_rows(c, limit))
+        items: list[OutboxItem] = []
+        total = 0
+        for position, event_id, raw, digest in rows:
+            event = _decode(raw, digest)
+            if str(event.event_id) != event_id:
+                raise JournalCorrupted("una fila no coincide con su evento")
+            if items and total + len(raw) > max_bytes:
+                break
+            items.append(OutboxItem(position, event.event_id, raw))
+            total += len(raw)
+            if total >= max_bytes:
+                break
+        return items
+
+    def mark_synced(self, event_ids: Iterable[UUID]) -> None:
+        """La nube confirmó esos eventos (``accepted`` o ``duplicate``). Un ``event_id`` que no
+        está o ya está sincronizado no hace nada."""
+        ids = [_uuid(e) for e in event_ids]
+        self._write(lambda c: _outbox.mark_synced(c, ids))
+
+    def hold(self, event_id: UUID, reason: str, code: str) -> None:
+        """Retiene un pendiente que la nube rechazó: ``invalid`` (nunca se reintenta; queda
+        para revisión humana) o ``unsupported_version`` (vuelve con ``release_version``)."""
+        _uuid(event_id)
+        if not isinstance(reason, str):
+            raise TypeError("reason debe ser texto")
+        if code not in _outbox.HOLD_CODES:
+            raise ValueError("code debe ser invalid o unsupported_version")
+        self._write(lambda c: _outbox.hold(c, event_id, reason, code))
+
+    def release_version(self, max_schema_version: str) -> None:
+        """Vuelve a ``pending`` lo retenido por versión con ``schema_version`` ≤ la que anuncia
+        la nube (se comparan como número: ``1.10`` > ``1.9``)."""
+        minor = _outbox.parse_minor(max_schema_version)
+        self._write(lambda c: _outbox.release_version(c, minor))
+
+    def outbox_state(self) -> OutboxState:
+        """Conteo del outbox por estado, el pendiente más viejo y los latidos compactados sin
+        sincronizar."""
+        return self._read(_outbox.state)
+
+    def _write(self, body: Callable[[sqlite3.Connection], None]) -> None:
+        with self._mutex:
+            conn = self._live()
+            self._transaction(conn, lambda: body(conn), hooked=False)
+
     def _read[T](self, reader: Callable[[sqlite3.Connection], T]) -> T:
         with self._mutex:
             conn = self._live()
@@ -1597,6 +1664,7 @@ def _move_inbox(conn: sqlite3.Connection, limit: int | None, boot_id: UUID) -> i
     head = conn.execute(_SQL_HEAD).fetchone()
     count, chain = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
     moved = 0
+    outbox = int(conn.execute(_SQL_SCHEMA_VERSION).fetchone()[0]) >= _outbox.OUTBOX_SINCE
     for arrival, raw, digest in rows:
         try:
             event = _decode(bytes(raw), digest)
@@ -1610,6 +1678,8 @@ def _move_inbox(conn: sqlite3.Connection, limit: int | None, boot_id: UUID) -> i
                 _SQL_MOVE_TO_JOURNAL,
                 (event.event_type, priority_of(event.event_type).value, chain, arrival),
             )
+            if outbox:
+                _outbox.enqueue_last(conn)
             moved += 1
         conn.execute(_SQL_DELETE_INBOX, (arrival,))
         conn.execute(_SQL_PLACE_MARKS, (arrival,))
@@ -1623,6 +1693,17 @@ def _check_not_in_journal(conn: sqlite3.Connection, arrival: int) -> None:
     # inbox entero: la fila se aparta (ADV-0005-50).
     if conn.execute(_SQL_IN_JOURNAL, (arrival, arrival)).fetchone() is not None:
         raise JournalCorrupted("el evento ya está en el journal")
+
+
+def _positive(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} debe ser un entero >= 1")
+
+
+def _uuid(value: object) -> UUID:
+    if not isinstance(value, UUID):
+        raise TypeError(f"event_id debe ser UUID, no {type(value).__name__}")
+    return value
 
 
 def _sha256(raw: bytes) -> str:
