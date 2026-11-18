@@ -71,13 +71,13 @@ _SQL_MARK_SYNCED = (
     "WHERE event_id IN (SELECT value FROM json_each(?)) AND state = 'pending'"
 )
 _SQL_HOLD = "UPDATE outbox SET state = ?, reason = ? WHERE event_id = ? AND state = 'pending'"
-_SQL_RAW_OF = (
-    "SELECT j.raw FROM outbox AS o JOIN journal AS j ON j.position = o.position "
-    "WHERE o.event_id = ?"
-)
-_SQL_HELD_AMONG = (
-    "SELECT 1 FROM outbox WHERE state = 'held_version' "
-    "AND event_id IN (SELECT value FROM json_each(?)) LIMIT 1"
+_SQL_WAITS_FOR_VERSION = (
+    "SELECT 1 FROM outbox AS o JOIN journal AS j ON j.position = o.position "
+    "WHERE o.event_id = ? AND ("
+    "EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    "OR EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
+    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version'))"
 )
 _SQL_HELD_VERSION = (
     "SELECT o.position, j.raw FROM outbox AS o JOIN journal AS j ON j.position = o.position "
@@ -153,22 +153,7 @@ def hold(conn: Connection, event_id: UUID, reason: str, code: str) -> None:
 
 
 def _waits_for_version(conn: Connection, event_id: UUID) -> bool:
-    row = conn.execute(_SQL_RAW_OF, (str(event_id),)).fetchone()
-    if row is None:
-        return False
-    payload = json.loads(bytes(row[0])).get("payload")
-    if not isinstance(payload, dict):
-        return False
-    refs = [
-        str(r)
-        for key in ("source_event_ids", "cause_event_ids")
-        if isinstance(payload.get(key), list)
-        for r in payload[key]
-    ]
-    if not refs:
-        return False
-    held = conn.execute(_SQL_HELD_AMONG, (json.dumps(refs),)).fetchone()
-    return held is not None
+    return conn.execute(_SQL_WAITS_FOR_VERSION, (str(event_id),)).fetchone() is not None
 
 
 def release_version(conn: Connection, max_minor: int) -> None:

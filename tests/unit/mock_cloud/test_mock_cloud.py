@@ -266,3 +266,133 @@ def test_closing_an_incident_is_left_for_the_signed_operator_action(store: Cloud
         "code": "invalid",
         "reason": "close_not_supported",
     }
+
+
+# ---------------------------------------------------------------- INV-02 y trazas (ADV-0013)
+
+
+def _ingest_all(store: CloudStore, events: list[dict[str, Any]]) -> list[dict[str, str]]:
+    items = _ingest.split_envelope(json.dumps({"events": events}).encode())
+    with store.batch("sim-tenant") as batch:
+        acks = _ingest.ingest(items, _record(), batch, max_minor=2, simulation=False)
+    return [a.to_json() for a in acks]
+
+
+def _source(n: int, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+    return _event(
+        event_id=f"00000000-0000-4000-8000-{n:012x}",
+        sequence=n,
+        event_type=event_type,
+        source="sensor_board",
+        payload=payload,
+    )
+
+
+DOOR = {"door": "driver", "sensor_id": "door-driver"}
+
+
+def _change(n: int, causes: list[str], *, dimension: str, to_state: str) -> dict[str, Any]:
+    return _event(
+        event_id=f"00000000-0000-4000-8000-{n:012x}",
+        device_id="sim-edge-01",
+        sequence=n,
+        event_type="security.state_changed",
+        source="edge",
+        payload={
+            "dimension": dimension,
+            "from_state": "NORMAL" if dimension == "security" else "ONLINE",
+            "to_state": to_state,
+            "rule_id": "R-002" if dimension == "security" else "R-020",
+            "rule_version": 1,
+            "cause_event_ids": causes,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("cause_type", "payload", "to_state", "expected"),
+    [
+        ("door.opened", DOOR, "ALERT", None),
+        ("door.closed", DOOR, "ALERT", "inv02_weak_sources"),
+        ("door.closed", DOOR, "SUSPICIOUS", None),  # no es una escalada: no se exige
+    ],
+)
+def test_security_escalation_needs_evidence_of_the_closed_list(
+    store: CloudStore,
+    cause_type: str,
+    payload: dict[str, Any],
+    to_state: str,
+    expected: str | None,
+) -> None:
+    cause = _source(1, cause_type, payload)
+    acks = _ingest_all(
+        store, [cause, _change(2, [cause["event_id"]], dimension="security", to_state=to_state)]
+    )
+    assert acks[1].get("reason") == expected
+
+
+def test_connectivity_change_is_not_an_escalation(store: CloudStore) -> None:
+    change = _change(
+        2, ["00000000-0000-4000-8000-0000000000f5"], dimension="connectivity", to_state="OFFLINE"
+    )
+    assert _ingest_all(store, [change])[0]["status"] == "accepted"
+
+
+def test_escalation_with_an_unknown_cause_is_missing_source(store: CloudStore) -> None:
+    change = _change(
+        2, ["00000000-0000-4000-8000-0000000000f5"], dimension="security", to_state="INCIDENT"
+    )
+    assert _ingest_all(store, [change])[0].get("reason") == "missing_source"
+
+
+def test_source_of_another_vehicle_is_missing_source(store: CloudStore) -> None:
+    from guardian_contracts import validate_event
+
+    other = validate_event(_source(1, "door.opened", DOOR) | {"vehicle_id": "sim-vehicle-03"})
+    with store.batch("sim-tenant") as batch:
+        batch.add(other)
+    change = _change(2, [str(other.event_id)], dimension="security", to_state="ALERT")
+    assert _ingest_all(store, [change])[0].get("reason") == "missing_source"
+
+
+def test_recovery_needs_the_signed_operator_action(store: CloudStore) -> None:
+    panic = _source(1, "panic.pressed", {"input_id": "panic-1", "mode": "silent"})
+    recovery = _event(
+        event_id="00000000-0000-4000-8000-000000000002",
+        device_id="sim-edge-01",
+        event_type="incident.updated",
+        source="edge",
+        causation_id=panic["event_id"],
+        payload={
+            "incident_id": "00000000-0000-4000-8000-0000000001c1",
+            "kind": "panic",
+            "severity": "critical",
+            "status": "recovery",
+            "security_state": "RECOVERY",
+            "rule_id": "R-007",
+            "rule_version": 1,
+            "source_event_ids": [panic["event_id"]],
+        },
+    )
+    assert _ingest_all(store, [panic, recovery])[1].get("reason") == "close_not_supported"
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        b'"tenant_id":"sim-tenant-b","tenant_id":',
+        b'"vehicle_id":"sim-vehicle-02","vehicle_id":',
+        b'"device_id":"sim-device-99","device_id":',
+    ],
+)
+def test_a_foreign_identity_in_a_duplicate_key_is_forbidden(duplicate: bytes) -> None:
+    raw = json.dumps(_event(), separators=(",", ":")).encode()
+    key = duplicate.split(b":", 1)[0] + b":"
+    forged = raw.replace(key, duplicate, 1)
+    with pytest.raises(_ingest.ForbiddenError):
+        _ingest.authorize(_ingest.split_envelope(b'{"events":[' + forged + b"]}"), _record())
+
+
+def test_identity_that_is_not_text_is_left_to_the_contract() -> None:
+    raw = json.dumps(_event(tenant_id=3)).encode()
+    _ingest.authorize(_ingest.split_envelope(b'{"events":[' + raw + b"]}"), _record())

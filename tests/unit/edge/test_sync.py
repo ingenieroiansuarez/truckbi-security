@@ -10,8 +10,8 @@ from uuid import UUID
 
 import pytest
 
-from guardian_adapters.cloud import Ack, BatchResponse
-from guardian_adapters.sqlite_store import OutboxItem
+from guardian_adapters.cloud import Ack, BatchResponse, RouteDenied
+from guardian_adapters.sqlite_store import JournalCorrupted, OutboxItem
 from guardian_edge.sync import SyncClient, SyncPolicy
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -122,3 +122,56 @@ def test_policy_rejects_inverted_or_negative_backoff(bad: dict[str, float]) -> N
 class _Max(random.Random):
     def random(self) -> float:
         return 1.0
+
+
+# ---------------------------------------------------------------- ADV-0013-03 y 57
+
+
+class _CorruptStore(Store):
+    def __init__(self) -> None:
+        super().__init__(IDS)
+        self.calls = 0
+
+    def outbox_batch(self, limit: int = 500, max_bytes: int = 1) -> list[OutboxItem]:
+        self.calls += 1
+        if self.calls == 1:
+            raise JournalCorrupted("fila dañada")
+        return super().outbox_batch(limit, max_bytes)
+
+
+def test_a_corrupt_row_backs_off_and_the_next_attempt_sends_the_rest() -> None:
+    store = _CorruptStore()
+    acks = tuple(Ack(i, "accepted") for i in IDS)
+    client = _client(store, Cloud(BatchResponse(200, acks)))
+    first = client.run_once(NOW)
+    assert first.sent == ()
+    assert first.next_attempt_at > NOW
+    second = client.run_once(first.next_attempt_at)
+    assert second.sent == tuple(IDS)
+    assert store.synced == [IDS]
+
+
+class _DeniedCloud:
+    def send_batch(self, events: Sequence[bytes]) -> BatchResponse:
+        del events
+        raise RouteDenied("lista negativa")
+
+
+def test_a_denied_route_waits_the_maximum_and_reports_it_until_a_success() -> None:
+    store = Store(IDS)
+    client = _client(store, _DeniedCloud())
+    result = client.run_once(NOW)
+    assert result.route_denied
+    assert result.next_attempt_at == NOW + timedelta(seconds=SyncPolicy().max_backoff_s)
+    assert client.run_once(NOW).route_denied  # mientras espera lo sigue diciendo
+    assert store.synced == []
+    client._transport = Cloud(BatchResponse(200, tuple(Ack(i, "accepted") for i in IDS)))
+    assert not client.run_once(result.next_attempt_at).route_denied
+
+
+def test_a_wait_longer_than_the_maximum_is_not_honoured() -> None:
+    """Si el reloj vuelve atrás, la espera calculada con la hora vieja no vale (ADV-0013-05)."""
+    store = Store(IDS)
+    client = _client(store, Cloud(BatchResponse(401), BatchResponse(401)))
+    client.run_once(NOW + timedelta(days=365))
+    assert client.run_once(NOW).sent == tuple(IDS)

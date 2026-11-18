@@ -113,3 +113,93 @@ def test_event_ids_must_be_uuids(db: Path, bad: object) -> None:
             store.mark_synced([bad])  # type: ignore[list-item]
         with pytest.raises(TypeError):
             store.hold(bad, "x", "invalid")  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------- ADV-0013-02 y 03
+
+
+def _derived(sequence: int, eid: int, cause: UUID, *, incident: bool) -> Any:
+    payload: dict[str, Any]
+    if incident:
+        event_type = "incident.created"
+        payload = {
+            "incident_id": "00000000-0000-4000-8000-00000000ccc1",
+            "kind": "unauthorized_entry",
+            "severity": "high",
+            "status": "open",
+            "security_state": "ALERT",
+            "rule_id": "R-002",
+            "rule_version": 1,
+            "source_event_ids": [str(cause)],
+        }
+    else:
+        event_type = "security.state_changed"
+        payload = {
+            "dimension": "security",
+            "from_state": "NORMAL",
+            "to_state": "ALERT",
+            "rule_id": "R-002",
+            "rule_version": 1,
+            "cause_event_ids": [str(cause)],
+        }
+    return validate_event(
+        {
+            "schema_version": "1.0",
+            "event_id": f"00000000-0000-4000-8000-{eid:012x}",
+            "tenant_id": "sim-tenant",
+            "device_id": "sim-edge-01",
+            "vehicle_id": "sim-vehicle-01",
+            "boot_id": str(BOOT),
+            "sequence": sequence,
+            "occurred_at": "2026-01-01T00:00:01Z",
+            "clock_uncertainty_ms": 0,
+            "event_type": event_type,
+            "source": "edge",
+            "causation_id": str(cause),
+            "payload": payload,
+        }
+    )
+
+
+@pytest.mark.parametrize("incident", [True, False])
+def test_derived_of_a_held_version_source_waits_pending_until_release(
+    db: Path, incident: bool
+) -> None:
+    door = make_event(0, eid=0xD1, event_type="ignition.changed", payload={"ignition_on": True})
+    derived = _derived(0, 0x1C1, door.event_id, incident=incident)
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _deliver(store, [door, derived])
+        store.hold(door.event_id, "schema_version", "unsupported_version")
+        # La nube rechaza el derivado en el mismo lote: sigue pending, no held_invalid.
+        store.hold(derived.event_id, "missing_source", "invalid")
+        state = store.outbox_state()
+        assert (state.pending, state.held_version, state.held_invalid) == (1, 1, 0)
+        assert store.outbox_batch() == []  # no sale mientras su fuente espera
+        store.release_version("1.0")
+        assert [i.event_id for i in store.outbox_batch()] == [door.event_id, derived.event_id]
+
+
+def test_missing_source_without_a_held_source_is_held_invalid(db: Path) -> None:
+    door = make_event(0, eid=0xD1, event_type="ignition.changed", payload={"ignition_on": True})
+    derived = _derived(0, 0x1C1, door.event_id, incident=True)
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _deliver(store, [door, derived])
+        store.hold(derived.event_id, "missing_source", "invalid")
+        store.hold(UUID(int=99), "missing_source", "invalid")  # no está: no hace nada
+        assert store.outbox_state().held_invalid == 1
+
+
+def test_a_corrupt_row_is_held_and_the_next_call_sends_the_rest(db: Path) -> None:
+    events = [make_event(n) for n in range(3)]
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _deliver(store, events)
+        store._live().execute(
+            "UPDATE journal SET raw_sha256 = ? WHERE event_id = ?",
+            ("0" * 64, str(events[0].event_id)),
+        )
+        with pytest.raises(JournalCorrupted):
+            store.outbox_batch()
+        assert store.outbox_state().held_invalid == 1
+        reason = store._live().execute("SELECT reason FROM outbox WHERE state = 'held_invalid'")
+        assert reason.fetchone()[0] == "journal_corrupted"
+        assert [i.event_id for i in store.outbox_batch()] == [e.event_id for e in events[1:]]
