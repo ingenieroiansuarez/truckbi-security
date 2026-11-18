@@ -275,13 +275,6 @@ def test_verif3_restart_double_pass_matches_replay_and_is_idempotent(
 # ---------------------------------------------------------------- V3-0011-01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V3-0011-01: _retry_unwritten corre fuera del try de catch_up y vacía "
-    "_unwritten antes de resolver; un error del store en ese reintento pierde los derivados "
-    "pendientes (el cursor ya pasó por su paso) sin unwritten ni motivo: el incident.created "
-    "no llega al journal hasta un reinicio",
-)
 def test_v3_0011_01_error_while_retrying_unwritten_loses_them(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -310,14 +303,6 @@ def test_v3_0011_01_error_while_retrying_unwritten_loses_them(
 # ---------------------------------------------------------------- V3-0011-02
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V3-0011-02: la vuelta atrás de catch_up no restaura _unwritten; los derivados de "
-    "una tanda REFUSED antes del error quedan pendientes y el catch_up siguiente los vuelve "
-    "a armar (el tramo se reduce de nuevo): el mismo event_id dos veces en _unwritten, y al "
-    "liberarse espacio la segunda copia es una anomalía event_id_reused propia, 64 "
-    "secuencias quemadas y edge_sequence_exhausted (FAULT)",
-)
 def test_v3_0011_02_refused_batch_then_error_duplicates_unwritten(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -349,13 +334,6 @@ def test_v3_0011_02_refused_batch_then_error_duplicates_unwritten(
 # ---------------------------------------------------------------- V3-0011-03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V3-0011-03: con la vuelta atrás, un error que se repite en un paso deja la "
-    "proyección clavada antes de él: ningún paso posterior se reduce (un pánico posterior no "
-    "lleva el estado vivo a INCIDENT) y health sigue HEALTHY; antes de 12fe313 el cursor "
-    "pasaba ese paso y la reducción seguía",
-)
 def test_v3_0011_03_repeating_error_freezes_projection_while_healthy(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -390,12 +368,6 @@ def test_v3_0011_03_repeating_error_freezes_projection_while_healthy(
 # ---------------------------------------------------------------- V3-0011-04
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V3-0011-04: si el catch_up de tick() lanza, la vuelta atrás deja el plazo "
-    "pendiente aunque el clock.tick ya está en el journal; el tick() siguiente escribe otro "
-    "tic vacío por el mismo plazo (uno por cada reintento mientras el error siga)",
-)
 def test_v3_0011_04_error_in_tick_catch_up_writes_another_tick(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -580,3 +580,93 @@ def test_a_restart_missing_many_derived_reduces_twice_and_writes_once(
         again = LiveProjection(store, initial=_initial(), edge=EDGE)
         assert _edge_rows(store) == rows
         assert again.committed_state == live.committed_state
+
+
+def _failing_event_json(monkeypatch: pytest.MonkeyPatch, failures: set[int]) -> None:
+    real = SqliteEventStore.event_json
+    calls = iter(range(10_000))
+
+    def flaky(self: SqliteEventStore, event_id: UUID) -> dict[str, Any] | None:
+        if next(calls) in failures:
+            raise RuntimeError("E/S")
+        return real(self, event_id)
+
+    monkeypatch.setattr(SqliteEventStore, "event_json", flaky)
+
+
+def test_a_failed_catch_up_is_a_fault_until_one_succeeds(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V3-0011-03: mientras el catch_up falle, la salud no dice HEALTHY.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, make_event(0, eid=2, event_type="panic.pressed", payload=PANIC))
+    _failing_event_json(monkeypatch, {0})
+    with pytest.raises(RuntimeError, match="E/S"):
+        live.catch_up()
+    assert live.reasons == ("catch_up_failed",)
+    assert live.health is HealthState.FAULT
+    live.catch_up()
+    assert live.reasons == ()
+
+
+def test_a_failed_retry_keeps_the_unwritten(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V3-0011-01: un error al reintentar no vacía los pendientes.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(0, eid=1))
+    (row, *_) = _edge_rows_after_catch_up(store, live)
+    live._unwritten = [row]
+    _failing_event_json(monkeypatch, {0})
+    with pytest.raises(RuntimeError, match="E/S"):
+        live.catch_up()
+    assert live.unwritten == 1
+    monkeypatch.undo()
+    live.catch_up()
+    assert live.unwritten == 0
+
+
+def _edge_rows_after_catch_up(store: SqliteEventStore, live: LiveProjection) -> list[GuardianEvent]:
+    live.catch_up()
+    return _edge_rows(store)
+
+
+def test_a_pending_derived_is_kept_once(store: SqliteEventStore) -> None:
+    # V3-0011-02: el mismo event_id no queda dos veces pendiente.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(0, eid=1))
+    (row, *_) = _edge_rows_after_catch_up(store, live)
+    live._pend(row)
+    live._pend(row)
+    assert live.unwritten == 1
+
+
+def test_a_conflict_with_the_same_derived_already_written_is_not_retried(
+    store: SqliteEventStore,
+) -> None:
+    # V3-0011-02: el mismo derivado con otra secuencia no quema secuencias.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(0, eid=1))
+    (row, *_) = _edge_rows_after_catch_up(store, live)
+    before = len(store.anomalies())
+    live._store_derived([row])
+    assert live.reasons == ()
+    assert len(store.anomalies()) - before <= 1
+    assert live.unwritten == 0
+
+
+def test_a_tick_whose_catch_up_failed_is_not_written_again(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V3-0011-04: el reintento del mismo plazo solo reduce el tic que ya está escrito.
+    live = _suspicious(store)
+    due = live.next_deadline()
+    assert due is not None
+    _failing_event_json(monkeypatch, {0})
+    with pytest.raises(RuntimeError, match="E/S"):
+        live.tick(due)
+    monkeypatch.undo()
+    assert live.tick(due + timedelta(seconds=1)) is True
+    ticks = [e for e in _edge_rows(store) if e.event_type == "clock.tick"]
+    assert len(ticks) == 1
+    assert live.next_deadline() != due

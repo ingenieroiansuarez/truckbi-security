@@ -416,6 +416,7 @@ _REASON_LEVEL = {
     "derived_id_exhausted": HealthState.FAULT,
     "derived_invalid": HealthState.FAULT,
     "edge_sequence_exhausted": HealthState.FAULT,
+    "catch_up_failed": HealthState.FAULT,
 }
 
 
@@ -439,6 +440,8 @@ class LiveProjection:
         # Derivados que el store no aceptó (sin espacio): se reintentan en cada ``catch_up``.
         self._unwritten: list[GuardianEvent] = []
         self._last_tick: GuardianEvent | None = None
+        # Plazo de un tic ya escrito cuyo ``catch_up`` lanzó (V3-0011-04).
+        self._tick_unreduced: datetime | None = None
         # Próxima secuencia del edge. Sale de lo que la proyección escribió o confirmó como
         # suyo, no de ``next_sequence``: otra fuente puede declarar el ``device_id`` del
         # edge (ADV-0011-03, -51).
@@ -480,7 +483,8 @@ class LiveProjection:
     @property
     def reasons(self) -> tuple[str, ...]:
         """Motivos de salud propios de la proyección, ordenados (``derived_id_taken``,
-        ``derived_id_exhausted``, ``derived_invalid``, ``edge_sequence_exhausted``)."""
+        ``derived_id_exhausted``, ``derived_invalid``, ``edge_sequence_exhausted``,
+        ``catch_up_failed``)."""
         return tuple(sorted(self._reasons))
 
     @property
@@ -501,17 +505,23 @@ class LiveProjection:
         cuántos eventos redujo.
 
         Si algo lanza a mitad de camino (un error del store), el estado, el cursor y los
-        pasos vuelven a como estaban: el siguiente ``catch_up`` reduce el tramo de nuevo y
-        escribe sus derivados, sin perderlos (V2-0011-03)."""
-        self._retry_unwritten()
+        pasos vuelven a como estaban, y también los derivados pendientes: el siguiente
+        ``catch_up`` reduce el tramo de nuevo y escribe sus derivados, sin perderlos ni
+        duplicarlos (V2-0011-03, V3-0011-01, -02). Mientras falle, la salud da ``FAULT``
+        (``catch_up_failed``, V3-0011-03)."""
         committed, position, steps = self._committed, self._cursor.position, list(self._steps)
-        marks = set(self._cursor.marks)
+        marks, unwritten = set(self._cursor.marks), list(self._unwritten)
         try:
-            return self._reduce_new()
+            self._retry_unwritten()
+            reduced = self._reduce_new()
         except BaseException:
             self._committed, self._cursor.position, self._cursor.marks = committed, position, marks
             self._steps = deque(steps, maxlen=STEPS_KEPT)
+            self._unwritten = unwritten
+            self._reasons.add("catch_up_failed")
             raise
+        self._reasons.discard("catch_up_failed")
+        return reduced
 
     def _reduce_new(self) -> int:
         # Primero la última posición y después las marcas: una marca registrada después va
@@ -584,6 +594,12 @@ class LiveProjection:
         due = self.next_deadline()
         if due is None or due > now:
             return False
+        if self._tick_unreduced == due:
+            # Ya se escribió un tic por este plazo y su ``catch_up`` lanzó: no se escribe
+            # otro, solo se reduce (V3-0011-04).
+            self.catch_up()
+            self._tick_unreduced = None
+            return True
         for _ in range(_SEQUENCE_ATTEMPTS):
             sequence = self._sequence
             if sequence > MAX_SEQUENCE:
@@ -616,7 +632,9 @@ class LiveProjection:
             if status is ReceiptStatus.CONFLICT:
                 continue  # la secuencia la ocupó otra fuente: se salta
             self._last_tick = tick
+            self._tick_unreduced = due
             self.catch_up()
+            self._tick_unreduced = None
             return True
         self._reasons.add("edge_sequence_exhausted")
         return False
@@ -687,16 +705,29 @@ class LiveProjection:
             queue = []
             for event, receipt in zip(numbered, receipts, strict=True):
                 if receipt.status is ReceiptStatus.REFUSED:
-                    self._unwritten.append(event)
+                    self._pend(event)
                     continue
                 # Aceptado, o su secuencia ya estaba ocupada: la siguiente va después.
                 self._sequence = max(self._sequence, event.sequence + 1)
-                if receipt.status is ReceiptStatus.CONFLICT:
+                if receipt.status is ReceiptStatus.CONFLICT and not self._written(event):
                     queue.append(event)
         if queue:
             # No se descartan: quedan pendientes como los que el store rechazó (V0011-01).
             self._reasons.add("edge_sequence_exhausted")
-            self._unwritten.extend(queue)
+            for event in queue:
+                self._pend(event)
+
+    def _pend(self, event: GuardianEvent) -> None:
+        # Un derivado pendiente una sola vez por ``event_id`` (V3-0011-02).
+        if all(e.event_id != event.event_id for e in self._unwritten):
+            self._unwritten.append(event)
+
+    def _written(self, event: GuardianEvent) -> bool:
+        """¿El ``CONFLICT`` es porque ese mismo derivado ya está escrito (``event_id``
+        repetido con otra secuencia)? Entonces no se reintenta (V3-0011-02)."""
+        existing = self._store.event_json(event.event_id)
+        expected = event.model_dump(mode="json", exclude_none=True)
+        return existing is not None and _same_derived(existing, expected)
 
     def _retry_unwritten(self) -> None:
         if not self._unwritten:
