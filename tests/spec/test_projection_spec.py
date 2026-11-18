@@ -16,7 +16,11 @@ Fuente: SPRINT-03-PLAN §6.5 y §6.6 y ADR-0017:
   `next_deadline()`; `tick(now)` escribe un `clock.tick` solo con plazo vencido.
 - Derivados: `StateChanged` → `security.state_changed`, `IncidentOpened` → `incident.created`,
   `IncidentUpdated` → `incident.updated`, `SensorFaultDetected` → `device.sensor_fault`;
-  `ActionRejected` no tiene tipo. `event_id = uuid5(NS_DERIVED, f"{cause}:{i}")`,
+  `ActionRejected` no tiene tipo. `event_id = uuid5(NS_DERIVED, f"{cause}:{i}")`; los de un
+  P0 en conflicto, `uuid5(NS_DERIVED, f"{cause}:conflict:{mark_id}:{i}")` con
+  `mark_id = ConflictMark.mark_id` (53a061c, resuelve S3B-17 y S3B-40). En un
+  `incident.updated`, `security_state` es el nivel del vehículo en esa decisión; un cierre
+  sale con RECOVERY o NORMAL aunque un pánico del mismo paso lleve después a INCIDENT.
   `causation_id = cause`, `correlation_id` el `incident_id` en los de incidente y `null` en
   los demás, `occurred_at` el reloj de reglas tras el paso, `sequence =
   store.next_sequence(edge.device_id)`, `clock_uncertainty_ms = 0`. Se escriben juntos por
@@ -139,13 +143,21 @@ def _check_derived(lk: SimpleNamespace, store: Any, live: Any) -> list[Any]:
     assert all(n == 1 for n in counts.values()), "derivado repetido"
     expected_ids: list[UUID] = []
     edge = lk.edge()
-    for step, cause in _steps_with_causes(lk, store, live):
+    for step, cause, mark_id in _steps_with_causes(lk, store, live):
+        security_moves = [
+            d
+            for d in step.decisions
+            if isinstance(d, _decision_types(lk).changed) and str(d.dimension) == "security"
+        ]
         for index, decision in enumerate(step.decisions):
             expected = _expected_derived(lk, decision)
             if expected is None:
                 continue
             event_type, payload = expected
-            event_id = uuid5(ns, f"{cause}:{index}")
+            if mark_id is None:
+                event_id = uuid5(ns, f"{cause}:{index}")
+            else:
+                event_id = uuid5(ns, f"{cause}:conflict:{mark_id}:{index}")
             expected_ids.append(event_id)
             assert event_id in by_id, (event_type, cause, index)
             event = by_id[event_id]
@@ -164,6 +176,9 @@ def _check_derived(lk: SimpleNamespace, store: Any, live: Any) -> list[Any]:
                 security = plain.pop("security_state")
                 if plain["status"] == "closed":
                     assert security in ("RECOVERY", "NORMAL")
+                if not security_moves:
+                    # Sin transición de seguridad en el paso, el nivel es uno solo.
+                    assert security == str(step.state.security)
                 assert plain == payload
                 assert event.correlation_id == decision.incident.incident_id
             elif event_type == "incident.created":
@@ -184,10 +199,22 @@ def lk_plain(value: Any) -> Any:
     return value
 
 
-def _steps_with_causes(lk: SimpleNamespace, store: Any, live: Any) -> list[tuple[Any, UUID]]:
+def _steps_with_causes(lk: SimpleNamespace, store: Any, live: Any) -> list[tuple[Any, UUID, Any]]:
+    """`(paso, causa, mark_id)`: `mark_id` es el de la marca de conflicto de ese paso o
+    `None`. Las marcas se emparejan con los `InputEvent` en conflicto del orden de reducción
+    por `event_id`, en el orden de `p0_conflict_marks()` (§6.4 y §6.5)."""
     stream = list(lk.projection.reduction_stream(store))
     assert len(stream) == len(live.steps)
-    return [(step, event.event_id) for step, event in zip(live.steps, stream, strict=True)]
+    pending = list(store.p0_conflict_marks())
+    out: list[tuple[Any, UUID, Any]] = []
+    for step, event in zip(live.steps, stream, strict=True):
+        mark_id = None
+        if event.conflict:
+            mark = next(m for m in pending if m.event.event_id == event.event_id)
+            pending.remove(mark)
+            mark_id = mark.mark_id
+        out.append((step, event.event_id, mark_id))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -506,6 +533,9 @@ def test_r009_close_of_a_panic_writes_a_valid_incident_updated(
         if e.event_type == "incident.updated" and e.payload["status"] == "closed"
     ]
     assert [e.payload["incident_id"] for e in closed] == [str(incident.incident_id)]
+    # §6.5 (53a061c): un cierre sale con RECOVERY o NORMAL, aunque el pánico del mismo paso
+    # lleve después a INCIDENT. AMBIGÜEDAD S3B-42: no se fija cuál de los dos (el nivel en la
+    # decisión es RECOVERY; "el nivel al que sale el vehículo" puede leerse NORMAL).
     assert closed[0].payload["security_state"] in ("RECOVERY", "NORMAL")
     for event in lk.derived(store):
         assert validate_event(event.model_dump(mode="json")) == event
@@ -790,6 +820,18 @@ def test_panic_reusing_the_event_id_of_a_reduced_event_still_gets_its_derived(
     kinds = [e.payload["kind"] for e in lk.derived(store) if e.event_type == "incident.created"]
     assert sorted(kinds) == ["panic", "unauthorized_entry"]
     assert len({e.event_id for e in lk.derived(store)}) == len(lk.derived(store))
+    # §6.5 (53a061c): los derivados del conflicto llevan la marca en su ID.
+    (mark,) = store.p0_conflict_marks()
+    created = next(
+        e
+        for e in lk.derived(store)
+        if e.event_type == "incident.created" and e.payload["kind"] == "panic"
+    )
+    ns = lk.projection.NS_DERIVED
+    assert created.event_id in {
+        uuid5(ns, f"{door.event_id}:conflict:{mark.mark_id}:{i}") for i in range(8)
+    }
+    _check_derived(lk, store, live)
 
 
 def test_conflict_mark_is_reduced_once(lk: SimpleNamespace, store: Any) -> None:

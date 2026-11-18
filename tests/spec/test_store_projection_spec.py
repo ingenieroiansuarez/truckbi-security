@@ -370,6 +370,21 @@ def test_conflict_mark_is_immutable(store: Any, spec: SimpleNamespace) -> None:
         mark.after_position = 7  # type: ignore[misc]
 
 
+def test_conflict_mark_ids_are_distinct_and_stable(db: Path, spec: SimpleNamespace) -> None:
+    """§6.5 (53a061c): `ConflictMark.mark_id` es el `id` de la anomalía y entra en el ID de
+    los derivados del conflicto; dos marcas tienen `mark_id` distintos y al reabrir no
+    cambian."""
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as first:
+        first.receive(_ev(spec, 0))
+        _drain(first)
+        first.receive(_panic(spec, 1, 0))
+        first.receive(_panic(spec, 2, 0))
+        ids = [m.mark_id for m in first.p0_conflict_marks()]
+    assert len(ids) == len(set(ids)) == 2
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as second:
+        assert [m.mark_id for m in second.p0_conflict_marks()] == ids
+
+
 def test_conflict_marks_survive_reopen(db: Path, spec: SimpleNamespace) -> None:
     with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as first:
         first.receive(_ev(spec, 0))
