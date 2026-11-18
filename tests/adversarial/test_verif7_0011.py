@@ -330,16 +330,6 @@ def _panic_with_damaged_later_squatter(db: Path) -> GuardianEvent:
     return panic
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0011-01: desde e15511d, _resolve lee con event_json todos los candidatos "
-    "presentes (no solo hasta el primero libre). Una fila del inbox con el event_id de un "
-    "candidato posterior que no coincide con su huella hace que event_json lance "
-    "JournalCorrupted aunque el candidato 0 esté libre; en el constructor de "
-    "LiveProjection eso impide construir la proyección en cada arranque (la variante de "
-    "V6-0011-01 que no pasa por inbox_of). Con 3bc88be el derivado va al candidato 0 y la "
-    "fila va a cuarentena",
-)
 def test_v7_0011_01_damaged_squatter_on_a_later_candidate_stops_the_projection(
     db: Path,
 ) -> None:
@@ -355,13 +345,6 @@ def test_v7_0011_01_damaged_squatter_on_a_later_candidate_stops_the_projection(
         assert live.state == _replay(store)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0011-01, en vivo: el mismo ocupante dañado en el inbox hace lanzar el "
-    "catch_up (catch_up_failed, FAULT) y el derivado del pánico no se escribe hasta que "
-    "otro camino pase el inbox; con 3bc88be se escribe en el candidato 0 en el mismo "
-    "catch_up",
-)
 def test_v7_0011_01_live_catch_up_fails_on_a_damaged_later_candidate(db: Path) -> None:
     panic = _panic(0, 1)
     with SqliteEventStore.open(db, boot_id=BOOT) as store:

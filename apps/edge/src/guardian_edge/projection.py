@@ -34,6 +34,7 @@ from uuid import UUID, uuid5
 
 from guardian_adapters.sqlite_store import (
     ConflictMark,
+    JournalCorrupted,
     JournalEntry,
     ReceiptStatus,
     SqliteEventStore,
@@ -714,7 +715,12 @@ class LiveProjection:
         present = {ids[0], *self._store.present(ids[1:])}
         for attempt, candidate_id in enumerate(ids):
             candidate = {**envelope, "event_id": str(candidate_id)}
-            existing = self._store.event_json(candidate_id) if candidate_id in present else None
+            try:
+                existing = self._store.event_json(candidate_id) if candidate_id in present else None
+            except JournalCorrupted:
+                # Una fila dañada del inbox: ocupa el ID y no es este derivado;
+                # ``process_inbox`` la aparta (V7-0011-01).
+                continue
             if existing is not None and _same_derived(existing, candidate):
                 # Es del edge (``_same_derived`` compara el ``device_id``).
                 self._sequence = max(self._sequence, int(existing["sequence"]) + 1)

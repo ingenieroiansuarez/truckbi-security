@@ -817,3 +817,21 @@ def test_a_foreign_tick_taken_as_own_that_misses_the_deadline_still_gets_a_tick(
     assert live.tick(due) is True
     assert [e.event_type for e in _edge_rows(store)].count("clock.tick") == 1
     assert live.next_deadline() != due
+
+
+def test_a_damaged_inbox_row_on_a_later_candidate_counts_as_taken(
+    store: SqliteEventStore,
+) -> None:
+    # V7-0011-01: una fila dañada en un candidato posterior no hace lanzar ``_resolve``.
+    base = uuid5(NS_DERIVED, f"{event_id(1)}:0")
+    later = uuid5(NS_DERIVED, f"{base}:1")
+    squatter = make_event(0, eid=50, device_id="evil-01", **_QUIET)
+    store.receive(squatter.model_copy(update={"event_id": later}))
+    store._live().execute(
+        "UPDATE inbox SET raw_sha256 = ? WHERE event_id = ?", ("0" * 64, str(later))
+    )
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    assert [e.event_id for e in _edge_rows(store)] == [base]
+    assert live.reasons == ()

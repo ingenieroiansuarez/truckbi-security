@@ -594,9 +594,11 @@ def _credible_link(seen: datetime, at: datetime, clock: datetime) -> bool:
 
     Manda si el atraso cabe en ``LINK_REORDER_WINDOW`` o si ``seen`` no está adelantado al
     reloj de reglas por más de esa ventana. Uno fechado en el futuro no congela el enlace
-    (ADV-0011-06, -54), y uno real no lo tapa un reintento muy atrasado (V0011-02).
+    (ADV-0011-06, -54), y uno real no lo tapa un reintento muy atrasado (V0011-02). Se
+    comparan diferencias, no instantes corridos: cerca del año 1 o del 9999 sumar o restar
+    la ventana desborda (revisión automática del PR #11).
     """
-    return seen - LINK_REORDER_WINDOW <= at or seen <= clock + LINK_REORDER_WINDOW
+    return seen - at <= LINK_REORDER_WINDOW or seen - clock <= LINK_REORDER_WINDOW
 
 
 def _connectivity(run: _Run) -> None:

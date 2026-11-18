@@ -930,3 +930,32 @@ def test_a_link_event_ahead_of_the_clock_rules_only_inside_the_window() -> None:
     # Al borde: adelantado justo la ventana todavía manda.
     edge = run(start(), _link("connectivity.restored", 300))
     assert run(edge.state, _link("connectivity.cellular_lost", 0)).state.lost_links == ()
+
+
+def test_link_events_near_the_datetime_bounds_do_not_overflow() -> None:
+    # Revisión automática del PR #11: sin OverflowError cerca del año 1 o del 9999.
+    from datetime import datetime as dt
+
+    def at(when: datetime, kind: str) -> InputEvent:
+        n = next(_ids)
+        payload = {"link": "gnss", "signal_dbm": None}
+        return InputEvent(UUID(int=n), kind, n, when, "simulation", payload)
+
+    early = dt(1, 1, 1, 0, 1, tzinfo=UTC)
+    s = run(start(), at(early, "connectivity.restored"))
+    s = run(s.state, at(early - timedelta(minutes=1), "connectivity.gnss_lost"))
+    assert s.state.lost_links == ()
+    late = dt(9999, 12, 31, 23, 59, tzinfo=UTC)
+    s = run(start(), ev("ignition.changed", {"ignition_on": True}, at=0))
+    s = run(
+        s.state,
+        InputEvent(
+            UUID(int=next(_ids)), "ignition.changed", 0, late, "simulation", {"ignition_on": True}
+        ),
+    )
+    s = run(
+        s.state,
+        at(late, "connectivity.restored"),
+        at(late - timedelta(hours=1), "connectivity.gnss_lost"),
+    )
+    assert s.state.lost_links == ()
