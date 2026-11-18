@@ -1,6 +1,6 @@
 # Plan del Sprint 4: outbox, sincronización y nube mock
 
-- Estado: borrador del autor (2026-11-18), pendiente de que ian apruebe la división y las decisiones de la §3.
+- Estado: aprobado. ian aceptó la división y las decisiones S4-01 a S4-05 de la §3 con las recomendaciones del autor (2026-11-18).
 - Zona crítica: journal y outbox, ingesta del mock-cloud y aislamiento de tenants, credenciales (METODOLOGIA §3.2). Dos adversarios independientes y tests de especificación previos en cada PR.
 - Fuente del alcance: [ROADMAP.md, Sprint 4](../roadmap/ROADMAP.md#sprint-4-outbox-sincronización-y-nube-mock-zona-crítica), [PROTOCOLO_EVENTOS §3 y §4](../contratos/PROTOCOLO_EVENTOS.md) y [ADR-0004](../arquitectura/adr/0004-frontera-nube.md).
 - Objetivo: los incidentes llegan a la nube una y solo una vez, aunque la red falle durante días.
@@ -48,7 +48,7 @@ Fuera del sprint:
 - **Tamaño del PR A:** el objetivo es ≤ 400 líneas de producción y este PR lo pasa (store, cliente, transporte y mock-cloud). Se justifica en el PR; partirlo más dejaría un outbox sin nadie que lo lea, o una nube sin nadie que le envíe.
 - **Dependencias nuevas:** `fastapi`, `uvicorn` y `httpx` (BSD), y `cryptography` (Apache-2.0 o BSD). Todas están en la lista de G17. Pasan por G16 y G17.
 
-## 3. Decisiones que propone el autor (para ian)
+## 3. Decisiones (aprobadas por ian el 2026-11-18)
 
 | Id | Pregunta | Recomendación del autor |
 |---|---|---|
@@ -62,7 +62,7 @@ Fuera del sprint:
 
 ### 4.1 ADR-0018: credencial de dispositivo y firma de peticiones
 
-Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (propuesto). En resumen:
+Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (aceptado). En resumen:
 
 - **Llave del dispositivo:** cada dispositivo tiene una llave Ed25519. La nube registra la llave pública con `device_id`, `tenant_id`, `vehicle_id` y los `device_id` autorizados.
 - **Firma de cada petición:** sobre la cadena `GUARDIAN-REQ-V1\n<MÉTODO>\n<ruta>\n<timestamp>\n<nonce>\n<sha256 del cuerpo en hex>`, en las cabeceras `X-Guardian-Device`, `X-Guardian-Timestamp` (UTC `Z`, segundos), `X-Guardian-Nonce` (16 a 64 caracteres `[A-Za-z0-9_-]`) y `X-Guardian-Signature` (base64url sin relleno).
@@ -165,7 +165,7 @@ Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (propuesto
 
 ## 5. Incógnitas
 
-- U-17 se resuelve con S4-04 si ian lo aprueba.
+- U-17 queda resuelta con S4-04, aprobada por ian el 2026-11-18.
 - U-10 (dónde vive la nube del piloto) no bloquea: el mock es el doble oficial y el adaptador real pasa los mismos tests de contrato (ADR-0004).
 - U-11: la máquina de referencia sigue sin definirse; P3 y P4 son orientativos.
 

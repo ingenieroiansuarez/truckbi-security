@@ -1,9 +1,9 @@
 # ADR-0018: Credencial de dispositivo y firma de peticiones a la nube
 
-- Estado: Propuesto (Sprint 4, PR A). Lo decide ian (S4-02 y S4-03 de [SPRINT-04-PLAN](../../sprints/SPRINT-04-PLAN.md)).
+- Estado: Aceptado. ian aprobó S4-02 y S4-03 de [SPRINT-04-PLAN](../../sprints/SPRINT-04-PLAN.md) el 2026-11-18.
 - Fecha: 2026-11-18
 - Decisores: ian
-- Revisión adversarial: docs/revisiones/PR-NNNN.md (PR A del Sprint 4)
+- Revisión adversarial: [PR-0013](../../revisiones/PR-0013.md) (PR A del Sprint 4)
 
 ## Contexto
 

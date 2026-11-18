@@ -98,4 +98,4 @@ Reglas del contrato:
 | `GET /v1/vehicles/{vehicle_id}/guardian/status` | Estado actual para el tablero |
 | `GET /v1/devices/{device_id}/actions` | Acciones de operador firmadas pendientes (cerrar incidente, abrir ventana de mantenimiento). El edge verifica la firma antes de convertirlas en `incident.action` o `maintenance.window_opened`. Se define con ADR en el Sprint 4 |
 
-Autorización: credencial Ed25519 por dispositivo con cada petición firmada ([ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md), propuesto en el Sprint 4), TLS siempre, protección contra replay por `event_id` y ventana de tiempo, tenant ligado a la credencial. `device_id` de la ruta debe coincidir con el de la credencial.
+Autorización: credencial Ed25519 por dispositivo con cada petición firmada ([ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md), aceptado en el Sprint 4), TLS siempre, protección contra replay por `event_id` y ventana de tiempo, tenant ligado a la credencial. `device_id` de la ruta debe coincidir con el de la credencial.
