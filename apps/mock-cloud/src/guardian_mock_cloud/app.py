@@ -78,7 +78,6 @@ def create_app(  # noqa: PLR0913 - la configuración completa del doble
     buckets = _Buckets(rate_capacity, rate_refill_per_s)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
-    @app.post("/v1/devices/{device_id}/events:batch")
     async def events_batch(device_id: str, request: Request) -> Response:  # noqa: PLR0911 - un return por paso del orden documentado
         body = await _read_body(request)
         if body is None:
@@ -114,6 +113,8 @@ def create_app(  # noqa: PLR0913 - la configuración completa del doble
             acks = _ingest.ingest(items, record, batch, max_minor=max_minor, simulation=simulation)
         return JSONResponse({"acks": [a.to_json() for a in acks]})
 
+    # Registro explícito en lugar del decorador: misma ruta y método, y la función queda usada.
+    app.add_api_route("/v1/devices/{device_id}/events:batch", events_batch, methods=["POST"])
     return app
 
 
