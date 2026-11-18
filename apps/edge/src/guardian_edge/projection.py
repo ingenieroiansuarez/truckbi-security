@@ -585,6 +585,8 @@ class LiveProjection:
         for attempt in range(_ID_ATTEMPTS):
             candidate = _candidate(NS_TICK, base, attempt)
             if not self._store.has_event(candidate):
+                if attempt:
+                    self._reasons.add("derived_id_taken")
                 return candidate
         return None
 

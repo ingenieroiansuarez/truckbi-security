@@ -237,6 +237,7 @@ def test_tick_with_a_taken_id_uses_the_next_candidate(store: SqliteEventStore) -
     assert tick is not None
     assert tick.event_id == uuid5(NS_TICK, f"{base}:1")
     assert live.committed_state.security is SecurityState.NORMAL
+    assert live.reasons == ("derived_id_taken",)
 
 
 def test_tick_with_every_id_taken_is_a_fault(store: SqliteEventStore) -> None:
