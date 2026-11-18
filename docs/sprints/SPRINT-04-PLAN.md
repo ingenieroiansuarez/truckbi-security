@@ -33,6 +33,7 @@ El sprint es grande y toca cuatro zonas críticas, así que va en tres PR ("una 
 4. La nube valida que un `incident.updated` con `status: closed` apunte a una acción de cierre firmada y válida (PROTOCOLO §1).
 
 Fuera del sprint:
+
 - carga de evidencia (`evidence:init`), que va en el Sprint 7 con los clips;
 - el bucle de producción del edge, que une ingesta, proyección y sincronización en un proceso y cierra V7-0011-02, V8-0011-02 y V10-0011-01; va en PR propio después del PR A;
 - la hora de recepción del edge (V2-0011-01 y -02), en PR propio;
@@ -148,7 +149,7 @@ Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (propuesto
   - idempotencia;
   - cada validación de ingest;
   - límites del cuerpo;
-  - 429.
+  - límite de tasa (429).
 - **Propiedad de INV-05:** cualquier secuencia de entregas, reintentos, duplicados y kills deja en la nube exactamente una copia de cada evento confirmado del edge.
 - **Propiedad de INV-02 en la nube:** ningún incidente aceptado tiene como fuentes solo conectividad o latidos.
 - **INV-01 b y c:** cada mensaje saliente está en la lista permitida, y la lista negativa se rechaza.

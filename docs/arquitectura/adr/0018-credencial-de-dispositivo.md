@@ -8,10 +8,12 @@
 ## Contexto
 
 PROTOCOLO_EVENTOS §4 deja para el Sprint 4 la credencial de cada dispositivo: "mTLS o token firmado por dispositivo". ADR-0004 fija dos reglas:
+
 - el tenant sale de la credencial, nunca del payload;
 - el `device_id` de la ruta debe ser el de la credencial.
 
 Hay tres fuerzas en juego:
+
 - el mock tiene que poder probar suplantación, replay y cruce de tenants sin infraestructura (sin balanceador ni CA);
 - un secreto compartido en la nube es un blanco: quien lo lea puede hablar como cualquier camión;
 - un camión está días sin red, así que la credencial no puede depender de tokens de vida corta que haya que renovar en línea.
