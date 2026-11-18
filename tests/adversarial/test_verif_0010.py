@@ -12,8 +12,6 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-import pytest
-
 from guardian_domain.reducer import (
     IncidentOpened,
     IncidentUpdated,
@@ -156,10 +154,6 @@ def test_v0010_03_pre_close_identity_failures_do_not_reopen_in_recovery() -> Non
     assert not any(isinstance(d, IncidentOpened) for st in steps for d in st.decisions)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V0010-04: una ventana descartada por el tope y reabierta vuelve a durar 12 h",
-)
 def test_v0010_04_window_evicted_by_the_cap_cannot_be_renewed() -> None:
     """ADV-0010-53 se corrigió midiendo el límite desde la ventana que sigue en el estado.
     Si 32 ventanas más la sacan del estado (``STATE_COLLECTION_LIMIT``) y se cierran,

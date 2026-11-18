@@ -61,6 +61,8 @@ _P1 = (
     "ignition.changed",
     "device.sensor_fault",
     "camera.person_detected",
+    # El tic del reloj de reglas no es un latido: no se compacta (ADR-0017).
+    "clock.tick",
 )
 _P2 = ("device.heartbeat",)
 

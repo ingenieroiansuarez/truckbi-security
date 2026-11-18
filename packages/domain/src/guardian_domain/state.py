@@ -17,6 +17,7 @@ from uuid import UUID
 __all__ = [
     "ASSOCIABLE_LIMIT",
     "CLOSED_LIMIT",
+    "DAMAGE_LIMIT",
     "MAINTENANCE_HARD_LIMIT",
     "OPEN_STATUSES",
     "STATE_COLLECTION_LIMIT",
@@ -30,6 +31,7 @@ __all__ = [
     "IdentityFailure",
     "Incident",
     "IncidentStatus",
+    "MaintenanceGrant",
     "MaintenanceWindow",
     "OpenDoor",
     "PowerState",
@@ -51,6 +53,8 @@ CLOSED_LIMIT = 64
 # camión tiene pocas, y una fuente que inventa identificadores no hace crecer el estado
 # ni el costo por evento (ADR-0016 §4, ADV-0010-52). Se descarta la más vieja.
 STATE_COLLECTION_LIMIT = 32
+# Eventos P0 en conflicto que el estado recuerda como evidencia de daño (R-042).
+DAMAGE_LIMIT = 64
 # El instante más tardío representable: una suma que lo pasa se satura (ADV-0010-51).
 END_OF_TIME = datetime.max.replace(tzinfo=UTC)
 
@@ -169,6 +173,17 @@ class MaintenanceWindow:
 
 
 @dataclass(frozen=True, slots=True)
+class MaintenanceGrant:
+    """Tiempo concedido a una ventana de mantenimiento, para el tope acumulado en 24 h
+    (ADR-0017 decisión 6): de ``start`` a ``until``. Un ``window_id`` concedido no se
+    vuelve a conceder mientras su concesión cuente."""
+
+    window_id: UUID | None
+    start: datetime
+    until: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class Evidence:
     """Evidencia independiente vigente (ADR-0010 regla 2). ``key`` decide la
     independencia: dos evidencias con la misma clave cuentan una vez."""
@@ -222,6 +237,13 @@ class GuardianState:
     closed_ids: tuple[UUID, ...] = ()
     # Sensores en falla en el orden en que fallaron (el tope descarta el más viejo).
     fault_order: tuple[str, ...] = ()
+    # Eventos P0 en conflicto (R-042): mientras haya alguno, la salud no es HEALTHY.
+    damage_event_ids: tuple[UUID, ...] = ()
+    # ``door.opened`` que no entró porque ``doors_open`` estaba lleno (R-043): la salud
+    # queda DEGRADED mientras siga lleno.
+    door_overflow: UUID | None = None
+    # Lo concedido a ventanas de mantenimiento en las últimas 24 h (tope acumulado).
+    maintenance_grants: tuple[MaintenanceGrant, ...] = ()
 
     @classmethod
     def initial(  # noqa: PLR0913 - API publicada (SPRINT-03-PLAN §4.1), solo por nombre
@@ -273,6 +295,8 @@ class GuardianState:
             moving_since=None if context.parked else at,
             driver=driver,
             maintenance=windows,
+            # La ventana del contexto también cuenta para el tope acumulado en 24 h.
+            maintenance_grants=tuple(MaintenanceGrant(None, at, w.until) for w in windows),
         )
 
     def incident(self, incident_id: UUID) -> Incident | None:

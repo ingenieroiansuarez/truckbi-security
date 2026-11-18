@@ -132,7 +132,8 @@
               "incident.action",
               "maintenance.window_opened",
               "maintenance.window_closed",
-              "config.applied"
+              "config.applied",
+              "clock.tick"
             ]
           },
           "payload": {
@@ -649,6 +650,30 @@
               "properties": {
                 "payload": {
                   "$ref": "guardian-event.v1.schema.json#/$defs/payload_config_applied"
+                },
+                "source": {
+                  "enum": [
+                    "edge"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "event_type": {
+                  "const": "clock.tick"
+                }
+              },
+              "required": [
+                "event_type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "payload": {
+                  "$ref": "guardian-event.v1.schema.json#/$defs/payload_clock_tick"
                 },
                 "source": {
                   "enum": [

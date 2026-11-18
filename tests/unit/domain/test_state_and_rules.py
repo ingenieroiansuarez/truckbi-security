@@ -172,6 +172,8 @@ def test_rules_table() -> None:
         "R-030",
         "R-040",
         "R-041",
+        "R-042",
+        "R-043",
     }
     for rule_id, rule in RULES.items():
         assert rule.rule_id == rule_id
@@ -180,6 +182,8 @@ def test_rules_table() -> None:
     assert RULES["R-020"].dimension is Dimension.connectivity
     assert RULES["R-030"].dimension is Dimension.power
     assert RULES["R-040"].dimension is Dimension.health
+    assert RULES["R-042"].dimension is Dimension.health
+    assert RULES["R-043"].dimension is Dimension.health
     assert RULES["R-001"].dimension is Dimension.security
 
 

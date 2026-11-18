@@ -51,6 +51,7 @@ Formato de `id`: `^[a-z0-9][a-z0-9-]{0,62}$`. Los `id` los asigna el aprovisiona
 | `incident.action` | `incident_id`, `action`, `actor_kind`, `actor_ref`, `session_id`, `channel` | edge | Entrada (acción humana verificada) |
 | `maintenance.window_opened` / `maintenance.window_closed` | `window_id`, `authorized_by` (operador), `expires_at`, `reason` | edge | Entrada |
 | `config.applied` | `config_version`, `sha256`, `signed_by` | edge | Entrada |
+| `clock.tick` | `due_at` (el plazo que lo motivó); desde 1.2 | edge | Entrada (tic del reloj de reglas, ADR-0017) |
 | `device.sensor_fault` | `sensor_id`, `fault` | edge | Derivado |
 | `security.state_changed` | `dimension`, `from_state`, `to_state`, `rule_id`, `rule_version`, `cause_event_ids` | edge | Derivado |
 | `incident.created` | `status: open`, `security_state` ∈ {ALERT, INCIDENT}, `kind`, `severity`, `rule_id`, `rule_version`, `source_event_ids` | edge | Derivado |

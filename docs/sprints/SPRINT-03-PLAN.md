@@ -183,7 +183,8 @@ Rama `feat/sprint-03-reducer-journal`. Decisiones de ian del 2026-11-18 ("arranc
 
 ### 6.2 Contratos: `clock.tick` (schema 1.2)
 
-- Tipo de entrada nuevo `clock.tick`, fuente solo `edge`, payload `{ "due_at": utc }` sin campos extra: el plazo que lo motivó (informativo; el reducer usa `occurred_at`).
+- Tipo de entrada nuevo `clock.tick`, fuente solo `edge`, payload `{ "due_at": utc }` sin campos extra: el plazo que lo motivó (informativo; el reducer usa `occurred_at`). Exige `schema_version` 1.2 o mayor.
+- Como todo tipo de entrada, también lo admite el schema de escenarios (fuente `edge`): un escenario puede fijar un tic, y el adaptador simulado lo emite con `schema_version` 1.2. El runner además escribe los tics de los plazos pendientes (6.7).
 - Prioridad P1 y clase `context` en la tabla de retención (`guardian_domain.retention`). No es un latido: `compact_heartbeats` no lo toca.
 - PROTOCOLO_EVENTOS §2 y el test que compara la tabla de prioridades con el enum del schema se actualizan.
 
@@ -193,8 +194,8 @@ Rama `feat/sprint-03-reducer-journal`. Decisiones de ian del 2026-11-18 ("arranc
 - `clock.tick` es de entrada: mueve el reloj (`t = max(t_anterior, occurred_at)`), aplica los vencimientos y no hace nada más. No es evidencia.
 - `next_deadline(state, config=DEFAULT_CONFIG) -> datetime | None`: el primer instante en que un vencimiento produciría una decisión con el estado actual, o `None`. Considera R-006 (en `SUSPICIOUS`, cuando vence la última evidencia vigente: el máximo de `e.at + evidence_window_s`), R-040 (cada puerta abierta de un sensor `OK` con el vehículo en marcha: `max(since, moving_since) + door_stuck_after_s`) y R-009 (en `RECOVERY`: `recovery_since + recovery_timeout_s`). Un `reduce` de un `clock.tick` con `occurred_at >= next_deadline(state)` produce al menos una decisión.
 - Pánico en conflicto (R-042, nueva, dimensión `health`): un `InputEvent` con `conflict=True` de tipo P0 marca la salud `DEGRADED` con causa ese evento y lo recuerda en el estado (`damage_event_ids`, acotado). Si es `panic.pressed`, además aplica R-001 como un pánico normal. Otro tipo P0 en conflicto solo aplica R-042 (su contenido no es confiable). La salud no vuelve a `HEALTHY` mientras `damage_event_ids` no esté vacío (R-041 la deja `DEGRADED`); nada lo vacía en este sprint.
-- Ventanas de mantenimiento con tope acumulado (ADV-0010-53, V0010-04): en cualquier periodo de 24 h, la suma de lo concedido a ventanas (`until − apertura`, recortado al periodo) no pasa de `maintenance_max_s`. Una apertura que no cabe se concede recortada, o no se concede si no queda nada. Vale también para un `window_id` que el tope de 32 sacó del estado.
-- Tope de puertas abiertas (V2-0010-02, V2-0010-03): una puerta cuyo sensor pasa a `STUCK` sale de `doors_open` (ya se declaró; su `door.closed` la devuelve a `OK` por R-041). Con `doors_open` lleno, una puerta nueva no entra (se conservan las más cercanas al umbral) y la salud queda `DEGRADED` por R-043 (nueva, `health`: tope de puertas), con causa ese `door.opened`, mientras `doors_open` siga lleno. La lectura de esa puerta sigue contando como evidencia (no es un sensor en falla).
+- Ventanas de mantenimiento con tope acumulado (ADV-0010-53, V0010-04): en cualquier periodo de 24 h, la suma de lo concedido a ventanas (`until − apertura`, recortado al periodo) no pasa de `maintenance_max_s`. Una apertura que no cabe se concede recortada, o no se concede si no queda nada. Un `window_id` ya concedido no se vuelve a conceder mientras su concesión cuente (también si venció o el tope de 32 lo sacó del estado): solo puede acortarse. Con 32 concesiones en las últimas 24 h no se concede otra. La ventana del contexto inicial también cuenta. Cerrar una ventana antes no devuelve lo concedido.
+- Tope de puertas abiertas (V2-0010-03): con `doors_open` lleno sale la puerta más vieja, como en el PR A, y la salud queda `DEGRADED` por R-043 (nueva, `health`: tope de puertas) con causa el `door.opened` que lo llenó, mientras `doors_open` siga lleno. Así un atacante con identificadores inventados no oculta una puerta pegada sin dejar rastro. Una puerta que sale por el tope y vuelve sigue entrando con `since` nuevo: V2-0010-03 queda abierto para ian, con R-043 como señal.
 
 ### 6.4 Store (`guardian_adapters.sqlite_store`)
 
@@ -235,7 +236,7 @@ Rama `feat/sprint-03-reducer-journal`. Decisiones de ian del 2026-11-18 ("arranc
 
 - `clock.tick`: schema (fuente, payload, versión), prioridad, y que no cambia nada salvo los vencimientos.
 - `next_deadline`: cada plazo, su ausencia y la propiedad "un tick en el plazo produce una decisión".
-- R-042, R-043, tope acumulado de mantenimiento y puertas `STUCK` fuera de `doors_open`, con casos verdadero y falso.
+- R-042, R-043 y el tope acumulado de mantenimiento, con casos verdadero y falso.
 - `journal_since`, `p0_conflict_marks` (con la migración) y `has_event`.
 - `reduction_stream`: orden, marcas de conflicto, ventanas abiertas, derivados saltados, identidad ajena.
 - `LiveProjection`: derivados con IDs deterministas y su mapeo al schema; reinicio sin derivados repetidos; estado vivo igual al de replay (propiedad con hypothesis sobre secuencias de entrada); `tick` solo con plazo vencido.

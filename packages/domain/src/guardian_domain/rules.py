@@ -52,6 +52,8 @@ _RULES = (
     Rule("R-030", 1, Dimension.power, "energía principal, respaldo y batería baja"),
     Rule("R-040", 1, Dimension.health, "puerta abierta en movimiento demasiado tiempo: STUCK"),
     Rule("R-041", 1, Dimension.health, "door.closed de un sensor STUCK lo devuelve a OK"),
+    Rule("R-042", 1, Dimension.health, "evento P0 en conflicto: evidencia de daño, DEGRADED"),
+    Rule("R-043", 1, Dimension.health, "tope de puertas abiertas lleno: DEGRADED"),
 )
 RULES: Mapping[str, Rule] = MappingProxyType({r.rule_id: r for r in _RULES})
 

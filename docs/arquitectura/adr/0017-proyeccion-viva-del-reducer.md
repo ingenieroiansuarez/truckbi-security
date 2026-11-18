@@ -33,8 +33,8 @@ Además, sin eventos no vence nada (ADR-0016 decisión 2), y los latidos no sirv
    - la salud que informa el edge es la peor entre la del reducer y esta;
    - sale del mismo store, así que un replay la recalcula igual, y no entra en `state_hash`.
 6. **Topes del PR A rediseñados:**
-   - Ventanas de mantenimiento: el total concedido en 24 h no pasa de `maintenance_max_s`. *Decidido por ian el 2026-11-18.*
-   - Puertas: una puerta `STUCK` sale de `doors_open`. Con `doors_open` lleno, la puerta nueva no entra y la salud queda `DEGRADED` (R-043) mientras siga lleno. Así un atacante con identificadores inventados no oculta una puerta pegada sin dejar rastro (V2-0010-03).
+   - Ventanas de mantenimiento: el total concedido en 24 h no pasa de `maintenance_max_s`, y un `window_id` ya concedido no se renueva. *Decidido por ian el 2026-11-18.*
+   - Puertas: con `doors_open` lleno sale la más vieja, como en el PR A, y la salud queda `DEGRADED` (R-043) mientras siga lleno. Un atacante con identificadores inventados ya no oculta una puerta pegada sin dejar rastro. El reinicio de `since` de una puerta que sale y vuelve (V2-0010-03) queda abierto para ian.
 
 ## Consecuencias
 

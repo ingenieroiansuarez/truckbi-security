@@ -157,7 +157,7 @@ def opened(step: Step) -> list[IncidentOpened]:
 
 def test_types_partition() -> None:
     assert not INPUT_TYPES & DERIVED_TYPES
-    assert len(INPUT_TYPES) == 19
+    assert len(INPUT_TYPES) == 20
 
 
 @pytest.mark.parametrize("kind", sorted(DERIVED_TYPES))
