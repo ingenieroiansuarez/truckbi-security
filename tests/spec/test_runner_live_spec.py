@@ -121,8 +121,9 @@ def test_live_health_reports_the_store_signals(spec: SimpleNamespace) -> None:
 
 
 def test_runner_ticks_at_the_pending_deadline(spec: SimpleNamespace) -> None:
-    """AMBIGÜEDAD S3B-21: el `at_seconds` de una transición que causó un `clock.tick` (no hay
-    evento del escenario); se acepta `None` o el instante del tick."""
+    """SPRINT-03-PLAN §6.7 (b3cd985): un tic sale en el plazo exacto, no en el evento
+    siguiente, con la identidad del edge (`sim-edge-01`). La transición que causa lleva el
+    instante del tic (antes S3B-21 aceptaba también `None`)."""
     from guardian_domain.reducer import StateChanged
 
     report = _run(_suspicious_then_quiet(spec))
@@ -134,11 +135,30 @@ def test_runner_ticks_at_the_pending_deadline(spec: SimpleNamespace) -> None:
     assert cause in ticks, "R-006 lo causa el tick del plazo, no el evento de t=2000"
     tick = ticks[cause]
     assert tick.source == "edge"
+    assert tick.device_id == spec.journal_edge_device
     due = EPOCH + timedelta(seconds=610)
+    assert tick.occurred_at == tick.payload["due_at"]
     assert tick.payload["due_at"] == due.strftime("%Y-%m-%dT%H:%M:%SZ")
     (record,) = [t for t in report.transitions if t.rule_id == "R-006"]
-    assert record.at_seconds in (None, 610)
+    assert record.at_seconds == 610
     assert record.cause_event_ids == (cause,)
+
+
+def test_runner_writes_no_tick_after_the_last_event(spec: SimpleNamespace) -> None:
+    """§6.7: después del último evento del escenario no se escriben tics. Un tamper como
+    último evento deja un plazo de R-006 pendiente que no se tica."""
+    data = _suspicious_then_quiet(spec)
+    data["events"] = data["events"][:1]
+    data["expect"] = {
+        "final": {"security": "SUSPICIOUS"},
+        "security_never": ["ALERT", "INCIDENT", "RECOVERY"],
+        "transitions": [{"at_seconds": 10, "dimension": "security", "to": "SUSPICIOUS"}],
+        "incidents": {"count": 0},
+        "vehicle_actuator_commands": 0,
+    }
+    report = _run(data)
+    assert report.passed is True, [(e.name, e.detail) for e in report.expectations if not e.ok]
+    assert [e for e in report.journal if e.event_type == "clock.tick"] == []
 
 
 def test_runner_writes_no_tick_without_a_deadline(spec: SimpleNamespace) -> None:
@@ -147,8 +167,8 @@ def test_runner_writes_no_tick_without_a_deadline(spec: SimpleNamespace) -> None
 
 
 def test_runner_journal_has_the_derived_events(spec: SimpleNamespace) -> None:
-    """AMBIGÜEDAD S3B-22: `RunReport.journal` es el journal reproducido, que ahora incluye los
-    derivados que escribió la proyección; se fija que el de S03 tiene su
+    """§6.7 (b3cd985, resuelve S3B-22): `RunReport.journal` es el journal reproducido
+    completo, con los derivados que escribió la proyección; se fija que el de S03 tiene su
     `security.state_changed` (R-002) y su `incident.created`."""
     report = _run(_load(spec, S03))
     types = [e.event_type for e in report.journal]
@@ -167,7 +187,7 @@ def test_runner_replays_give_the_same_journal(spec: SimpleNamespace) -> None:
 
 def test_s10_stuck_door_is_detected_by_a_tick(spec: SimpleNamespace) -> None:
     """S10: la puerta abierta a t=10 en marcha se pega al plazo (t=130), sin esperar al
-    evento de t=140. AMBIGÜEDAD S3B-21: el escenario fija hoy `at_seconds: 140`."""
+    evento de t=140 (§6.7; el archivo S10 se actualizó a `at_seconds: 130`)."""
     from guardian_domain.reducer import SensorFaultDetected
 
     report = _run(_load(spec, "S10_door_sensor_stuck_open.json"))
@@ -175,3 +195,7 @@ def test_s10_stuck_door_is_detected_by_a_tick(spec: SimpleNamespace) -> None:
     (cause,) = fault.cause_event_ids
     ticks = {e.event_id for e in report.journal if e.event_type == "clock.tick"}
     assert cause in ticks
+    (tick,) = [e for e in report.journal if e.event_id == cause]
+    assert tick.occurred_at == "2026-01-01T00:02:10Z"
+    (record,) = [t for t in report.transitions if t.dimension == "health"]
+    assert record.at_seconds == 130

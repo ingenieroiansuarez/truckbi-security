@@ -610,6 +610,31 @@ LIVE_DERIVED_TYPES = frozenset(
 )
 
 
+def journal_inputs(journal: Any) -> tuple[Any, ...]:
+    """SPRINT-03-PLAN §6.7 (b3cd985): `RunReport.journal` es el journal reproducido completo,
+    con los derivados y los tics del edge (dispositivo propio `sim-edge-01`). Lo entregado
+    por las fuentes es la parte de entrada: todo lo que no viene del edge."""
+    return tuple(e for e in journal if e.device_id != EDGE_DEVICE)
+
+
+def journal_edge_part(journal: Any) -> tuple[Any, ...]:
+    """La parte del edge del journal, comprobada: solo derivados y `clock.tick`, fuente
+    `edge`, secuencia contigua desde 0 en orden de journal y, en los derivados, la causa es
+    un evento anterior del mismo journal. Así la parte de entrada no esconde nada más."""
+    edge = tuple(e for e in journal if e.device_id == EDGE_DEVICE)
+    assert all(e.event_type in {*LIVE_DERIVED_TYPES, "clock.tick"} for e in edge), [
+        e.event_type for e in edge
+    ]
+    assert all(e.source == "edge" for e in edge)
+    assert [e.sequence for e in edge] == list(range(len(edge)))
+    seen: set[Any] = set()
+    for event in journal:
+        if event.device_id == EDGE_DEVICE and event.event_type != "clock.tick":
+            assert event.causation_id in seen, event
+        seen.add(event.event_id)
+    return edge
+
+
 def parse_utc(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
@@ -840,6 +865,9 @@ def spec() -> SimpleNamespace:
         scenarios_dir=SCENARIOS_DIR,
         journal_event=journal_event,
         boot_uuid=boot_uuid,
+        journal_inputs=journal_inputs,
+        journal_edge_part=journal_edge_part,
+        journal_edge_device=EDGE_DEVICE,
     )
 
 

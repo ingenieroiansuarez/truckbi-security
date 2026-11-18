@@ -465,6 +465,53 @@ def test_derived_envelope_clock_and_sequences(lk: SimpleNamespace, store: Any) -
         assert validate_event(event.model_dump(mode="json")) == event
 
 
+@pytest.mark.parametrize("discoverer", ["tick", "panic", "panic_in_conflict"])
+def test_r009_close_of_a_panic_writes_a_valid_incident_updated(
+    lk: SimpleNamespace, store: Any, discoverer: str
+) -> None:
+    """Segunda pasada. Un pánico (`INCIDENT`) y su `close` del operador; pasado
+    `recovery_timeout_s`, R-009 lo cierra al reducir el evento que descubre el plazo: un tic,
+    o un pánico nuevo (normal o en conflicto) que además abre otro `INCIDENT` en el mismo
+    paso. El `incident.updated` cerrado tiene que ser válido en el schema
+    (`security_state` ∈ {RECOVERY, NORMAL} con `status: closed`) y la proyección no puede
+    caerse. Lo encontró la propiedad `test_property_ticks_only_when_a_deadline_is_due`
+    contra b3cd985: `ContractViolation` en `$.payload.security_state` al escribir los
+    derivados de ese paso (AMBIGÜEDAD S3B-28: qué `security_state` lleva)."""
+    live = lk.project(store)
+    feed = lk.feed()
+    lk.deliver(store, feed.ev("ignition.changed", 0), feed.ev("panic.pressed", 5))
+    live.catch_up()
+    (incident,) = live.state.incidents
+    lk.deliver(store, feed.close(10, incident.incident_id))
+    live.catch_up()
+    assert live.state.security == lk.rk.S.RECOVERY
+    deadline = live.next_deadline()
+    assert deadline is not None
+    late = (deadline - lk.epoch).total_seconds() + 1
+    if discoverer == "tick":
+        assert live.tick(deadline) is True
+        assert live.state.security == lk.rk.S.NORMAL
+    elif discoverer == "panic":
+        lk.deliver(store, feed.ev("panic.pressed", late, input_id="panic-b"))
+        live.catch_up()
+        assert live.state.security == lk.rk.S.INCIDENT
+    else:
+        panic = feed.ev("panic.pressed", late, sequence=0, input_id="panic-b")
+        assert store.receive(panic).status == lk.store_module.ReceiptStatus.CONFLICT
+        live.catch_up()
+        assert live.state.security == lk.rk.S.INCIDENT
+    closed = [
+        e
+        for e in lk.derived(store)
+        if e.event_type == "incident.updated" and e.payload["status"] == "closed"
+    ]
+    assert [e.payload["incident_id"] for e in closed] == [str(incident.incident_id)]
+    assert closed[0].payload["security_state"] in ("RECOVERY", "NORMAL")
+    for event in lk.derived(store):
+        assert validate_event(event.model_dump(mode="json")) == event
+    _check_derived(lk, store, live)
+
+
 def test_derived_mapping_for_every_decision_kind(lk: SimpleNamespace, store: Any) -> None:
     """Un recorrido con R-002, R-005, R-020, R-030, R-040, R-007, R-008, R-010 rechazado y
     R-009 por `clock.tick`: cada decisión tiene su derivado exacto."""

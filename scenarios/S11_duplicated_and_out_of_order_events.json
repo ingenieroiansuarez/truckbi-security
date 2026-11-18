@@ -2,7 +2,7 @@
   "scenario_version": "1.0",
   "id": "S11",
   "name": "duplicated_and_out_of_order_events",
-  "description": "Recorrido normal con el conductor autenticado en el que el runner entrega eventos duplicados (mismo event_id dos veces seguidas) y desordenados (un evento llega justo después del siguiente). Sprint 2: el journal guarda una sola vez cada evento y el replay sale en orden de secuencia. Sprint 3: además, el estado final es el mismo que el de la secuencia limpia.",
+  "description": "Recorrido normal con el conductor autenticado en el que el runner entrega eventos duplicados (mismo event_id dos veces seguidas) y desordenados (un evento llega justo después del siguiente). Sprint 2: el journal guarda una sola vez cada evento y el replay sale en orden de secuencia. Sprint 3: además, el estado final es el mismo que el de la secuencia limpia. La reducción va en orden de commit (SPRINT-03-PLAN §6.3): el cellular_lost de t=10 llega después del restored de t=12, es más viejo que el último evento aplicado de ese enlace y se ignora, así que la conectividad celular no se degrada; solo quedan las transiciones del GNSS.",
   "seed": 1111,
   "invariants": [
     "INV-01",
@@ -100,16 +100,6 @@
       "INCIDENT"
     ],
     "transitions": [
-      {
-        "at_seconds": 10,
-        "dimension": "connectivity",
-        "to": "DEGRADED"
-      },
-      {
-        "at_seconds": 12,
-        "dimension": "connectivity",
-        "to": "ONLINE"
-      },
       {
         "at_seconds": 20,
         "dimension": "connectivity",

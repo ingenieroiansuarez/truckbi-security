@@ -1,5 +1,5 @@
 """Especificación de las reglas nuevas del PR B en el dominio: R-042, R-043, el tope
-acumulado de mantenimiento y las puertas `STUCK` fuera de `doors_open`.
+acumulado de mantenimiento y el tope de puertas abiertas.
 
 Fuente: SPRINT-03-PLAN §6.3:
 
@@ -11,9 +11,11 @@ Fuente: SPRINT-03-PLAN §6.3:
 - Mantenimiento: en cualquier periodo de 24 h la suma de lo concedido (`until - apertura`,
   recortado al periodo) no pasa de `maintenance_max_s`; una apertura que no cabe se concede
   recortada o no se concede; vale también para un `window_id` que el tope de 32 sacó.
-- Puertas: una puerta `STUCK` sale de `doors_open`; con `doors_open` lleno una puerta nueva
-  no entra y la salud queda `DEGRADED` por R-043 (causa ese `door.opened`) mientras siga
-  lleno; la lectura de esa puerta sigue contando como evidencia.
+- Puertas (plan vigente, b3cd985): con `doors_open` lleno sale la puerta más vieja, como en
+  el PR A, la que llega entra y la salud queda `DEGRADED` por R-043 (causa el `door.opened`
+  que lo llenó) mientras siga lleno. Una puerta `STUCK` sigue en `doors_open` (V3-0010-02,
+  `tests/adversarial/test_verif3_0010.py::test_v3_0010_02`). R-043 es una señal, no un
+  rechazo.
 
 También ADR-0017 decisiones 4 y 6, ADR-0010 reglas 3, 4 y 7, ADR-0016 decisión 4
 (`STATE_COLLECTION_LIMIT` = 32) y la decisión de ian del 2026-11-17 (pánico en conflicto).
@@ -426,8 +428,22 @@ def test_r043_full_doors_open_degrades_health_with_the_new_door_as_cause(
     assert rk.of(rk.decisions(steps), rk.reducer.SensorFaultDetected) == []
 
 
-def test_r043_the_rejected_door_still_counts_as_evidence(rk: SimpleNamespace) -> None:
-    """Desatendido (estacionado, sin sesión): la puerta 33 da R-002 aunque no entre."""
+def _open_ids(state: Any) -> set[str]:
+    return {d.sensor_id for d in state.doors_open}
+
+
+def test_r043_the_door_that_overflows_enters_and_the_oldest_leaves(rk: SimpleNamespace) -> None:
+    """§6.3: R-043 es una señal, no un rechazo. La puerta 33 entra y sale la más vieja."""
+    feed = rk.feed()
+    final, _ = rk.run([*_fill_while_moving(feed), _door(feed, 50, "door-extra")])
+    assert _open_ids(final) == {*(f"door-{i:02d}" for i in range(1, 32)), "door-extra"}
+    assert len(final.doors_open) == STATE_COLLECTION_LIMIT
+
+
+def test_r043_the_door_that_overflows_still_counts_as_evidence(rk: SimpleNamespace) -> None:
+    """Desatendido (estacionado, sin sesión): la puerta 33 da R-002 y además R-043, en el
+    orden del plan §4: dentro de un grupo, las transiciones van por dimensión (seguridad,
+    conectividad, energía, salud)."""
     feed = rk.feed()
     events = _fill_while_moving(feed)
     extra = _door(feed, 50, "door-extra")
@@ -461,12 +477,12 @@ def test_r043_reopening_a_door_that_is_already_open_is_not_new(rk: SimpleNamespa
 
 
 def test_r043_health_comes_back_when_doors_open_is_not_full(rk: SimpleNamespace) -> None:
-    """AMBIGÜEDAD S3B-06: "mientras `doors_open` siga lleno". Al cerrarse una puerta deja de
-    estar lleno y la salud vuelve a `HEALTHY`; se fija que lo registra R-043 con la causa
-    del `door.closed`."""
+    """AMBIGÜEDAD S3B-06: "mientras `doors_open` siga lleno". Al cerrarse una puerta que
+    está en `doors_open` deja de estar lleno y la salud vuelve a `HEALTHY`; se fija que lo
+    registra R-043 con la causa del `door.closed`. `door-01` sigue dentro (salió `door-00`)."""
     feed = rk.feed()
     events = [*_fill_while_moving(feed), _door(feed, 50, "door-extra")]
-    closing = _closed(feed, 60, "door-00")
+    closing = _closed(feed, 60, "door-01")
     final, steps = rk.run([*events, closing], rk.initial(driver=True))
     assert final.health == HEALTHY
     assert _health(rk, steps) == [
@@ -476,17 +492,18 @@ def test_r043_health_comes_back_when_doors_open_is_not_full(rk: SimpleNamespace)
 
 
 def test_r043_health_stays_degraded_while_still_full(rk: SimpleNamespace) -> None:
-    """Cerrar la puerta que no entró no vacía `doors_open`."""
+    """Cerrar la puerta que salió por el tope (`door-00`, la más vieja) no vacía
+    `doors_open`: no estaba."""
     feed = rk.feed()
     events = [*_fill_while_moving(feed), _door(feed, 50, "door-extra")]
-    events.append(_closed(feed, 60, "door-extra"))
+    events.append(_closed(feed, 60, "door-00"))
     final, steps = rk.run(events, rk.initial(driver=True))
     assert final.health == DEGRADED
     assert len(_health(rk, steps)) == 1
 
 
-def test_r043_the_door_that_did_not_enter_is_never_stuck(rk: SimpleNamespace) -> None:
-    """Se conservan las más cercanas al umbral: las 32 viejas quedan, la nueva no."""
+def test_r043_the_evicted_door_is_never_stuck_and_the_new_one_is(rk: SimpleNamespace) -> None:
+    """Sale la más vieja (`door-00`): no se declara; la que entró sí se pega."""
     feed = rk.feed()
     events = [feed.ev("motion.changed", 0, moving=True, speed_kph=50)]
     events += [_door(feed, 1 + i, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT)]
@@ -494,16 +511,30 @@ def test_r043_the_door_that_did_not_enter_is_never_stuck(rk: SimpleNamespace) ->
     events.append(feed.ev("motion.changed", 40 + 500, moving=True, speed_kph=50))
     final, steps = rk.run(events, rk.initial(driver=True))
     sensors = dict(final.sensors)
-    assert sensors.get("door-extra", SensorStatus.OK) == SensorStatus.OK
-    assert all(sensors[f"door-{i:02d}"] == SensorStatus.STUCK for i in range(32))
+    assert sensors.get("door-00", SensorStatus.OK) == SensorStatus.OK
+    assert sensors["door-extra"] == SensorStatus.STUCK
+    assert all(sensors[f"door-{i:02d}"] == SensorStatus.STUCK for i in range(1, 32))
     faults = rk.of(rk.decisions(steps), rk.reducer.SensorFaultDetected)
-    assert "door-extra" not in {f.sensor_id for f in faults}
+    assert "door-00" not in {f.sensor_id for f in faults}
 
 
-def test_stuck_door_leaves_doors_open_and_makes_room(rk: SimpleNamespace) -> None:
-    """V2-0010-02: la puerta `door-x` se declara pegada y sale de `doors_open`. Con 31
-    puertas más abiertas, la `door-y` entra (son 32) y por eso más tarde también se pega; la
-    `door-z`, que llega con `doors_open` lleno, no entra y nunca se pega."""
+def test_stuck_door_stays_in_doors_open(rk: SimpleNamespace) -> None:
+    """§6.3 y V3-0010-02: una puerta `STUCK` sigue en `doors_open` (no sale al declararse) y
+    su `door.closed` la saca y la devuelve a `OK` por R-041."""
+    feed = rk.feed()
+    events = [*_stuck(feed)]
+    stuck, _ = rk.run(events)
+    assert dict(stuck.sensors)["door-sleeper-1"] == SensorStatus.STUCK
+    assert "door-sleeper-1" in _open_ids(stuck)
+    closing = feed.ev("door.closed", 300, door="sleeper", sensor_id="door-sleeper-1")
+    final, _ = rk.run([*events, closing])
+    assert "door-sleeper-1" not in _open_ids(final)
+    assert dict(final.sensors).get("door-sleeper-1", SensorStatus.OK) == SensorStatus.OK
+
+
+def test_stuck_door_still_takes_a_place_in_doors_open(rk: SimpleNamespace) -> None:
+    """La pegada `door-x` ocupa sitio: con ella y 31 puertas más, `doors_open` está lleno y la
+    puerta `door-y` lo desborda; sale la más vieja, que es `door-x`."""
     feed = rk.feed()
     events = [
         feed.ev("motion.changed", 0, moving=True, speed_kph=50),
@@ -511,20 +542,21 @@ def test_stuck_door_leaves_doors_open_and_makes_room(rk: SimpleNamespace) -> Non
     ]
     events += [_door(feed, 10 + i, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT - 1)]
     events.append(feed.ev("motion.changed", 125, moving=True, speed_kph=50))  # door-x pega
-    events.append(_door(feed, 126, "door-y"))  # entra: son 32
-    events.append(_door(feed, 126.5, "door-z"))  # lleno: no entra (R-043)
-    events += [_closed(feed, 127, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT - 1)]
-    events.append(feed.ev("motion.changed", 126.5 + 121, moving=True, speed_kph=50))
-    final, steps = rk.run(events, rk.initial(driver=True))
-    sensors = dict(final.sensors)
-    assert sensors["door-x"] == SensorStatus.STUCK
-    assert sensors["door-y"] == SensorStatus.STUCK
-    assert sensors.get("door-z", SensorStatus.OK) == SensorStatus.OK
-    faults = rk.of(rk.decisions(steps), rk.reducer.SensorFaultDetected)
-    assert sorted(f.sensor_id for f in faults) == ["door-x", "door-y"]
+    full, _ = rk.run(events, rk.initial(driver=True))
+    assert dict(full.sensors)["door-x"] == SensorStatus.STUCK
+    assert len(full.doors_open) == STATE_COLLECTION_LIMIT
+    assert "door-x" in _open_ids(full)
+    overflow = _door(feed, 126, "door-y")
+    final, steps = rk.run([*events, overflow], rk.initial(driver=True))
+    assert _open_ids(final) == {*(f"door-{i:02d}" for i in range(31)), "door-y"}
+    # La salud ya estaba DEGRADED por R-040: R-043 no produce otra transición.
+    assert final.health == DEGRADED
+    assert _health(rk, steps[-1:]) == []
 
 
-def test_all_doors_stuck_leave_room_for_a_new_one(rk: SimpleNamespace) -> None:
+def test_all_doors_stuck_a_new_one_still_enters(rk: SimpleNamespace) -> None:
+    """Con 32 puertas pegadas en `doors_open`, la nueva entra (sale la más vieja) y también
+    se pega. La salud ya está `DEGRADED` por R-040, así que R-043 no es una transición."""
     feed = rk.feed()
     events = [feed.ev("motion.changed", 0, moving=True, speed_kph=50)]
     events += [_door(feed, i, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT)]
@@ -656,3 +688,90 @@ def test_maintenance_refused_window_produces_no_decision(rk: SimpleNamespace) ->
     final, steps = rk.run(events, rk.initial(parked=True))
     assert final.security == N
     assert rk.decisions(steps) == []
+
+
+# Plan vigente (b3cd985) §6.3: reglas añadidas al tope acumulado.
+
+
+def test_maintenance_same_window_id_is_not_granted_again(rk: SimpleNamespace) -> None:
+    """Un `window_id` ya concedido no se vuelve a conceder mientras su concesión cuente,
+    aunque ya venció: 1 h a las 0 h y el mismo id otra vez a las 2 h no suprime."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, HOUR, 1), _window(rk, feed, 2 * HOUR, HOUR, 1)]
+    assert _door_security(rk, events, feed, 2 * HOUR + 10) == AL
+
+
+def test_maintenance_a_new_window_id_is_granted(rk: SimpleNamespace) -> None:
+    """Control del anterior: con otro `window_id` sí se concede."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, HOUR, 1), _window(rk, feed, 2 * HOUR, HOUR, 2)]
+    assert _door_security(rk, events, feed, 2 * HOUR + 10) == N
+
+
+def test_maintenance_same_window_id_cannot_be_extended(rk: SimpleNamespace) -> None:
+    """ "Solo puede acortarse": reabrir el id 1 a los 30 min con 5 h no la alarga más allá
+    de la 1 h concedida."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, HOUR, 1), _window(rk, feed, HOUR / 2, 5 * HOUR, 1)]
+    assert _door_security(rk, events, feed, HOUR - 10) == N
+    assert _door_security(rk, events, feed, 2 * HOUR) == AL
+
+
+def test_maintenance_same_window_id_can_be_shortened(rk: SimpleNamespace) -> None:
+    """Reabrir el id 1 (4 h) a la 1 h con vencimiento a las 2 h la acorta."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 4 * HOUR, 1), _window(rk, feed, HOUR, HOUR, 1)]
+    assert _door_security(rk, events, feed, 1.5 * HOUR) == N
+    assert _door_security(rk, events, feed, 3 * HOUR) == AL
+
+
+def test_maintenance_32_grants_in_24h_refuse_the_next(rk: SimpleNamespace) -> None:
+    """Con 32 concesiones en las últimas 24 h no se concede otra, aunque sumen poco
+    (32 ventanas de 1 min)."""
+    feed = rk.feed()
+    events = [_window(rk, feed, i * 100, 60, 100 + i) for i in range(STATE_COLLECTION_LIMIT)]
+    events.append(_window(rk, feed, 3300, HOUR, 200))
+    assert _door_security(rk, events, feed, 3310) == AL
+
+
+def test_maintenance_31_grants_in_24h_still_grant_the_next(rk: SimpleNamespace) -> None:
+    """Control del anterior: con 31 concesiones la 32 se concede."""
+    feed = rk.feed()
+    events = [_window(rk, feed, i * 100, 60, 100 + i) for i in range(STATE_COLLECTION_LIMIT - 1)]
+    events.append(_window(rk, feed, 3300, HOUR, 200))
+    assert _door_security(rk, events, feed, 3310) == N
+
+
+@pytest.mark.parametrize(("maintenance", "expected"), [(True, AL), (False, N)])
+def test_maintenance_initial_context_window_counts(
+    rk: SimpleNamespace, maintenance: bool, expected: SecurityState
+) -> None:
+    """La ventana del contexto inicial (§4: vence en `at + 12 h`) también cuenta: agota el
+    tope y una ventana nueva a las 12 h no se concede. Sin ella, sí."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 12 * HOUR + 10, 2 * HOUR, 1)]
+    probe = [*events, feed.ev("door.opened", 12 * HOUR + 20)]
+    start = rk.initial(parked=True, maintenance=maintenance)
+    assert rk.run(probe, start)[0].security == expected
+
+
+def test_maintenance_early_close_does_not_refund(rk: SimpleNamespace) -> None:
+    """Cerrar una ventana antes no devuelve lo concedido: 12 h concedidas a las 0 h, cerrada
+    a la 1 h; otra a las 2 h no se concede."""
+    feed = rk.feed()
+    events = [
+        _window(rk, feed, 0, 12 * HOUR, 1),
+        feed.ev("maintenance.window_closed", HOUR, window_id=str(rk.session_uuid(1))),
+        _window(rk, feed, 2 * HOUR, HOUR, 2),
+    ]
+    assert _door_security(rk, events, feed, 2 * HOUR + 10) == AL
+
+
+def test_maintenance_early_close_ends_the_window(rk: SimpleNamespace) -> None:
+    """Control del anterior: el cierre sí termina la supresión (a la 1 h y media alarma)."""
+    feed = rk.feed()
+    events = [
+        _window(rk, feed, 0, 12 * HOUR, 1),
+        feed.ev("maintenance.window_closed", HOUR, window_id=str(rk.session_uuid(1))),
+    ]
+    assert _door_security(rk, events, feed, 1.5 * HOUR) == AL

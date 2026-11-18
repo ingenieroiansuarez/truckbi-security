@@ -104,7 +104,6 @@ def test_clock_tick_payload_has_no_extra_fields(spec: SimpleNamespace) -> None:
         "2026-01-01T00:10:00",  # sin Z
         "2026-01-01T00:10:00+00:00",  # offset en vez de Z
         "2026-02-30T00:00:00Z",  # fecha imposible (solo la rechaza `format`)
-        "2026-01-01T00:10:00Z\n",
         "",
         1767226200,
         None,
@@ -114,6 +113,15 @@ def test_clock_tick_due_at_must_be_utc(spec: SimpleNamespace, due_at: Any) -> No
     data = _tick(spec, payload={"due_at": due_at})
     assert not spec.oracle_event_valid(data)
     _invalid(data)
+
+
+def test_clock_tick_due_at_rejects_a_trailing_newline(spec: SimpleNamespace) -> None:
+    """Sin oráculo: `jsonschema` evalúa `pattern` con `re.search` y su `$` acepta un salto de
+    línea final, así que ahí el oráculo no es independiente. Se exige el rechazo del
+    validador real en la ruta del campo, como `test_non_canonical_utc_strings_are_rejected`
+    del Sprint 1."""
+    exc = _invalid(_tick(spec, payload={"due_at": "2026-01-01T00:10:00Z\n"}))
+    assert "$.payload.due_at" in str(exc)
 
 
 def test_clock_tick_due_at_accepts_fractional_seconds(spec: SimpleNamespace) -> None:

@@ -13,6 +13,14 @@ Cada escenario del repo con expectativas de estado:
 S11 tiene, además, el mismo estado que su secuencia limpia; S12, el mismo recorrido que la
 suya (los IDs cambian con los arranques).
 
+Actualizado por el especificador del Sprint 3 PR B (segunda pasada), según SPRINT-03-PLAN
+§6.3, §6.5 y §6.7 (b3cd985): la reducción va en orden de commit, no de secuencia; los
+derivados del journal no se reducen; los tics del edge sí. El oráculo ya no pliega
+`report.journal` en orden de secuencia: arma el orden de commit con `report.delivered`
+(orden de entrega, la primera vez de cada `event_id`) y mete cada `clock.tick` del edge
+antes de la primera entrada posterior a su instante (AMBIGÜEDAD S3B-39). Los archivos S10 y
+S11 cambiaron sus transiciones esperadas (S10: t=130; S11: sin la caída celular vieja).
+
 Las ambigüedades se marcan con `AMBIGÜEDAD S3-NN`.
 Escrito por el especificador desde la documentación, sin mirar la implementación.
 """
@@ -91,8 +99,36 @@ def guardian(spec: SimpleNamespace, *args: str) -> subprocess.CompletedProcess[s
     )
 
 
-def _oracle(spec: SimpleNamespace, rk: SimpleNamespace, sid: str, journal: Any) -> tuple[Any, Any]:
-    """`fold` independiente: `initial` y `context` del archivo, journal como `InputEvent`.
+def _commit_order(spec: SimpleNamespace, report: Any) -> list[Any]:
+    """Orden de reducción reconstruido sin la proyección (ver el docstring del módulo).
+
+    Entradas: `report.delivered` sin repetir `event_id` (un duplicado o una re-entrega tras
+    un crash no se vuelve a escribir). Cada una tiene que estar en el journal. Tics: los
+    `clock.tick` de la parte del edge, cada uno antes de la primera entrada con
+    `occurred_at` mayor que el suyo. Los derivados no entran (el reducer no se alimenta de
+    sus salidas)."""
+    journal_ids = {e.event_id for e in report.journal}
+    seen: set[Any] = set()
+    inputs = []
+    for event in report.delivered:
+        if event.event_id not in seen:
+            assert event.event_id in journal_ids, event
+            seen.add(event.event_id)
+            inputs.append(event)
+    edge = spec.journal_edge_part(report.journal)
+    ticks = sorted((e for e in edge if e.event_type == "clock.tick"), key=_seconds)
+    order: list[Any] = []
+    for event in inputs:
+        while ticks and _seconds(ticks[0]) < _seconds(event):
+            order.append(ticks.pop(0))
+        order.append(event)
+    assert ticks == [], "§6.7: después del último evento del escenario no se escriben tics"
+    return order
+
+
+def _oracle(spec: SimpleNamespace, rk: SimpleNamespace, sid: str, report: Any) -> tuple[Any, Any]:
+    """`fold` independiente: `initial` y `context` del archivo, orden de commit como
+    `InputEvent`.
 
     AMBIGÜEDAD S3-19: no se dice qué tipos lleva `InputEvent.payload` (los del JSON o
     `UUID`/`datetime`); el oráculo pasa los del JSON y no compara hashes, solo lo
@@ -122,7 +158,7 @@ def _oracle(spec: SimpleNamespace, rk: SimpleNamespace, sid: str, journal: Any) 
             source=e.source,
             payload=spec.to_plain(e.payload),
         )
-        for e in journal
+        for e in _commit_order(spec, report)
     )
     return rk.reducer.fold(start, events)
 
@@ -283,7 +319,7 @@ def test_runner_agrees_with_an_independent_fold_of_the_journal(
     spec: SimpleNamespace, rk: SimpleNamespace, reports: dict[str, Any], sid: str
 ) -> None:
     report = reports[sid]
-    final, steps = _oracle(spec, rk, sid, report.journal)
+    final, steps = _oracle(spec, rk, sid, report)
     ours = report.final_state
     assert (final.security, final.connectivity, final.power, final.health) == (
         ours.security,
