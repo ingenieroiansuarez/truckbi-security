@@ -80,9 +80,9 @@ Reglas del contrato:
    | `conflict` | Sí, sin reintento | Lo descarta: reusa un `event_id` o una secuencia, o trae un `payload.aggregate` que solo el store emite. Queda como anomalía o en su contador. |
    | `refused` | **No** | Lo conserva y lo vuelve a ofrecer más tarde con la misma secuencia: no hubo espacio para su clase. `next_sequence` no avanza. |
 
-2. En una sola transacción: append al journal, actualización de proyecciones y escritura en el outbox.
+2. En una sola transacción: append al journal, actualización de proyecciones y escritura en el outbox (tabla `outbox`, migración 7 del store, desde el Sprint 4: una entrada `pending` por fila del journal; estados `pending`, `synced`, `held_invalid` y `held_version`).
 3. El cliente de sincronización envía lotes desde el outbox con backoff exponencial con jitter y cola acotada.
-4. La nube acepta `event_id` de forma idempotente y responde un ACK por evento (`accepted`, `duplicate`, `rejected` con razón).
+4. La nube acepta `event_id` de forma idempotente y responde un ACK por evento, en el orden del lote: `{"acks": [{"event_id", "status", "code"?, "reason"?}]}`. `status` es `accepted`, `duplicate` o `rejected`; un `rejected` trae `code` (`invalid` o `unsupported_version`) y un `reason` corto (por ejemplo `event_id_reused`, `missing_source`, `contract`). Un ACK que nombra un evento que no se envió, uno repetido, un estado o código desconocido, o un evento sin ACK no marcan nada: el cliente lo cuenta como error de protocolo y espera con backoff.
 5. El edge marca el ACK en una transacción. `accepted` y `duplicate` cuentan como sincronizado. `rejected` trae un código: `unsupported_version` deja el evento en el outbox y se reintenta cuando la nube anuncia esa versión en `/config` (no se pierde); `invalid` se registra, se reporta en la salud del dispositivo y queda retenido para revisión humana, nunca se borra ni se reintenta en bucle.
 6. Los eventos no sincronizados no se borran por antigüedad; la política de espacio está en ADR-0012.
 7. La evidencia se sube aparte, después de su metadato, con una URL de carga de corta duración y un solo uso.
@@ -91,10 +91,10 @@ Reglas del contrato:
 
 | Método y ruta | Uso |
 |---|---|
-| `POST /v1/devices/{device_id}/events:batch` | Lote de hasta 500 eventos; respuesta con ACK por `event_id` |
+| `POST /v1/devices/{device_id}/events:batch` | Lote de 1 a 500 eventos en `{"events": [...]}`, cuerpo ≤ 8 MiB; respuesta 200 con un ACK por `event_id`. Errores de lote entero: 400 (sobre mal formado o cantidad fuera de rango), 401 (credencial, idéntico para cualquier falla), 403 (ruta de otro dispositivo o un evento fuera de la credencial, idéntico y sin datos ajenos), 413 (tamaño) y 429 con `Retry-After` (límite por dispositivo). En el mock, hasta el PR C, un `incident.updated` con `status: closed` es `rejected`/`invalid` (`close_not_supported`): el cierre exige la acción firmada del operador (ADR-0010) |
 | `GET /v1/devices/{device_id}/config` | Configuración versionada y firmada del dispositivo, incluida la versión máxima de schema que acepta la nube. El edge rechaza configuraciones que violen sus límites duros (ADR-0010 regla 7) |
 | `POST /v1/incidents/{incident_id}/evidence:init` | Pide URL de carga de evidencia |
 | `GET /v1/vehicles/{vehicle_id}/guardian/status` | Estado actual para el tablero |
 | `GET /v1/devices/{device_id}/actions` | Acciones de operador firmadas pendientes (cerrar incidente, abrir ventana de mantenimiento). El edge verifica la firma antes de convertirlas en `incident.action` o `maintenance.window_opened`. Se define con ADR en el Sprint 4 |
 
-Autorización: credencial por dispositivo (mTLS o token firmado por dispositivo, se decide en Sprint 4 con ADR), TLS siempre, protección contra replay por `event_id` y ventana de tiempo, tenant ligado a la credencial. `device_id` de la ruta debe coincidir con el de la credencial.
+Autorización: credencial Ed25519 por dispositivo con cada petición firmada ([ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md), propuesto en el Sprint 4), TLS siempre, protección contra replay por `event_id` y ventana de tiempo, tenant ligado a la credencial. `device_id` de la ruta debe coincidir con el de la credencial.

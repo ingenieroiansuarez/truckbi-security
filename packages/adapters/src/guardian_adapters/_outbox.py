@@ -9,9 +9,10 @@ estado de envío de cada fila.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 from uuid import UUID
 
 __all__ = [
@@ -38,6 +39,9 @@ MIGRATION_SQL = """
         INSERT INTO outbox (position, event_id, state)
             SELECT position, event_id, 'pending' FROM journal ORDER BY position
         """
+
+# El patrón de ``schema_version`` del schema v1.
+_VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
 
 # Código del ACK ``rejected`` de la nube → estado retenido (PROTOCOLO_EVENTOS §3.5).
 HOLD_CODES = {"invalid": "held_invalid", "unsupported_version": "held_version"}
@@ -79,10 +83,10 @@ class Connection(Protocol):
     def execute(self, sql: str, parameters: Any = ..., /) -> Any: ...
 
 
-@dataclass(frozen=True, slots=True)
-class OutboxItem:
+class OutboxItem(NamedTuple):
     """Un evento pendiente de sincronizar: su ``position`` en el journal, su ``event_id`` y
-    los bytes guardados, tal como se suben a la nube."""
+    los bytes guardados, tal como se suben a la nube. Es una tupla para que el cliente la
+    desarme sin leer el atributo ``raw`` (INV-01: ese nombre delata un búfer de archivo)."""
 
     position: int
     event_id: UUID
@@ -137,14 +141,14 @@ def schema_minor(raw: bytes) -> int:
 
 
 def parse_minor(version: str) -> int:
-    """``"1.N"`` → ``N``; se comparan como número (``1.10`` > ``1.9``). Otro texto es
-    ``ValueError``."""
+    """``"1.N"`` → ``N``, con el patrón del schema (sin ceros a la izquierda ni más de tres
+    cifras); se comparan como número (``1.10`` > ``1.9``). Otro texto es ``ValueError``."""
     if not isinstance(version, str):
         raise TypeError("la versión de schema debe ser texto")
-    major, dot, minor = version.partition(".")
-    if major != "1" or not dot or not minor.isascii() or not minor.isdigit() or len(minor) > 3:
+    match = _VERSION.fullmatch(version)
+    if match is None:
         raise ValueError("la versión de schema debe ser 1.N")
-    return int(minor)
+    return int(match.group(1))
 
 
 def state(conn: Connection) -> OutboxState:

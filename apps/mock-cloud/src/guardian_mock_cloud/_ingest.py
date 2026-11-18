@@ -1,0 +1,233 @@
+"""Ingest de un lote ya autenticado (SPRINT-04-PLAN §4.5, PROTOCOLO_EVENTOS §1 y §3).
+
+El sobre ``{"events": [...]}`` se recorre a mano para quedarse con los bytes de cada evento:
+así una clave duplicada o un ``NaN`` dentro de un evento lo rechaza solo a él, y una clave
+``events`` repetida rechaza el lote entero (frontera JSON, ADR-0013).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
+from guardian_mock_cloud._auth import DeviceRecord
+from guardian_mock_cloud._store import Batch
+
+__all__ = ["MAX_EVENTS", "BadEnvelopeError", "ForbiddenError", "ingest", "split_envelope"]
+
+MAX_EVENTS = 500
+_WHITESPACE = " \t\n\r"
+VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
+_INCIDENTS = frozenset({"incident.created", "incident.updated"})
+# INV-02 en la nube: estas fuentes solas nunca sostienen un incidente.
+_WEAK_SOURCES = frozenset(
+    {
+        "connectivity.cellular_lost",
+        "connectivity.gnss_lost",
+        "connectivity.restored",
+        "device.heartbeat",
+    }
+)
+
+
+class BadEnvelopeError(Exception):
+    """El cuerpo no es un lote: 400."""
+
+
+class ForbiddenError(Exception):
+    """Un evento del lote está fuera de la credencial: 403 para el lote entero."""
+
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    data: bytes
+    loose: Any  # la lectura permisiva, solo para la autorización y la versión
+
+
+def split_envelope(body: bytes) -> list[Item]:
+    try:
+        text = body.decode("utf-8")
+        return _scan(text)
+    except (ValueError, RecursionError, IndexError):
+        raise BadEnvelopeError from None
+
+
+def _scan(text: str) -> list[Item]:
+    decoder = json.JSONDecoder()
+    i = _skip(text, 0)
+    _expect(text, i, "{")
+    i = _skip(text, i + 1)
+    key, i = decoder.raw_decode(text, i)
+    if key != "events":
+        raise ValueError
+    i = _skip(text, i)
+    _expect(text, i, ":")
+    i = _skip(text, i + 1)
+    _expect(text, i, "[")
+    i = _skip(text, i + 1)
+    items: list[Item] = []
+    if text[i] == "]":
+        i += 1
+    else:
+        while True:
+            value, end = decoder.raw_decode(text, i)
+            items.append(Item(text[i:end].encode("utf-8"), value))
+            if len(items) > MAX_EVENTS:
+                raise ValueError
+            i = _skip(text, end)
+            if text[i] == "]":
+                i += 1
+                break
+            _expect(text, i, ",")
+            i = _skip(text, i + 1)
+    i = _skip(text, i)
+    _expect(text, i, "}")
+    if _skip(text, i + 1) != len(text) or not items:
+        raise ValueError
+    return items
+
+
+def _skip(text: str, i: int) -> int:
+    while i < len(text) and text[i] in _WHITESPACE:
+        i += 1
+    return i
+
+
+def _expect(text: str, i: int, char: str) -> None:
+    if text[i] != char:
+        raise ValueError
+
+
+def authorize(items: Sequence[Item], record: DeviceRecord) -> None:
+    """ADR-0018: tenant, vehículo y dispositivo de cada evento deben ser de la credencial."""
+    for item in items:
+        if not isinstance(item.loose, dict):
+            continue
+        tenant = item.loose.get("tenant_id")
+        vehicle = item.loose.get("vehicle_id")
+        device = item.loose.get("device_id")
+        if (
+            (isinstance(tenant, str) and tenant != record.tenant_id)
+            or (isinstance(vehicle, str) and vehicle != record.vehicle_id)
+            or (isinstance(device, str) and device not in record.authorized_device_ids)
+        ):
+            raise ForbiddenError
+
+
+@dataclass(frozen=True, slots=True)
+class Ack:
+    event_id: str
+    status: str
+    code: str | None = None
+    reason: str | None = None
+
+    def to_json(self) -> dict[str, str]:
+        out = {"event_id": self.event_id, "status": self.status}
+        if self.code is not None:
+            out["code"] = self.code
+        if self.reason is not None:
+            out["reason"] = self.reason
+        return out
+
+
+class _RejectedError(Exception):
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
+
+
+def ingest(
+    items: Sequence[Item],
+    record: DeviceRecord,
+    batch: Batch,
+    *,
+    max_minor: int,
+    simulation: bool,
+) -> list[Ack]:
+    authorize(items, record)
+    return [_one(item, batch, max_minor=max_minor, simulation=simulation) for item in items]
+
+
+def _one(item: Item, batch: Batch, *, max_minor: int, simulation: bool) -> Ack:
+    event_id = _loose_id(item.loose)
+    try:
+        _check_version(item.loose, max_minor)
+        try:
+            event = parse_event(item.data)
+        except ContractViolation:
+            raise _RejectedError("invalid", "contract") from None
+        event_id = str(event.event_id)
+        stored = batch.find(event.event_id)
+        if stored is not None and stored.canonical == serialize_event(event):
+            return Ack(event_id, "duplicate")
+        _check_new(event, stored is not None, batch, simulation=simulation)
+    except _RejectedError as rejected:
+        return Ack(event_id, "rejected", rejected.code, rejected.reason)
+    if batch.sequence_taken(event):
+        batch.anomaly("sequence_reused", event)
+    batch.add(event)
+    return Ack(event_id, "accepted")
+
+
+def _check_new(event: GuardianEvent, reused: bool, batch: Batch, *, simulation: bool) -> None:
+    if reused:
+        # El mismo event_id con otro contenido: nunca se reemplaza lo guardado (INV-05).
+        batch.anomaly("event_id_reused", event)
+        raise _RejectedError("invalid", "event_id_reused")
+    _check_rules(event, batch, simulation=simulation)
+
+
+def _loose_id(loose: Any) -> str:
+    value = loose.get("event_id") if isinstance(loose, dict) else None
+    if isinstance(value, str):
+        try:
+            return str(UUID(value))
+        except ValueError:
+            pass
+    # Un ACK siempre nombra un event_id; sin uno legible se responde el nulo.
+    return str(UUID(int=0))
+
+
+def _check_version(loose: Any, max_minor: int) -> None:
+    version = loose.get("schema_version") if isinstance(loose, dict) else None
+    if isinstance(version, str):
+        match = VERSION.fullmatch(version)
+        if match is not None and int(match.group(1)) > max_minor:
+            raise _RejectedError("unsupported_version", "schema_version")
+
+
+def _check_rules(event: GuardianEvent, batch: Batch, *, simulation: bool) -> None:
+    if event.source == "simulation" and not simulation:
+        raise _RejectedError("invalid", "simulation_source")
+    payload: Mapping[str, Any] = event.payload
+    if event.event_type == "camera.person_detected":
+        x1, y1, x2, y2 = payload["bbox"]
+        if not (x2 > x1 and y2 > y1):
+            raise _RejectedError("invalid", "bbox_inverted")
+    if event.event_type in _INCIDENTS:
+        _check_incident(event, payload, batch)
+
+
+def _check_incident(event: GuardianEvent, payload: Mapping[str, Any], batch: Batch) -> None:
+    if payload["status"] == "closed":
+        # El cierre exige la acción firmada del operador (ADR-0010), que llega en el PR C.
+        raise _RejectedError("invalid", "close_not_supported")
+    sources = [UUID(s) for s in payload["source_event_ids"]]
+    if event.event_id in sources:
+        raise _RejectedError("invalid", "self_source")
+    if event.causation_id is None or event.causation_id not in sources:
+        raise _RejectedError("invalid", "causation_not_in_sources")
+    types = []
+    for source in sources:
+        found = batch.find(source)
+        if found is None:
+            raise _RejectedError("invalid", "missing_source")
+        types.append(found.event_type)
+    if all(t in _WEAK_SOURCES for t in types):
+        raise _RejectedError("invalid", "inv02_weak_sources")

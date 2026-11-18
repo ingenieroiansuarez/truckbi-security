@@ -167,3 +167,14 @@ Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (propuesto
 - U-17 se resuelve con S4-04 si ian lo aprueba.
 - U-10 (dónde vive la nube del piloto) no bloquea: el mock es el doble oficial y el adaptador real pasa los mismos tests de contrato (ADR-0004).
 - U-11: la máquina de referencia sigue sin definirse; P3 y P4 son orientativos.
+
+## 6. Estado del PR A (lo actualiza el autor)
+
+- **Hecho:** outbox (migración 7), `guardian_adapters.cloud`, `guardian_edge.sync` y `apps/mock-cloud` (`guardian_mock_cloud`); los 307 specs del especificador pasan.
+- **Decisiones de implementación que ian puede revisar** (cada una está en el código y en el informe del PR):
+  - la idempotencia de la nube es por `(tenant_id, event_id)`: un `event_id` de otro tenant no se ve, ni como `duplicate` ni como `event_id_reused` (sin enumeración, ADR-0004);
+  - hasta el PR C, la nube responde `rejected`/`invalid` (`close_not_supported`) a un `incident.updated` con `status: closed`: el cierre exige la acción firmada del operador (ADR-0010), en la dirección segura;
+  - un incidente sin `causation_id` es `invalid` en la nube (el edge siempre lo pone);
+  - un 200 con ACK repetidos, ajenos al lote, con estado o código desconocido, o incompleto, es error de protocolo: no marca esos eventos y el cliente espera con backoff (no reintenta en bucle);
+  - un 429 sin `Retry-After` usa el backoff; con `Retry-After: 0` el cliente vuelve enseguida, pero la falla cuenta para el próximo backoff.
+- **Pendiente en este PR:** revisión adversarial (dos adversarios y verificadores, zona crítica).
