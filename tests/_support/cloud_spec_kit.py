@@ -285,6 +285,19 @@ CONNECTIVITY_OR_HEARTBEAT = frozenset(
     }
 )
 
+# ADR-0010 regla 2, lista cerrada de evidencia; METODOLOGIA §9 INV-02: "Solo cuenta como
+# 'otra evidencia' la de la lista cerrada de ADR-0010 (regla 2)". Copiada de la ADR, no del
+# código; el spec comprueba que el dominio usa la misma lista.
+EVIDENCE_TYPES = frozenset(
+    {
+        "door.opened",
+        "tamper.detected",
+        "power.main_lost",
+        "identity.failed",
+        "panic.pressed",
+    }
+)
+
 
 class EventFactory:
     """Eventos JSON (dict) válidos para la credencial `cred`, con `event_id` y secuencia

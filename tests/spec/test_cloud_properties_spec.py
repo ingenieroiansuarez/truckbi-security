@@ -15,7 +15,11 @@ Tres propiedades:
    exactamente una copia de cada evento del journal y el outbox queda todo `synced`. El
    transporte de aquí firma con el oráculo de ADR-0018 del kit; no es el doble oficial.
 3. **INV-02 en la nube:** con fuentes existentes de tipos al azar, un incidente se acepta si
-   y solo si alguna fuente no es `connectivity.*` ni `device.heartbeat`.
+   y solo si alguna fuente es de la lista cerrada de evidencia de ADR-0010 regla 2
+   (METODOLOGIA §9 INV-02: "Solo cuenta como 'otra evidencia' la de la lista cerrada";
+   ADR-0016 regla 3: la señal nunca entra a la lista). Si no, `rejected` con `invalid`. En
+   particular, nunca se acepta uno cuyas fuentes son solo conectividad o latidos
+   (SPRINT-04-PLAN §4.6, PROTOCOLO §1), que es el mínimo de esos documentos.
 
 Los nombres que se esperan son los de los otros specs del PR A (ver sus ambigüedades).
 Escrito por el especificador desde la documentación, sin mirar la implementación.
@@ -240,7 +244,18 @@ SOURCE_TYPES = (
     "tamper.detected",
     "power.main_lost",
     "ignition.changed",
+    "door.closed",
+    "motion.changed",
+    "power.main_restored",
+    "clock.tick",
 )
+
+
+def test_inv02_evidence_list_is_the_closed_list_of_adr_0010() -> None:
+    """La lista del dominio es la de ADR-0010 regla 2 (la nube usa esa misma constante)."""
+    from guardian_domain.rules import EVIDENCE_TYPES
+
+    assert frozenset(EVIDENCE_TYPES) == kit.EVIDENCE_TYPES
 
 
 @PROPS
@@ -270,9 +285,9 @@ def test_inv02_no_accepted_incident_rests_only_on_connectivity_or_heartbeats(
         reply = cloud.send(incidents)
         assert reply.status == 200
         for pick, incident, ack in zip(picks, incidents, reply.acks, strict=True):
-            only_noise = all(kinds[i] in kit.CONNECTIVITY_OR_HEARTBEAT for i in pick)
-            if only_noise:
-                assert ack["status"] == "rejected"
+            has_evidence = any(kinds[i] in kit.EVIDENCE_TYPES for i in pick)
+            if not has_evidence:
+                assert ack["status"] == "rejected", (pick, ack)
                 assert ack.get("code") == "invalid"
             else:
                 assert ack["status"] == "accepted", (pick, ack)
@@ -282,3 +297,4 @@ def test_inv02_no_accepted_incident_rests_only_on_connectivity_or_heartbeats(
             if event.event_type.startswith("incident."):
                 types = {by_id[str(s)].event_type for s in event.payload["source_event_ids"]}
                 assert not types <= kit.CONNECTIVITY_OR_HEARTBEAT
+                assert types & kit.EVIDENCE_TYPES
