@@ -72,10 +72,11 @@ def test_source_after_crash_uses_the_new_boot_and_keeps_ports(
     with SqliteEventStore.open(db, boot_id=BOOT) as store:
         boots = store.boots()
     first_boot, crash_boot = boots[0], boots[1]
-    assert report.journal[0].boot_id == first_boot
+    inputs = [e for e in report.journal if e.device_id != runner.EDGE_DEVICE_ID]
+    assert inputs[0].boot_id == first_boot
     # Los eventos emitidos después del reinicio llevan el boot que registró el store.
-    assert [e.boot_id for e in report.journal[1:]] == [crash_boot, crash_boot]
-    assert report.journal[-1].event_type == "config.applied"
+    assert [e.boot_id for e in inputs[1:]] == [crash_boot, crash_boot]
+    assert inputs[-1].event_type == "config.applied"
 
 
 def test_explicit_source_reaches_the_event(s06: dict[str, Any]) -> None:
@@ -92,6 +93,12 @@ def test_conflicts_accumulate() -> None:
     run_state.delivered = []
     run_state.acked = set()
     run_state.conflicts = 0
+
+    class Live:
+        def catch_up(self) -> int:
+            return 0
+
+    run_state.projection = Live()  # type: ignore[assignment]
 
     class Store:
         def receive(self, _event: GuardianEvent) -> Receipt:

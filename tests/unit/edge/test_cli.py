@@ -144,7 +144,9 @@ def test_run_text_reports_applied_faults(tmp_path: Path) -> None:
     code, text = run("scenario", "run", str(path))
     assert code == EXIT_OK
     assert "falla inyectada: duplicate en events[1]" in text
-    assert "journal: 2 eventos, perdidos=0, duplicados=0, conflictos=0" in text
+    assert "journal: 2 eventos de entrada y 2 del edge, perdidos=0, duplicados=0" in text
+    assert "estado vivo: hash=" in text
+    assert ", salud=HEALTHY" in text
 
 
 def test_run_json_reports_journal(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -158,7 +160,10 @@ def test_run_json_reports_journal(monkeypatch: pytest.MonkeyPatch) -> None:
         "integrity_ok": True,
     }
     assert report["journal_conflicts"] == 0
-    assert [e["sequence"] for e in report["journal"]] == [0, 1]
+    inputs = [e for e in report["journal"] if e["device_id"] != "sim-edge-01"]
+    assert [e["sequence"] for e in inputs] == [0, 1]
+    assert report["live_state_hash"] in report["state_hashes"]
+    assert report["live_health"] == "HEALTHY"
     assert len(set(report["journal_hashes"])) == 1
     assert report["faults_applied"] == []
 
