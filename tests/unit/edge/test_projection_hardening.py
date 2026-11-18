@@ -155,10 +155,10 @@ def test_every_candidate_taken_is_a_fault_and_reduction_goes_on(store: SqliteEve
 def test_an_invalid_derived_does_not_stop_the_reduction(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken(*_: Any, **__: Any) -> tuple[GuardianEvent, ...]:
-        return (validate_event({}),)  # lanza ContractViolation
+    def broken(*_: Any, **__: Any) -> list[dict[str, Any]]:
+        return [{"event_id": str(UUID(int=7))}]  # sin el resto del sobre: ContractViolation
 
-    monkeypatch.setattr(projection, "derived_events", broken)
+    monkeypatch.setattr(projection, "_derived_envelopes", broken)
     _put(store, _tamper())
     live = LiveProjection(store, initial=_initial(), edge=EDGE)
     assert live.committed_state.security is SecurityState.SUSPICIOUS

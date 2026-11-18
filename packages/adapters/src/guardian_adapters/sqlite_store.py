@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Sequence
@@ -1290,6 +1291,22 @@ class SqliteEventStore:
             raise TypeError(f"event_id debe ser UUID, no {type(event_id).__name__}")
         rows = self._rows(_SQL_EVENT_BY_ID, (str(event_id), str(event_id)))
         return _decode(bytes(rows[0][0]), str(rows[0][1])) if rows else None
+
+    def event_json(self, event_id: UUID) -> dict[str, Any] | None:
+        """Como ``event``, pero el JSON guardado sin validar el schema (sí la huella): para
+        comparar una fila con lo esperado sin el costo de la validación completa."""
+        if not isinstance(event_id, UUID):
+            raise TypeError(f"event_id debe ser UUID, no {type(event_id).__name__}")
+        rows = self._rows(_SQL_EVENT_BY_ID, (str(event_id), str(event_id)))
+        if not rows:
+            return None
+        raw, digest = bytes(rows[0][0]), str(rows[0][1])
+        if _sha256(raw) != digest:
+            raise JournalCorrupted("una fila no coincide con su huella")
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise JournalCorrupted("una fila guardada no cumple el contrato")
+        return value
 
     def journal_since(self, position: int = 0) -> Iterator[JournalEntry]:
         """Filas del journal con ``position`` mayor que la dada, en orden de commit,

@@ -328,8 +328,20 @@ def derived_events(
     Un P0 en conflicto puede reusar el ``event_id`` de una fila ya reducida
     (``event_id_reused``): sus derivados llevan además la marca,
     ``uuid5(NS_DERIVED, f"{cause}:conflict:{mark_id}:{i}")``, y no chocan (S3B-17)."""
+    return tuple(
+        validate_event(e) for e in _derived_envelopes(cause, step, edge, first_sequence, mark_id)
+    )
+
+
+def _derived_envelopes(
+    cause: InputEvent,
+    step: Step,
+    edge: EdgeIdentity,
+    first_sequence: int,
+    mark_id: int | None,
+) -> list[dict[str, Any]]:
     prefix = f"{cause.event_id}:" if mark_id is None else f"{cause.event_id}:conflict:{mark_id}:"
-    out: list[GuardianEvent] = []
+    out: list[dict[str, Any]] = []
     security = _security_at_each(step)
     for index, decision in enumerate(step.decisions):
         mapped = _payload(decision, security[index])
@@ -358,8 +370,8 @@ def derived_events(
         }
         if correlation is not None:
             envelope["correlation_id"] = str(correlation)
-        out.append(validate_event(envelope))
-    return tuple(out)
+        out.append(envelope)
+    return out
 
 
 @dataclass(slots=True)
@@ -368,26 +380,28 @@ class _Cursor:
     marks: set[int] = field(default_factory=set)
 
 
-def _same_derived(existing: GuardianEvent, expected: GuardianEvent) -> bool:
+_DERIVED_IDENTITY = ("device_id", "source", "event_type", "causation_id", "correlation_id")
+
+
+def _same_derived(existing: dict[str, Any], expected: dict[str, Any]) -> bool:
     """¿La fila con ese ``event_id`` es el derivado esperado? No se comparan ``boot_id``
-    ni ``sequence``: cambian con el arranque que lo escribió (ADV-0011-04)."""
-    return (
-        existing.device_id,
-        existing.source,
-        existing.event_type,
-        existing.causation_id,
-        existing.correlation_id,
-        existing.occurred_at,
-        existing.payload,
-    ) == (
-        expected.device_id,
-        expected.source,
-        expected.event_type,
-        expected.causation_id,
-        expected.correlation_id,
-        expected.occurred_at,
-        expected.payload,
-    )
+    ni ``sequence``: cambian con el arranque que lo escribió (ADV-0011-04). Se compara el
+    JSON guardado (con su huella verificada) sin volver a validar el schema: el reinicio
+    revisa cada derivado y la validación completa es lo que más cuesta."""
+    if any(existing.get(k) != expected.get(k) for k in _DERIVED_IDENTITY):
+        return False
+    if existing.get("payload") != expected.get("payload"):
+        return False
+    return _instant(existing.get("occurred_at")) == _instant(expected.get("occurred_at"))
+
+
+def _instant(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def _candidate(namespace: UUID, base: UUID, attempt: int) -> UUID:
@@ -584,30 +598,32 @@ class LiveProjection:
     def _write(self, cause: InputEvent, step: Step, mark_id: int | None) -> None:
         if not step.decisions:
             return
+        envelopes = _derived_envelopes(cause, step, self._edge, 0, mark_id)
+        missing = [e for e in (self._resolve(e) for e in envelopes) if e is not None]
         try:
-            events = derived_events(cause, step, self._edge, 0, mark_id)
+            events = [validate_event(e) for e in missing]
         except ContractViolation:
             # Un derivado que no cumple el contrato no detiene la reducción: la proyección
             # sigue y la salud lo informa (ADV-0011-03).
             self._reasons.add("derived_invalid")
             return
-        self._store_derived(list(events))
+        self._store_derived(events)
 
-    def _resolve(self, event: GuardianEvent) -> GuardianEvent | None:
+    def _resolve(self, envelope: dict[str, Any]) -> dict[str, Any] | None:
         """El derivado con un ``event_id`` libre, o ``None`` si ya está escrito (una fila
         con ese ID que es este mismo derivado) o si todos los candidatos están ocupados."""
+        base = UUID(envelope["event_id"])
         for attempt in range(_ID_ATTEMPTS):
-            candidate = event.model_copy(
-                update={"event_id": _candidate(NS_DERIVED, event.event_id, attempt)}
-            )
-            existing = self._store.event(candidate.event_id)
+            candidate = {**envelope, "event_id": str(_candidate(NS_DERIVED, base, attempt))}
+            existing = self._store.event_json(UUID(candidate["event_id"]))
             if existing is None:
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return candidate
             if _same_derived(existing, candidate):
-                if existing.device_id == self._edge.device_id:
-                    self._sequence = max(self._sequence, existing.sequence + 1)
+                sequence = existing.get("sequence")
+                if existing.get("device_id") == self._edge.device_id and isinstance(sequence, int):
+                    self._sequence = max(self._sequence, sequence + 1)
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return None
@@ -615,7 +631,7 @@ class LiveProjection:
         return None
 
     def _store_derived(self, events: list[GuardianEvent]) -> None:
-        queue = [e for e in (self._resolve(e) for e in events) if e is not None]
+        queue = list(events)
         for _ in range(_SEQUENCE_ATTEMPTS):
             if not queue:
                 return
@@ -642,7 +658,14 @@ class LiveProjection:
         if not self._unwritten:
             return
         pending, self._unwritten = self._unwritten, []
-        self._store_derived(pending)
+        # Ya tenían un ``event_id`` libre; se vuelve a mirar por si entretanto se escribió.
+        self._store_derived(
+            [
+                e
+                for e in pending
+                if self._resolve(e.model_dump(mode="json", exclude_none=True)) is not None
+            ]
+        )
 
     # ---------- evidencia provisional ----------
 
