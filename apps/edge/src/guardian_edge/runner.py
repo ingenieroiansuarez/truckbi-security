@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 from guardian_adapters.simulated import (
@@ -53,7 +54,15 @@ from guardian_contracts import (
 )
 from guardian_domain.clock import VirtualClock
 from guardian_domain.ids import DeterministicIdGenerator
-from guardian_domain.reducer import Decision, IncidentOpened, IncidentUpdated, StateChanged, Step
+from guardian_domain.reducer import (
+    Decision,
+    IncidentOpened,
+    IncidentUpdated,
+    StateChanged,
+    Step,
+    fold,
+)
+from guardian_domain.retention import RetentionPolicy
 from guardian_domain.state import (
     ConnectivityState,
     Context,
@@ -64,9 +73,10 @@ from guardian_domain.state import (
     SecurityState,
     state_hash,
 )
-from guardian_edge.reduction import reduce_journal
+from guardian_edge.projection import EdgeIdentity, LiveProjection, reduction_stream
 
 __all__ = [
+    "EDGE_DEVICE_ID",
     "EPOCH",
     "PENDING_CONSTANTS",
     "PENDING_OUTBOX",
@@ -94,6 +104,12 @@ PENDING_CONSTANTS = tuple(
 _FAULT_PENDING = "pendiente (Sprint 8, deriva de reloj)"
 _PENDING_FAULTS = frozenset({"clock_jump"})
 _MICROS = Decimal(1_000_000)
+# El edge escribe sus derivados y sus tics con su propio dispositivo: su secuencia no se
+# mezcla con la de los sensores simulados (ADR-0017).
+EDGE_DEVICE_ID = "sim-edge-01"
+# Tope de tics por hueco entre dos eventos del escenario: cada tic produce una decisión
+# que quita su plazo, así que no se llega; si se llegara, es un error del reducer.
+_MAX_TICKS_PER_GAP = 1024
 _DB_NAME = "journal.sqlite3"
 
 
@@ -161,6 +177,11 @@ class RunReport:
     incidents: tuple[Incident, ...] = ()
     decisions: tuple[Decision, ...] = ()
     expectations: tuple[ExpectationResult, ...] = ()
+    # Hash del estado vivo del primer recorrido (``LiveProjection``) y su salud con las
+    # señales del store (ADR-0017). ``deterministic`` exige que cada estado vivo sea el de
+    # su replay.
+    live_state_hash: str = ""
+    live_health: HealthState | None = None
 
     @property
     def passed(self) -> bool:
@@ -211,6 +232,9 @@ class _Run:
     ports: SimulatedPortInputs
     store: SqliteEventStore
     crash: _CrashSwitch
+    initial: GuardianState
+    start: datetime
+    projection: LiveProjection | None = None
     delivered: list[GuardianEvent] = field(default_factory=list)
     acked: set[UUID] = field(default_factory=set)
     # ACK de un evento contado en su ventana (ADR-0012): no está en el journal uno a uno.
@@ -219,12 +243,46 @@ class _Run:
     applied: list[str] = field(default_factory=list)
     # ``at_seconds`` del evento del escenario que produjo cada ``event_id``.
     at_seconds: dict[UUID, float] = field(default_factory=dict)
+    live_state: GuardianState | None = None
+    live_health: HealthState | None = None
 
     def reboot(self) -> None:
-        """Arranque nuevo del edge tras un crash, con ``boot_id`` nuevo."""
+        """Arranque nuevo del edge tras un crash, con ``boot_id`` nuevo. La proyección viva
+        se reconstruye del store (ADR-0017 decisión 3)."""
         self.store = SqliteEventStore.open(
             self.db, boot_id=self.ids.next_uuid(), fault_hook=self.crash, clock=self.clock
         )
+        self.project()
+
+    def project(self) -> None:
+        """Proyección viva nueva sobre el store actual (arranque del edge)."""
+        edge = EdgeIdentity(
+            SIMULATION_IDENTITY.tenant_id,
+            SIMULATION_IDENTITY.vehicle_id,
+            EDGE_DEVICE_ID,
+            self.store.boots()[-1],
+        )
+        self.projection = LiveProjection(self.store, initial=self.initial, edge=edge)
+
+    def live(self) -> LiveProjection:
+        if self.projection is None:  # pragma: no cover - ``_replay`` siempre proyecta
+            raise RuntimeError("el edge no arrancó")
+        return self.projection
+
+    def tick_until(self, before: datetime) -> None:
+        """Escribe un ``clock.tick`` en cada plazo vencido antes de ``before`` (ADR-0017
+        decisión 2): sin eventos también vence lo que tiene plazo."""
+        live = self.live()
+        for _ in range(_MAX_TICKS_PER_GAP):
+            due = live.next_deadline()
+            if due is None or due >= before:
+                return
+            if not live.tick(due):
+                # El plazo ya venció: solo falla si el store no aceptó el tic (V0011-03).
+                raise RuntimeError(f"el store no aceptó el clock.tick de {due.isoformat()}")
+            tick = cast(GuardianEvent, live.last_tick)
+            self.at_seconds[tick.event_id] = (due - self.start).total_seconds()
+        raise RuntimeError("demasiados tics en un hueco: el reducer no quita sus plazos")
 
     def resume_source(self) -> None:
         """La fuente del arranque nuevo sigue la secuencia persistida. Se crea después de
@@ -248,6 +306,7 @@ class _Run:
             self.reboot()
             return False
         self.store.process_inbox()
+        self.live().catch_up()
         if receipt.status is ReceiptStatus.CONFLICT:
             self.conflicts += 1
         elif receipt.status is ReceiptStatus.AGGREGATED or (
@@ -304,6 +363,7 @@ def _schedule(scenario: Scenario, start: datetime) -> VirtualClock[int]:
 def _deliver_all(run: _Run) -> None:
     held: list[tuple[GuardianEvent, ScenarioEvent]] = []
     while (due := run.clock.step()) is not None:
+        run.tick_until(due.at)
         spec = run.scenario.events[due.item]
         event = _emit(run, spec)
         run.at_seconds[event.event_id] = spec.at_seconds
@@ -363,18 +423,52 @@ def _replay_dir(data_dir: Path | None, number: int) -> Iterator[Path]:
     yield Path(tempfile.mkdtemp(prefix=f"replay-{number}-", dir=root))
 
 
-def _replay(
-    scenario: Scenario, start: datetime, workdir: Path
-) -> tuple[_Run, tuple[GuardianEvent, ...], bool]:
+@dataclass(frozen=True, slots=True)
+class _Replayed:
+    """Lo que deja un recorrido: el journal reabierto y su reducción en el orden único."""
+
+    run: _Run
+    journal: tuple[GuardianEvent, ...]
+    intact: bool
+    final: GuardianState
+    steps: tuple[Step, ...]
+
+
+_VEHICLE = (SIMULATION_IDENTITY.tenant_id, SIMULATION_IDENTITY.vehicle_id)
+
+
+def _replay(scenario: Scenario, start: datetime, workdir: Path) -> _Replayed:
     clock = _schedule(scenario, start)
     ids = DeterministicIdGenerator(scenario.seed)
     sensors = SimulatedSensorSource(SIMULATION_IDENTITY, clock, ids)
     db = workdir / _DB_NAME
     crash = _CrashSwitch()
     store = SqliteEventStore.open(db, boot_id=sensors.boot_id, fault_hook=crash, clock=clock)
-    run = _Run(scenario, clock, ids, db, sensors, SimulatedPortInputs(sensors), store, crash)
+    run = _Run(
+        scenario,
+        clock,
+        ids,
+        db,
+        sensors,
+        SimulatedPortInputs(sensors),
+        store,
+        crash,
+        initial_state(scenario, start),
+        start,
+    )
     try:
+        run.project()
         _deliver_all(run)
+        # Las ventanas de inundación que siguen abiertas se cierran por vencimiento, como
+        # en el edge vivo: su resumen entra al journal y el estado vivo ya no tiene
+        # evidencia provisional (ADR-0017). Sin tics: el escenario termina en su último
+        # evento.
+        clock.advance(timedelta(seconds=RetentionPolicy().flood_window_s))
+        run.store.process_inbox()
+        live = run.live()
+        live.catch_up()
+        run.live_state = live.state
+        run.live_health = live.health
     finally:
         run.store.close()
     # Reabrir corre ``integrity_check`` y las migraciones: el journal que queda es el que
@@ -387,9 +481,11 @@ def _replay(
             journal = tuple(reopened.replay())
             # Un evento con ACK que fue a cuarentena no está en el journal: no es íntegro.
             intact = not reopened.quarantined()
+            # El replay reduce el mismo orden que el edge vivo (ADR-0017 decisión 1).
+            final, steps = fold(run.initial, reduction_stream(reopened, _VEHICLE))
     except StoreError:
-        return run, (), False
-    return run, journal, intact
+        return _Replayed(run, (), False, run.initial, ())
+    return _Replayed(run, journal, intact, final, steps)
 
 
 def _pending(scenario: Scenario) -> tuple[str, ...]:
@@ -529,14 +625,17 @@ def run_scenario(
     for number in range(1, replays + 1):
         with _replay_dir(data_dir, number) as workdir:
             results.append(_replay(scenario, start, workdir))
-    first, journal, _ = results[0]
-    hashes = tuple(sequence_hash(tuple(r.delivered)) for r, _, _ in results)
-    journal_hashes = tuple(sequence_hash(j) for _, j, _ in results)
-    checks = [_checks(r, j, ok) for r, j, ok in results]
+    head = results[0]
+    first, journal, final, steps = head.run, head.journal, head.final, head.steps
+    hashes = tuple(sequence_hash(tuple(r.run.delivered)) for r in results)
+    journal_hashes = tuple(sequence_hash(r.journal) for r in results)
+    checks = [_checks(r.run, r.journal, r.intact) for r in results]
     worst = next((c for c in checks if not c.ok), checks[0])
-    reduced = [reduce_journal(initial, j) for _, j, _ in results]
-    state_hashes = tuple(state_hash(final) for final, _ in reduced)
-    final, steps = reduced[0]
+    state_hashes = tuple(state_hash(r.final) for r in results)
+    # El estado vivo de cada recorrido tiene que ser el de su replay (ADR-0017, INV-04).
+    live_hashes = tuple(
+        state_hash(r.run.live_state) if r.run.live_state is not None else "" for r in results
+    )
     transitions = _transitions(first, steps)
     incidents = _incidents(steps)
     return RunReport(
@@ -545,7 +644,8 @@ def run_scenario(
         sequence_hashes=hashes,
         deterministic=len(set(hashes)) == 1
         and len(set(journal_hashes)) == 1
-        and len(set(state_hashes)) == 1,
+        and len(set(state_hashes)) == 1
+        and live_hashes == state_hashes,
         pending=_pending(scenario),
         journal=journal,
         journal_hashes=journal_hashes,
@@ -556,6 +656,8 @@ def run_scenario(
         transitions=transitions,
         incidents=incidents,
         decisions=tuple(d for s in steps for d in s.decisions),
+        live_state_hash=live_hashes[0],
+        live_health=first.live_health,
         expectations=_expectations(
             scenario,
             _security_values(initial, steps),

@@ -2,7 +2,7 @@
   "scenario_version": "1.0",
   "id": "S10",
   "name": "door_sensor_stuck_open",
-  "description": "El camión va en marcha y el sensor de la puerta de la litera queda abierto más de door_stuck_after_s: el sensor pasa a STUCK y la salud a DEGRADED (R-040). Después el camión se estaciona sin conductor autenticado y el sensor pegado vuelve a marcar apertura: sus lecturas no cuentan y no hay alerta de seguridad.",
+  "description": "El camión va en marcha y el sensor de la puerta de la litera queda abierto más de door_stuck_after_s: el sensor pasa a STUCK y la salud a DEGRADED (R-040) en el plazo exacto, t=130 (10 + 120), por el tic del reloj de reglas que escribe el edge (SPRINT-03-PLAN §6.7), no en el evento siguiente (t=140). Después el camión se estaciona sin conductor autenticado y el sensor pegado vuelve a marcar apertura: sus lecturas no cuentan y no hay alerta de seguridad.",
   "seed": 1010,
   "invariants": [
     "INV-01"
@@ -81,7 +81,7 @@
     ],
     "transitions": [
       {
-        "at_seconds": 140,
+        "at_seconds": 130,
         "dimension": "health",
         "to": "DEGRADED"
       }

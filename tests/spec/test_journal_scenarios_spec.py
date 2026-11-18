@@ -14,6 +14,13 @@ Actualizado por el especificador del Sprint 3 (PR-0010): `expect` ya no es pendi
 que S11 y S12 cumplen. La versión anterior está en
 `docs/revisiones/PR-0010/test_journal_scenarios_spec.py.antes-sprint3.py.txt`.
 
+Actualizado por el especificador del Sprint 3 PR B (segunda pasada): SPRINT-03-PLAN §6.7
+(b3cd985) incluye en `RunReport.journal` (y en el `journal` del JSON) los derivados y tics
+del edge (`sim-edge-01`); lo entregado por las fuentes es la parte de entrada. Lo que el
+Sprint 2 exigía del journal se exige igual sobre esa parte (`spec.journal_inputs`), y la del
+edge se comprueba con `spec.journal_edge_part`. En S11 la parte del edge ya no es la de la
+secuencia limpia: el `cellular_lost` viejo se ignora (§6.3), ver S3B-38.
+
 Escrito por el especificador desde la documentación, sin mirar la implementación.
 """
 
@@ -37,6 +44,13 @@ pytestmark = pytest.mark.spec
 
 S11 = "S11_duplicated_and_out_of_order_events.json"
 S12 = "S12_crash_during_sqlite_write.json"
+DERIVED_OR_TICK = (
+    "security.state_changed",
+    "incident.created",
+    "incident.updated",
+    "device.sensor_fault",
+    "clock.tick",
+)
 INJECTED = ("duplicate", "out_of_order", "crash_before_commit", "crash_after_commit")
 
 
@@ -114,7 +128,8 @@ def test_s12_crashes_before_and_after_commit(spec: SimpleNamespace) -> None:
 def _assert_journal_level(spec: SimpleNamespace, name: str, report: Any) -> None:
     raw = _raw(spec, name)
     events = raw["events"]
-    journal = report.journal
+    spec.journal_edge_part(report.journal)
+    journal = spec.journal_inputs(report.journal)
     checks = report.journal_checks
     # Sin pérdidas ni duplicados, en orden de secuencia, íntegro.
     assert checks.lost == 0
@@ -151,22 +166,43 @@ def test_scenario_journal_level_expectations(
 
 
 def test_s11_journal_equals_the_clean_sequence(spec: SimpleNamespace) -> None:
-    """Sin las fallas, el mismo escenario da exactamente el mismo journal."""
+    """Sin las fallas, el mismo escenario da exactamente la misma parte de entrada del
+    journal, byte a byte. La parte del edge difiere y se fija: con las fallas, el
+    `cellular_lost` (t=10) llega después del `restored` (t=12) y se ignora, así que solo
+    quedan las dos transiciones del GNSS; sin ellas, también las dos celulares.
+
+    Cambio necesario (§6.3 y §6.7): ya no se exige `journal_hashes` igual al de la secuencia
+    limpia, porque el hash cubre el journal completo y sus derivados difieren."""
     raw = _raw(spec, S11)
     for event in raw["events"]:
         event.pop("fault", None)
     clean = run_scenario(validate_scenario(raw), replays=1)
     faulty = run_scenario(load_scenario(_path(spec, S11)), replays=1)
-    assert [serialize_event(e) for e in faulty.journal] == [
-        serialize_event(e) for e in clean.journal
+    assert [serialize_event(e) for e in spec.journal_inputs(faulty.journal)] == [
+        serialize_event(e) for e in spec.journal_inputs(clean.journal)
     ]
-    assert faulty.journal_hashes == clean.journal_hashes
+
+    def links(report: Any) -> list[tuple[str, str]]:
+        by_id = {e.event_id: e for e in report.journal}
+        return [
+            (by_id[e.causation_id].payload["link"], e.payload["to_state"])
+            for e in spec.journal_edge_part(report.journal)
+            if e.event_type == "security.state_changed"
+        ]
+
+    assert links(faulty) == [("gnss", "DEGRADED"), ("gnss", "ONLINE")]
+    assert links(clean) == [
+        ("cellular", "DEGRADED"),
+        ("cellular", "ONLINE"),
+        ("gnss", "DEGRADED"),
+        ("gnss", "ONLINE"),
+    ]
 
 
 def test_s12_restarts_get_new_boots_and_keep_the_sequence(spec: SimpleNamespace) -> None:
     raw = _raw(spec, S12)
     report = run_scenario(load_scenario(_path(spec, S12)))
-    journal = report.journal
+    journal = spec.journal_inputs(report.journal)
     crashes = [
         i for i, e in enumerate(raw["events"]) if str(e.get("fault", "")).startswith("crash")
     ]
@@ -223,7 +259,8 @@ def test_cli_json_reports_journal_checks(spec: SimpleNamespace, target: str) -> 
     }
     assert len(report["journal_hashes"]) == 3
     assert len(set(report["journal_hashes"])) == 1
-    journal = report["journal"]
+    journal = [e for e in report["journal"] if e["device_id"] != spec.journal_edge_device]
+    assert all(e["event_type"] in {*DERIVED_OR_TICK} for e in report["journal"] if e not in journal)
     name = S11 if target == "S11" else S12
     events = _raw(spec, name)["events"]
     assert [e["event_type"] for e in journal] == [e["event_type"] for e in events]

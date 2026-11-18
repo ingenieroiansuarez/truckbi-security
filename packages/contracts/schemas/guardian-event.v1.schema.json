@@ -73,6 +73,7 @@
         "maintenance.window_opened",
         "maintenance.window_closed",
         "config.applied",
+        "clock.tick",
         "device.sensor_fault",
         "security.state_changed",
         "incident.created",
@@ -655,6 +656,38 @@
             "enum": [
               "edge"
             ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "clock.tick"
+          }
+        },
+        "required": [
+          "event_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/payload_clock_tick"
+          },
+          "source": {
+            "enum": [
+              "edge"
+            ]
+          },
+          "schema_version": {
+            "not": {
+              "enum": [
+                "1.0",
+                "1.1"
+              ]
+            }
           }
         }
       }
@@ -1812,6 +1845,19 @@
           "maximum": 1000000000
         }
       }
+    },
+    "payload_clock_tick": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "due_at"
+      ],
+      "properties": {
+        "due_at": {
+          "$ref": "#/$defs/utc"
+        }
+      },
+      "description": "Desde 1.2. Tic del reloj de reglas del edge: el plazo que lo motivó (ADR-0017). Informativo: el reducer usa occurred_at."
     }
   }
 }

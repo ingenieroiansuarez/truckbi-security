@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +20,18 @@ from guardian_edge.runner import (
     run_scenario,
     sequence_hash,
 )
+
+
+def _inputs(journal: Any) -> tuple[Any, ...]:
+    """La parte de entrada del journal: sin los derivados ni los tics del edge (ADR-0017)."""
+    return tuple(e for e in journal if e.device_id != runner.EDGE_DEVICE_ID)
+
+
+class _Live:
+    """Proyección de prueba para ``_Run.send``: no reduce nada."""
+
+    def catch_up(self) -> int:
+        return 0
 
 
 def test_epoch() -> None:
@@ -92,7 +105,7 @@ def test_duplicate_fault_is_applied_and_journal_keeps_one(s06: dict[str, Any]) -
     assert len(report.delivered) == 3
     assert report.delivered[1] == report.delivered[2]
     assert report.faults_applied == ("duplicate en events[1]",)
-    assert len(report.journal) == 2
+    assert len(_inputs(report.journal)) == 2
     assert report.journal_checks.ok
     assert report.pending == PENDING_CONSTANTS
 
@@ -208,7 +221,11 @@ def _with_faults(s06: dict[str, Any], *faults: str | None) -> Any:
 
 def test_clean_run_journal_equals_delivered(s06: dict[str, Any]) -> None:
     report = run_scenario(validate_scenario(s06), replays=2)
-    assert report.journal == report.delivered
+    assert _inputs(report.journal) == report.delivered
+    # Los derivados del edge van después, con su propio dispositivo (ADR-0017).
+    edge = report.journal[len(report.delivered) :]
+    assert edge
+    assert {e.device_id for e in edge} == {runner.EDGE_DEVICE_ID}
     assert report.journal_hashes == (sequence_hash(report.journal),) * 2
     assert report.faults_applied == ()
     assert report.journal_checks == runner.JournalChecks(0, 0, True, True)
@@ -220,7 +237,7 @@ def test_out_of_order_is_delivered_after_the_next_and_replayed_in_order(
 ) -> None:
     report = run_scenario(_with_faults(s06, "out_of_order", None, None), replays=1)
     assert [e.sequence for e in report.delivered] == [1, 0, 2]
-    assert [e.sequence for e in report.journal] == [0, 1, 2]
+    assert [e.sequence for e in _inputs(report.journal)] == [0, 1, 2]
     assert report.faults_applied == ("out_of_order en events[0]",)
     assert report.journal_checks.ok
 
@@ -230,7 +247,7 @@ def test_consecutive_out_of_order_each_goes_right_after_its_successor(
 ) -> None:
     report = run_scenario(_with_faults(s06, "out_of_order", "out_of_order", None), replays=1)
     assert [e.sequence for e in report.delivered] == [2, 1, 0]
-    assert [e.sequence for e in report.journal] == [0, 1, 2]
+    assert [e.sequence for e in _inputs(report.journal)] == [0, 1, 2]
 
 
 def test_out_of_order_on_last_event_is_a_contract_violation(s06: dict[str, Any]) -> None:
@@ -244,17 +261,19 @@ def test_crash_before_commit_redelivers_to_a_new_boot(s06: dict[str, Any]) -> No
     assert report.faults_applied == ("crash_before_commit en events[1]",)
     # La entrega que murió y la re-entrega son el mismo evento.
     assert report.delivered[1] == report.delivered[2]
-    assert [e.sequence for e in report.journal] == [0, 1, 2]
+    assert [e.sequence for e in _inputs(report.journal)] == [0, 1, 2]
     # Tras el reinicio la fuente tiene otro ``boot_id`` y sigue la secuencia persistida.
-    assert report.journal[2].boot_id != report.journal[0].boot_id
+    inputs = _inputs(report.journal)
+    assert inputs[2].boot_id != inputs[0].boot_id
     assert report.journal_checks.ok
 
 
 def test_crash_after_commit_redelivery_is_a_duplicate(s06: dict[str, Any]) -> None:
     report = run_scenario(_with_faults(s06, "crash_after_commit", None), replays=1)
     assert report.delivered[0] == report.delivered[1]
-    assert [e.sequence for e in report.journal] == [0, 1]
-    assert report.journal[1].boot_id != report.journal[0].boot_id
+    assert [e.sequence for e in _inputs(report.journal)] == [0, 1]
+    inputs = _inputs(report.journal)
+    assert inputs[1].boot_id != inputs[0].boot_id
     assert report.journal_checks.ok
 
 
@@ -273,8 +292,8 @@ def test_journal_divergence_breaks_determinism(
 
     def drop_journal(scenario: Any, start: datetime, workdir: Any) -> Any:
         calls["n"] += 1
-        run, journal, ok = real(scenario, start, workdir)
-        return run, journal[: calls["n"] % 2], ok
+        result = real(scenario, start, workdir)
+        return dataclasses.replace(result, journal=result.journal[: calls["n"] % 2])
 
     monkeypatch.setattr(runner, "_replay", drop_journal)
     report = run_scenario(validate_scenario(s06))
@@ -284,7 +303,7 @@ def test_journal_divergence_breaks_determinism(
 
 def test_checks_report_lost_duplicated_and_disorder(s06: dict[str, Any]) -> None:
     report = run_scenario(validate_scenario(s06), replays=1)
-    a, b = report.journal
+    a, b = _inputs(report.journal)
 
     class FakeRun:
         acked = frozenset({a.event_id, b.event_id})
@@ -313,8 +332,8 @@ def test_worst_replay_checks_are_reported(
 
     def corrupt_second(scenario: Any, start: datetime, workdir: Any) -> Any:
         calls["n"] += 1
-        run, journal, ok = real(scenario, start, workdir)
-        return run, journal, ok and calls["n"] != 2
+        result = real(scenario, start, workdir)
+        return dataclasses.replace(result, intact=result.intact and calls["n"] != 2)
 
     monkeypatch.setattr(runner, "_replay", corrupt_second)
     report = run_scenario(validate_scenario(s06))
@@ -342,12 +361,13 @@ def test_unreadable_journal_reports_integrity_failure(
 
 def test_conflicting_delivery_is_counted(s06: dict[str, Any]) -> None:
     report = run_scenario(validate_scenario(s06), replays=1)
-    first, _ = report.journal
+    first, _ = _inputs(report.journal)
     # Otra entrega con la misma secuencia y otro ``event_id`` es un conflicto, no un ACK.
     run_state = runner._Run.__new__(runner._Run)
     run_state.delivered = []
     run_state.acked = set()
     run_state.conflicts = 0
+    run_state.projection = _Live()  # type: ignore[assignment]
 
     class Store:
         def receive(self, _event: Any) -> Any:
@@ -413,7 +433,7 @@ def test_quarantined_rows_make_the_journal_not_intact(
 def test_send_tracks_acks_by_status(
     s06: dict[str, Any], status: ReceiptStatus, acked: bool, aggregated: bool
 ) -> None:
-    event = run_scenario(validate_scenario(s06), replays=1).journal[0]
+    event = _inputs(run_scenario(validate_scenario(s06), replays=1).journal)[0]
 
     class FakeStore:
         def receive(self, e: object) -> Receipt:
@@ -426,7 +446,12 @@ def test_send_tracks_acks_by_status(
             return False
 
     run = SimpleNamespace(
-        delivered=[], store=FakeStore(), acked=set(), aggregated=set(), conflicts=0
+        delivered=[],
+        store=FakeStore(),
+        acked=set(),
+        aggregated=set(),
+        conflicts=0,
+        live=_Live,
     )
     assert runner._Run.send(run, event) is True  # type: ignore[arg-type]
     assert (event.event_id in run.acked, event.event_id in run.aggregated) == (acked, aggregated)
@@ -434,7 +459,7 @@ def test_send_tracks_acks_by_status(
 
 
 def test_aggregated_acks_count_through_their_summary(s06: dict[str, Any]) -> None:
-    a, b = run_scenario(validate_scenario(s06), replays=1).journal
+    a, b = _inputs(run_scenario(validate_scenario(s06), replays=1).journal)
 
     class FakeRun:
         acked = frozenset({a.event_id, b.event_id})
@@ -464,7 +489,7 @@ def test_aggregated_acks_count_through_their_summary(s06: dict[str, Any]) -> Non
 
 
 def test_duplicate_of_an_aggregate_counts_as_aggregated(s06: dict[str, Any]) -> None:
-    event = run_scenario(validate_scenario(s06), replays=1).journal[0]
+    event = _inputs(run_scenario(validate_scenario(s06), replays=1).journal)[0]
 
     class FakeStore:
         def receive(self, e: object) -> Receipt:
@@ -477,7 +502,33 @@ def test_duplicate_of_an_aggregate_counts_as_aggregated(s06: dict[str, Any]) -> 
             return event_id == event.event_id
 
     run = SimpleNamespace(
-        delivered=[], store=FakeStore(), acked=set(), aggregated=set(), conflicts=0
+        delivered=[],
+        store=FakeStore(),
+        acked=set(),
+        aggregated=set(),
+        conflicts=0,
+        live=_Live,
     )
     assert runner._Run.send(run, event) is True  # type: ignore[arg-type]
     assert (run.acked, run.aggregated) == (set(), {event.event_id})
+
+
+def test_too_many_ticks_in_a_gap_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Cada tic quita su plazo; si no lo hiciera, el runner no se queda en un bucle.
+    from guardian_contracts import load_scenario
+
+    monkeypatch.setattr(runner, "_MAX_TICKS_PER_GAP", 0)
+    s10 = Path(__file__).resolve().parents[3] / "scenarios" / "S10_door_sensor_stuck_open.json"
+    with pytest.raises(RuntimeError, match=r"^demasiados tics en un hueco"):
+        run_scenario(load_scenario(s10), replays=1)
+
+
+def test_a_tick_the_store_does_not_accept_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # V0011-03: si ``tick`` no escribe, el runner no atribuye el tic anterior a este plazo.
+    from guardian_contracts import load_scenario
+    from guardian_edge.projection import LiveProjection
+
+    monkeypatch.setattr(LiveProjection, "tick", lambda self, now: False)
+    s10 = Path(__file__).resolve().parents[3] / "scenarios" / "S10_door_sensor_stuck_open.json"
+    with pytest.raises(RuntimeError, match=r"^el store no aceptó el clock\.tick de 20"):
+        run_scenario(load_scenario(s10), replays=1)

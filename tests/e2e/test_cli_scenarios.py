@@ -82,8 +82,10 @@ def test_s11_s12_journal_level_expectations(scenario_id: str) -> None:
     }
     assert report["journal_conflicts"] == 0
     assert len(set(report["journal_hashes"])) == 1
-    assert len(report["journal"]) == len(data["events"])
-    sequences = [e["sequence"] for e in report["journal"]]
+    # La parte de entrada; los derivados y tics del edge van con su dispositivo (ADR-0017).
+    inputs = [e for e in report["journal"] if e["device_id"] != "sim-edge-01"]
+    assert len(inputs) == len(data["events"])
+    sequences = [e["sequence"] for e in inputs]
     assert sequences == sorted(sequences) == list(range(len(data["events"])))
     faults = [e.get("fault") for e in data["events"] if e.get("fault") not in (None, "clock_jump")]
     assert len(report["faults_applied"]) == len(faults)

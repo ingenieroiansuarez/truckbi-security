@@ -243,6 +243,9 @@ def test_r009_recovery_times_out_without_new_evidence(rk: SimpleNamespace) -> No
     assert updated.incident.close_action_id == close.event_id
     assert updated.action_event_id == close.event_id
     assert updated.rule_id == "R-009"
+    # SPRINT-03-PLAN §6.3 (b3cd985): la causa del cierre por plazo es solo el evento que
+    # venció el plazo; el `close` queda en `action_event_id` y `close_action_id`.
+    assert updated.cause_event_ids == (tick.event_id,)
     (change,) = rk.of(steps[-1].decisions, StateChanged)
     assert (change.from_state, change.to_state, change.rule_id) == (RE, N, "R-009")
     assert change.cause_event_ids == (tick.event_id,)

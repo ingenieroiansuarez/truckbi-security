@@ -1,6 +1,6 @@
 # Plan del Sprint 3: reducer de estados, motor de reglas e incidentes
 
-- Estado: en ejecución (PR A).
+- Estado: PR A fusionado (#10, 2026-11-18); PR B en ejecución.
 - Zona crítica: `packages/domain` (reducer, reglas, invariantes), escenarios y runner (METODOLOGIA §3.2). Dos adversarios independientes y tests de especificación previos.
 - Fuente del alcance: [ROADMAP.md, Sprint 3](../roadmap/ROADMAP.md#sprint-3-reducer-de-estados-motor-de-reglas-e-incidentes-zona-crítica) y [ADR-0010](../arquitectura/adr/0010-modelo-de-estados.md).
 
@@ -169,3 +169,90 @@ Salud `FAULT` no tiene disparo en el PR A (llega con las señales del store en e
 - INV-06: `camera.person_detected` con cualquier confianza no cambia ninguna dimensión.
 - Coacción: ninguna secuencia de acciones de conductor saca un incidente de `open`/`acknowledged`.
 - Escenarios S01–S07, S10, S11, S12 y S21 con sus expectativas, en `scenarios/`.
+
+## 6. PR B: el reducer en el edge vivo (contrato para el especificador)
+
+Rama `feat/sprint-03-reducer-journal`. Decisiones de ian del 2026-11-18 ("arranca con tus recomendaciones"): un evento de reloj propio que no se compacta; `attempt_count` no se suma; cero órdenes al vehículo "por construcción" hasta el Sprint 4; los cambios al §4 del PR A quedan aprobados; un tope acumulado para las ventanas de mantenimiento. Del 2026-11-17: un pánico en conflicto abre `INCIDENT` y marca `DEGRADED`. Las demás decisiones de este apartado son del autor y se registran en [ADR-0017](../arquitectura/adr/0017-proyeccion-viva-del-reducer.md) para que ian las revise en el PR.
+
+### 6.1 Riesgos
+
+- Lo que el reducer ve en vivo tiene que ser lo mismo que ve el replay del mismo store (INV-04), también después de un `kill -9` entre el commit de un evento y la escritura de sus derivados.
+- Un derivado repetido o perdido en el journal rompe la auditoría (INV-03). Los IDs son deterministas y la escritura es atómica por evento.
+- El evento de reloj agrega una clase de evento al journal: tiene que estar acotado (solo cuando hay un plazo que produce una decisión) y no debe poder usarse para adelantar el reloj de las reglas más que cualquier otro evento (R25 sigue igual).
+- Cambiar el schema (tipo nuevo `clock.tick`) es un cambio menor, 1.1 → 1.2 (ADR-0008): el receptor se actualiza antes que los emisores.
+
+### 6.2 Contratos: `clock.tick` (schema 1.2)
+
+- Tipo de entrada nuevo `clock.tick`, fuente solo `edge`, payload `{ "due_at": utc }` sin campos extra: el plazo que lo motivó (informativo; el reducer usa `occurred_at`). Exige `schema_version` 1.2 o mayor.
+- Como todo tipo de entrada, también lo admite el schema de escenarios (fuente `edge`): un escenario puede fijar un tic, y el adaptador simulado lo emite con `schema_version` 1.2. El runner además escribe los tics de los plazos pendientes (6.7).
+- Prioridad P1 y clase `context` en la tabla de retención (`guardian_domain.retention`). No es un latido: `compact_heartbeats` no lo toca.
+- PROTOCOLO_EVENTOS §2 y el test que compara la tabla de prioridades con el enum del schema se actualizan.
+
+### 6.3 Dominio
+
+- `InputEvent` agrega `conflict: bool = False`: el evento llegó como evidencia P0 en conflicto (`store.p0_conflicts`), no como fila del journal.
+- `clock.tick` es de entrada: mueve el reloj (`t = max(t_anterior, occurred_at)`), aplica los vencimientos y no hace nada más. No es evidencia.
+- `next_deadline(state, config=DEFAULT_CONFIG) -> datetime | None`: el primer instante en que un vencimiento produciría una decisión con el estado actual, o `None`. Considera R-006 (en `SUSPICIOUS`, cuando vence la última evidencia vigente: el máximo de `e.at + evidence_window_s`), R-040 (cada puerta abierta de un sensor `OK` con el vehículo en marcha: `max(since, moving_since) + door_stuck_after_s`) y R-009 (en `RECOVERY`: `recovery_since + recovery_timeout_s`). Un `reduce` de un `clock.tick` con `occurred_at >= next_deadline(state)` produce al menos una decisión.
+- Pánico en conflicto (R-042, nueva, dimensión `health`): un `InputEvent` con `conflict=True` de tipo P0 marca la salud `DEGRADED` con causa ese evento y lo recuerda en el estado (`damage_event_ids`, acotado). Si es `panic.pressed`, además aplica R-001 como un pánico normal. Otro tipo P0 en conflicto solo aplica R-042 (su contenido no es confiable). La salud no vuelve a `HEALTHY` mientras `damage_event_ids` no esté vacío (R-041 la deja `DEGRADED`); nada lo vacía en este sprint.
+- Ventanas de mantenimiento con tope acumulado (ADV-0010-53, V0010-04): en cualquier periodo de 24 h, la suma de lo concedido a ventanas (`until − apertura`, recortado al periodo) no pasa de `maintenance_max_s`. Se comprueba en cada periodo que toca la concesión nueva, no sumando las 24 h hacia atrás más la concesión hacia adelante: una ventana diaria de 12 h a la misma hora cabe (ADV-0011-07). Una apertura que no cabe se concede recortada, o no se concede si no queda nada. Un `window_id` ya concedido no se vuelve a conceder mientras su concesión cuente (también si venció o el tope de 32 lo sacó del estado): solo puede acortarse. Con 32 concesiones en las últimas 24 h no se concede otra. La ventana del contexto inicial también cuenta. Cerrar una ventana antes no devuelve lo concedido.
+- Tope de puertas abiertas (V2-0010-03): con `doors_open` lleno sale la puerta más vieja, como en el PR A, y la salud queda `DEGRADED` por R-043 (nueva, `health`: tope de puertas) con causa el `door.opened` que lo llenó, mientras `doors_open` siga lleno. Así un atacante con identificadores inventados no oculta una puerta pegada sin dejar rastro. Una puerta que sale por el tope y vuelve sigue entrando con `since` nuevo: V2-0010-03 queda abierto para ian, con R-043 como señal.
+  Una puerta STUCK sigue en `doors_open` (como en el PR A; V3-0010-02 lo fija). R-043 es la señal del tope, no un rechazo: la puerta que llega con el tope lleno entra y sale la más vieja.
+- Eventos de enlace fuera de orden: la reducción va en orden de commit (6.5), así que un `connectivity.*` que llega tarde puede ser más viejo que el último aplicado del mismo enlace. El reducer recuerda el `occurred_at` del último evento aplicado de cada enlace (`link_seen`, acotado) e ignora uno más viejo hasta por `LINK_REORDER_WINDOW` (5 min): no cambia nada ni produce decisión. Uno más viejo que eso también se ignora si el último no está adelantado al reloj de reglas por más de esa ventana: un reintento muy atrasado no tapa una pérdida real (V0011-02). Si el último sí está adelantado (fechado en el futuro), el más viejo se aplica en orden de llegada, así ese evento no congela el enlace más de la ventana (ADV-0011-06, -54). Los eventos de señal no mueven el reloj de reglas: si solo llegan eventos de enlace durante mucho tiempo, el reloj queda atrás y vale la primera regla. En S11 el `cellular_lost` de t=10 llega después del `restored` de t=12 y no degrada la conectividad.
+- Un P0 en conflicto que no es pánico no mueve el reloj de reglas ni aplica vencimientos: solo R-042 (su contenido, también su instante, no es confiable; ADV-0011-09). Un pánico en conflicto sí lo mueve, como cualquier pánico.
+- Un incidente nuevo no reusa el `incident_id` de uno que el estado recuerda (abierto o en `closed_ids`): si `uuid5(evento:regla)` ya está, se toma `uuid5(evento:regla:k)` con el primer `k` libre. Pasa con un pánico en conflicto `event_id_reused` (ADV-0011-57).
+- El cierre por plazo de R-009 tiene como causa solo el evento que venció el plazo (un `clock.tick` o cualquier otro); el `close` del operador sigue en `action_event_id` y en `close_action_id` (INV-03).
+
+### 6.4 Store (`guardian_adapters.sqlite_store`)
+
+- `journal_since(position: int = 0) -> Iterator[JournalEntry]`: filas del journal con `position > position`, en orden de `position` (orden de commit), revalidadas como `replay()`. `JournalEntry(position: int, event: GuardianEvent)`.
+- `p0_conflict_marks() -> tuple[ConflictMark, ...]`: los eventos P0 de `p0_conflicts()` con `after_position`, la última `position` del journal cuando se registró la anomalía, y `reduce_after`, la posición tras la que se reduce. Si al registrarla el inbox estaba vacío, `reduce_after = after_position`. Si no, la marca espera a la última fila que llegó antes que ella: cuando esa fila pasa al journal (o a la cuarentena), `reduce_after` es la última posición asignada en ese momento; mientras tanto es `None` y la marca no se reduce (ADV-0011-01: un pánico en conflicto que llega en el mismo lote después de un cierre se reduce después del cierre). Las anomalías se decodifican una vez por apertura del store (ADV-0011-55).
+- Migración 6: columnas `after_position`, `after_arrival` y `reduce_after` en `anomalies`. Las filas viejas quedan con la última `position` del journal al migrar, es decir al final del orden: un pánico en conflicto anterior a la actualización se reduce después de todo lo que había y abre un incidente con el reloj de ese momento (dirección segura, ADV-0011-12).
+- `has_event(event_id: UUID) -> bool`: el `event_id` está en el journal o en el inbox. `event(event_id) -> GuardianEvent | None`: ese evento, revalidado.
+- `last_position() -> int`: la última `position` asignada. `rolled_back`: la base volvió atrás. `journal_rows(position)`: como `journal_since`, también con la base vuelta atrás.
+
+### 6.5 Edge: `guardian_edge.projection`
+
+- `EdgeIdentity(tenant_id, vehicle_id, device_id, boot_id)`: con qué identidad salen los derivados (`source: edge`).
+- `reduction_stream(store) -> Iterator[InputEvent]`: el orden único de reducción, igual en vivo y en replay. Las filas del journal en orden de `position`; cada marca de conflicto va justo después de la fila `reduce_after` (antes de la siguiente; ver 6.4); al final, la evidencia viva de las ventanas de inundación abiertas de `tamper.detected` (un `InputEvent` sintético por sensor de `sensor_ids`, `event_id` determinista sobre la ventana y el sensor, `occurred_at = started_at`). Los derivados del journal se saltan (el reducer no se alimenta de sus salidas) y un evento de otra identidad de vehículo también (ADV-0010-59, como `reduce_journal`).
+- `LiveProjection(store, *, initial, edge, config=DEFAULT_CONFIG)`:
+  - Al construirse, reduce todo lo que ya hay en el store (reinicio). No reescribe derivados que ya están.
+  - `catch_up() -> int`: reduce lo nuevo de `reduction_stream`, arma los derivados de cada paso y los escribe en el store. Devuelve cuántos eventos redujo. Lee primero `last_position()`, después las marcas y las filas hasta esa posición: lo que se confirme mientras tanto va en el `catch_up` siguiente, en el mismo orden que el replay (ADV-0011-56).
+  - Con la base vuelta atrás sigue reduciendo lo que hay (`journal_rows`) y la salud es `FAULT` (ADV-0011-02).
+  - `state`, `steps` (los últimos `STEPS_KEPT` = 256; el replay da todos, ADV-0011-58), `health` (el peor entre `state.health`, las señales del store, ver 6.6, y `reasons`) y `next_deadline()`.
+  - `reasons`: motivos propios. `derived_id_taken` (`DEGRADED`): otro evento ocupaba el `event_id` de un derivado o de un tic y se usó el siguiente candidato. `derived_id_exhausted`, `derived_invalid` y `edge_sequence_exhausted` (`FAULT`): un derivado o un tic no se pudo escribir; la reducción sigue.
+  - `tick(now: datetime) -> bool`: si `next_deadline()` no es `None` y es `<= now`, escribe un `clock.tick` (`occurred_at = now`, `due_at` = el plazo) por el store y hace `catch_up`. Devuelve si escribió: `False` también si el store lo rechazó (`REFUSED`, ADV-0011-05). `event_id = uuid5(NS_TICK, f"{device}:{boot}:{sequence}")`, o el siguiente candidato si ese ID ya está.
+- Derivados: cada decisión de un paso se convierte en el evento del schema (`StateChanged` → `security.state_changed`, `IncidentOpened` → `incident.created`, `IncidentUpdated` → `incident.updated`, `SensorFaultDetected` → `device.sensor_fault`; `ActionRejected` no tiene tipo en el schema y queda solo en `steps`).
+  - `event_id = uuid5(NS_DERIVED, f"{cause}:{i}")`, con `cause` el evento reducido e `i` el índice de la decisión en su paso. Los de un P0 en conflicto llevan además la marca: `uuid5(NS_DERIVED, f"{cause}:conflict:{mark_id}:{i}")`, con `mark_id` el `id` de la anomalía (`ConflictMark.mark_id`). Un conflicto `event_id_reused` repite el `event_id` de una fila ya reducida y sin la marca sus derivados chocarían con los de esa fila (S3B-17). En un `incident.updated`, `security_state` es el nivel del vehículo en esa decisión del paso; un cierre sale con RECOVERY o NORMAL (el nivel al que sale el vehículo), aunque en el mismo paso un pánico lleve después a `INCIDENT`. `causation_id = cause`; `correlation_id` es el `incident_id` en los de incidente y `null` en los demás.
+  - `occurred_at` = el reloj de reglas del estado después del paso; `clock_uncertainty_ms` = 0.
+  - `sequence`: la siguiente de lo que el edge escribió o confirmó como suyo (derivados que coinciden y tics con su `event_id`), no `next_sequence`: otra fuente puede declarar el `device_id` del edge con una secuencia cualquiera, también la máxima (ADV-0011-03, -51). Una secuencia ocupada (`CONFLICT`) se salta y deja un hueco. Al terminar un `catch_up`, sin otras fuentes, coincide con `store.next_sequence(edge.device_id)`; durante el recorrido del reinicio todavía no (V0011-04).
+  - Los derivados que faltan se escriben en tandas de hasta `PENDING_LIMIT` (256) en cada `catch_up` (`receive_many` + `process_inbox`, una transacción por tanda). Al reiniciar se escriben después de recorrer todo el journal: así la secuencia ya pasó por los derivados y tics propios posteriores y un derivado que quedó sin escribir no choca con ellos (V0011-01); si faltan más de `PENDING_LIMIT`, una primera pasada solo reconoce lo propio y una segunda escribe en tandas (V2-0011-04). Si algo lanza a mitad de un `catch_up`, el estado, el cursor, los pasos y los derivados pendientes vuelven atrás y el siguiente reduce el tramo de nuevo; mientras falle, la salud da `FAULT` (`catch_up_failed`). Un derivado pendiente está una sola vez por `event_id`, y un `CONFLICT` porque ese mismo derivado ya está escrito cuenta como escrito (V2-0011-03, V3-0011-01 a -03). Un tic escrito cuyo `catch_up` lanzó no se vuelve a escribir para el mismo plazo (V3-0011-04, V4-0011-01), tampoco tras un corte: al arrancar, un tic propio que quedó en el inbox ocupa su secuencia y `tick()` lo pasa al journal y lo reduce (`inbox_of`, V5-0011-02). Un `event_id` que ocupa un evento agregado cuenta como ocupado (`is_aggregated`, V5-0011-01). Antes de elegir un candidato libre se miran todos (`present`, una lectura): si el ocupante de uno anterior desapareció (recibo agregado que rotó, fila en cuarentena), el derivado ya escrito en uno posterior se reconoce (V6-0011-02). `inbox_of` salta una fila dañada, que `process_inbox` aparta (V6-0011-01). Si un tic tomado por propio no cumple el plazo, `tick()` escribe uno (V6-0011-03). Los que no entran por secuencias agotadas quedan pendientes como los `REFUSED`. Cada derivado se busca por su `event_id` (`event_json`, sin revalidar el schema): si la fila es el mismo derivado (dispositivo, fuente, tipo, causa, correlación, instante y payload) ya está escrito; si es otro evento, se prueba el candidato `uuid5(NS_DERIVED, f"{id}:{k}")` (hasta 8) y la salud lo informa (ADV-0011-04, -52). Al reiniciar se escriben solo los que faltan, renumerados desde la secuencia propia más alta (ADV-0011-11).
+- `IngestPipeline(store, *, capacity, batch_size, edge=None)`: con `edge`, rechaza (`rejected_foreign`) un evento con el `device_id` del edge o de otro vehículo; la fuente no debe reintentarlo (ADV-0011-51, -59).
+- `flood_evidence(store, owner)`: solo las ventanas cuyo primer evento agregado es del vehículo (`FloodWindow.vehicle`), el mismo cuyo resumen entra al journal (ADV-0011-59).
+- Ningún derivado ni decisión es una orden al vehículo (INV-01): la proyección no tiene puerto de salida.
+
+### 6.6 Señales del store para la salud
+
+`store_health(store) -> tuple[HealthState, tuple[str, ...]]` (nivel y motivos):
+
+- `DEGRADED`: `quarantined()` no vacío (`quarantine`); `p0_conflicts().damaged > 0` (`p0_damaged`); `budget().degraded` (`budget`, puede ser intermitente con `refused` quieto, V11-01).
+- `FAULT`: `p0_conflicts().rolled_back` (`rolled_back`: la base volvió atrás y pudo perderse evidencia).
+- Si no, `HEALTHY`. No entra en `state_hash`: sale del mismo store y se recalcula igual en un replay.
+
+### 6.7 Runner
+
+- La entrega pasa por `LiveProjection`: después de cada lote persistido, `catch_up`; en el reloj virtual, `tick` en cada instante de un plazo pendiente.
+- El replay reduce `reduction_stream(store)` en un store nuevo. `RunReport` agrega `live_state_hash` y `live_health`; `deterministic` exige además `live_state_hash` igual a los `state_hashes` de replay.
+- `RunReport.journal` es el journal reproducido completo: incluye los derivados y los tics del edge (dispositivo propio, `sim-edge-01`). Lo entregado por las fuentes es la parte de entrada del journal.
+- Un tic sale en el plazo exacto, no en el evento siguiente: en S10 la puerta se declara pegada en t=130 (10 + 120), no en t=140. Los escenarios fijan la hora del tic. Después del último evento del escenario no se escriben tics.
+- S11 y S12 con el estado vivo igual al de replay; L4: `kill -9` entre el commit de un evento y sus derivados (y en medio de `catch_up`) deja, al reiniciar, el mismo estado y sin derivados repetidos ni perdidos.
+
+### 6.8 Tests que se esperan del especificador
+
+- `clock.tick`: schema (fuente, payload, versión), prioridad, y que no cambia nada salvo los vencimientos.
+- `next_deadline`: cada plazo, su ausencia y la propiedad "un tick en el plazo produce una decisión".
+- R-042, R-043 y el tope acumulado de mantenimiento, con casos verdadero y falso.
+- `journal_since`, `p0_conflict_marks` (con la migración) y `has_event`.
+- `reduction_stream`: orden, marcas de conflicto, ventanas abiertas, derivados saltados, identidad ajena.
+- `LiveProjection`: derivados con IDs deterministas y su mapeo al schema; reinicio sin derivados repetidos; estado vivo igual al de replay (propiedad con hypothesis sobre secuencias de entrada); `tick` solo con plazo vencido.
+- `store_health`: cada señal y su nivel.
+- INV-01, INV-02, INV-03 e INV-04 sobre la proyección viva.

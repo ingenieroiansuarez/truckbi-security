@@ -76,6 +76,7 @@ def test_port_and_sensor_types_partition_the_inputs() -> None:
     assert PORT_EVENT_TYPES | SENSOR_EVENT_TYPES == INPUT_EVENT_TYPES
     assert not PORT_EVENT_TYPES & SENSOR_EVENT_TYPES
     assert {
+        "clock.tick",
         "config.applied",
         "identity.authenticated",
         "identity.failed",
@@ -93,6 +94,13 @@ def test_sensor_source_rejects_port_types_without_consuming_sequence(event_type:
     with pytest.raises(ContractViolation, match="puerto de sensores"):
         source.emit(event_type, PAYLOADS[event_type])
     assert source.emit("connectivity.gnss_lost", GNSS).sequence == 0
+
+
+def test_clock_tick_is_emitted_with_schema_1_2() -> None:
+    source, _ = make()
+    event = SimulatedPortInputs(source).emit("clock.tick", {"due_at": "2026-01-01T00:02:00Z"})
+    assert event.schema_version == "1.2"
+    assert source.emit("connectivity.gnss_lost", GNSS).schema_version == "1.0"
 
 
 def test_port_inputs_default_to_edge_and_share_sequence_with_sensors() -> None:

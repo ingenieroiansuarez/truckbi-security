@@ -178,8 +178,8 @@ def test_migration_4_runs_its_python_step() -> None:
     assert sqlite_store._MARK_SINCE == 4
 
 
-def test_migration_5_is_the_last_and_charges_rows_at_row_cost() -> None:
-    fifth = MIGRATIONS[-1]
+def test_migration_5_charges_rows_at_row_cost() -> None:
+    fifth = MIGRATIONS[4]
     assert (fifth.version, fifth.after) == (5, None)
     assert f"{_retention.ROW_COST} * rows" in fifth.sql
 
@@ -189,7 +189,11 @@ def _as_before_migration_5(db: Path) -> None:
     # y su bucket no (CX-03).
     conn = sqlite3.connect(db)
     conn.execute("DELETE FROM usage WHERE bucket = 'compaction'")
-    conn.execute("DELETE FROM schema_migrations WHERE version = 5")
+    # La migración 6 (ADR-0017) es posterior: se deshace también.
+    conn.execute("DROP INDEX anomalies_after_arrival")
+    for column in ("after_position", "after_arrival", "reduce_after"):
+        conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
+    conn.execute("DELETE FROM schema_migrations WHERE version >= 5")
     conn.commit()
     conn.close()
 
@@ -235,7 +239,11 @@ def test_first_n_are_stored_then_aggregated(db: Path, clock: Clock) -> None:
         statuses = [store.receive(failed(i)).status for i in range(5)]
         assert statuses == [S.ACCEPTED] * 3 + [S.AGGREGATED] * 2
         assert store.next_sequence("sim-device-01") == 5
-        assert store.open_flood_windows() == [FloodWindow("identity.failed", "bad_pin", T0, 3, 2)]
+        assert store.open_flood_windows() == [
+            FloodWindow(
+                "identity.failed", "bad_pin", T0, 3, 2, (), ("sim-tenant", "sim-vehicle-01")
+            )
+        ]
         assert store.inbox_pending() == 3
         assert store.budget().aggregated == 2
 

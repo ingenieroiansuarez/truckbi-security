@@ -17,6 +17,7 @@ from uuid import UUID
 __all__ = [
     "ASSOCIABLE_LIMIT",
     "CLOSED_LIMIT",
+    "DAMAGE_LIMIT",
     "MAINTENANCE_HARD_LIMIT",
     "OPEN_STATUSES",
     "STATE_COLLECTION_LIMIT",
@@ -30,6 +31,7 @@ __all__ = [
     "IdentityFailure",
     "Incident",
     "IncidentStatus",
+    "MaintenanceGrant",
     "MaintenanceWindow",
     "OpenDoor",
     "PowerState",
@@ -37,6 +39,7 @@ __all__ = [
     "SensorStatus",
     "require_utc",
     "saturating_add",
+    "saturating_sub",
     "state_hash",
 ]
 
@@ -51,8 +54,12 @@ CLOSED_LIMIT = 64
 # camión tiene pocas, y una fuente que inventa identificadores no hace crecer el estado
 # ni el costo por evento (ADR-0016 §4, ADV-0010-52). Se descarta la más vieja.
 STATE_COLLECTION_LIMIT = 32
+# Eventos P0 en conflicto que el estado recuerda como evidencia de daño (R-042).
+DAMAGE_LIMIT = 64
 # El instante más tardío representable: una suma que lo pasa se satura (ADV-0010-51).
 END_OF_TIME = datetime.max.replace(tzinfo=UTC)
+# El instante más temprano representable: una resta que lo pasa se satura (V8-0011-01).
+START_OF_TIME = datetime.min.replace(tzinfo=UTC)
 
 
 class SecurityState(StrEnum):
@@ -121,6 +128,15 @@ def saturating_add(at: datetime, delta: timedelta) -> datetime:
         return END_OF_TIME
 
 
+def saturating_sub(at: datetime, delta: timedelta) -> datetime:
+    """``at - delta`` sin ``OverflowError``: el reloj de reglas del año 1 no detiene el
+    reducer (V8-0011-01). Ningún periodo empieza antes de ``START_OF_TIME``."""
+    try:
+        return at - delta
+    except OverflowError:
+        return START_OF_TIME
+
+
 def require_utc(value: datetime, name: str) -> None:
     """``ValueError`` si ``value`` no tiene zona o su offset no es 0."""
     if value.tzinfo is None or value.utcoffset() != timedelta(0):
@@ -165,6 +181,17 @@ class DriverSession:
 @dataclass(frozen=True, slots=True)
 class MaintenanceWindow:
     window_id: UUID | None
+    until: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class MaintenanceGrant:
+    """Tiempo concedido a una ventana de mantenimiento, para el tope acumulado en 24 h
+    (ADR-0017 decisión 6): de ``start`` a ``until``. Un ``window_id`` concedido no se
+    vuelve a conceder mientras su concesión cuente."""
+
+    window_id: UUID | None
+    start: datetime
     until: datetime
 
 
@@ -222,6 +249,17 @@ class GuardianState:
     closed_ids: tuple[UUID, ...] = ()
     # Sensores en falla en el orden en que fallaron (el tope descarta el más viejo).
     fault_order: tuple[str, ...] = ()
+    # Eventos P0 en conflicto (R-042): mientras haya alguno, la salud no es HEALTHY.
+    damage_event_ids: tuple[UUID, ...] = ()
+    # ``door.opened`` que no entró porque ``doors_open`` estaba lleno (R-043): la salud
+    # queda DEGRADED mientras siga lleno.
+    door_overflow: UUID | None = None
+    # Lo concedido a ventanas de mantenimiento en las últimas 24 h (tope acumulado).
+    maintenance_grants: tuple[MaintenanceGrant, ...] = ()
+    # ``occurred_at`` del último evento aplicado de cada enlace: en vivo los eventos se
+    # reducen en orden de commit y uno que llega tarde, más viejo, no pisa al nuevo
+    # (ADR-0017, S11).
+    link_seen: tuple[tuple[str, datetime], ...] = ()
 
     @classmethod
     def initial(  # noqa: PLR0913 - API publicada (SPRINT-03-PLAN §4.1), solo por nombre
@@ -273,6 +311,8 @@ class GuardianState:
             moving_since=None if context.parked else at,
             driver=driver,
             maintenance=windows,
+            # La ventana del contexto también cuenta para el tope acumulado en 24 h.
+            maintenance_grants=tuple(MaintenanceGrant(None, at, w.until) for w in windows),
         )
 
     def incident(self, incident_id: UUID) -> Incident | None:

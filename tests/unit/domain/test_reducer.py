@@ -157,7 +157,7 @@ def opened(step: Step) -> list[IncidentOpened]:
 
 def test_types_partition() -> None:
     assert not INPUT_TYPES & DERIVED_TYPES
-    assert len(INPUT_TYPES) == 19
+    assert len(INPUT_TYPES) == 20
 
 
 @pytest.mark.parametrize("kind", sorted(DERIVED_TYPES))
@@ -902,3 +902,101 @@ def test_fault_cap_drops_the_open_door_of_an_evicted_sensor_reopened_late() -> N
     assert {d.sensor_id for d in s.doors_open} == {*others[1:], "c"}
     step = reduce(s, motion(True, 440))
     assert not any(isinstance(d, SensorFaultDetected) for d in step.decisions)
+
+
+def _link(kind: str, at: float) -> InputEvent:
+    return ev(kind, {"link": "cellular", "signal_dbm": None}, at=at)
+
+
+def test_a_very_late_link_event_does_not_hide_a_newer_loss() -> None:
+    # V0011-02: el último no está adelantado al reloj de reglas, así que manda aunque el
+    # atrasado lo sea por más de LINK_REORDER_WINDOW.
+    s = run(start(), ev("ignition.changed", {"ignition_on": True}, at=1000)).state
+    s = run(
+        s, _link("connectivity.cellular_lost", 1000), _link("connectivity.restored", 1000 - 301)
+    ).state
+    assert s.lost_links == ("cellular",)
+
+
+def test_a_link_event_ahead_of_the_clock_rules_only_inside_the_window() -> None:
+    # ADV-0011-06, -54: el reloj de reglas sigue en T0; un `restored` adelantado no tapa
+    # una pérdida más vieja por más de la ventana, y sí una que cabe en ella.
+    ahead = run(start(), _link("connectivity.restored", 1000))
+    inside = run(ahead.state, _link("connectivity.cellular_lost", 1000 - 300))
+    assert inside.state.lost_links == ()
+    assert inside.decisions == ()
+    outside = run(ahead.state, _link("connectivity.cellular_lost", 1000 - 301))
+    assert outside.state.lost_links == ("cellular",)
+    # Al borde: adelantado justo la ventana todavía manda.
+    edge = run(start(), _link("connectivity.restored", 300))
+    assert run(edge.state, _link("connectivity.cellular_lost", 0)).state.lost_links == ()
+
+
+def test_link_events_near_the_datetime_bounds_do_not_overflow() -> None:
+    # Revisión automática del PR #11: sin OverflowError cerca del año 1 o del 9999.
+    from datetime import datetime as dt
+
+    def at(when: datetime, kind: str) -> InputEvent:
+        n = next(_ids)
+        payload = {"link": "gnss", "signal_dbm": None}
+        return InputEvent(UUID(int=n), kind, n, when, "simulation", payload)
+
+    early = dt(1, 1, 1, 0, 1, tzinfo=UTC)
+    s = run(start(), at(early, "connectivity.restored"))
+    s = run(s.state, at(early - timedelta(minutes=1), "connectivity.gnss_lost"))
+    assert s.state.lost_links == ()
+    late = dt(9999, 12, 31, 23, 59, tzinfo=UTC)
+    s = run(start(), ev("ignition.changed", {"ignition_on": True}, at=0))
+    s = run(
+        s.state,
+        InputEvent(
+            UUID(int=next(_ids)), "ignition.changed", 0, late, "simulation", {"ignition_on": True}
+        ),
+    )
+    s = run(
+        s.state,
+        at(late, "connectivity.restored"),
+        at(late - timedelta(hours=1), "connectivity.gnss_lost"),
+    )
+    assert s.state.lost_links == ()
+
+
+def test_saturating_sub_floors_at_start_of_time() -> None:
+    from guardian_domain.state import START_OF_TIME, saturating_sub
+
+    assert saturating_sub(T0, timedelta(seconds=1)) == T0 - timedelta(seconds=1)
+    assert saturating_sub(START_OF_TIME, timedelta(seconds=1)) == START_OF_TIME
+
+
+def test_maintenance_cap_near_year_1_does_not_overflow() -> None:
+    # V8-0011-01: el tope acumulado de mantenimiento resta 24 h al reloj de reglas.
+    from datetime import datetime as dt
+
+    from guardian_domain.state import START_OF_TIME
+
+    def opened(n: int, when: datetime, expires: str) -> InputEvent:
+        payload = {
+            "window_id": f"00000000-0000-4000-8000-0000000{n:05d}",
+            "authorized_by": "opr-" + "f" * 32,
+            "expires_at": expires,
+            "reason": "repair",
+        }
+        return InputEvent(
+            UUID(int=next(_ids)), "maintenance.window_opened", n, when, "simulation", payload
+        )
+
+    y1 = dt(1, 1, 1, tzinfo=UTC)
+    s = GuardianState.initial(
+        security=SecurityState.NORMAL,
+        connectivity=ConnectivityState.ONLINE,
+        power=PowerState.MAIN,
+        health=HealthState.HEALTHY,
+        context=Context(parked=True, maintenance_window=False, driver_authenticated=False),
+        at=START_OF_TIME,
+    )
+    s = run(s, opened(1, y1 + timedelta(hours=1), "0001-01-01T09:00:00Z")).state
+    s = run(s, opened(2, y1 + timedelta(hours=10), "0001-01-01T20:00:00Z")).state
+    total = sum((g.until - g.start for g in s.maintenance_grants), timedelta(0))
+    # La primera ya venció; la segunda se recorta a lo que queda del tope de 12 h en 24 h.
+    assert [w.until for w in s.maintenance] == [y1 + timedelta(hours=14)]
+    assert total == timedelta(hours=12)

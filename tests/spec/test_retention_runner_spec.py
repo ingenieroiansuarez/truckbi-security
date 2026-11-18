@@ -14,6 +14,11 @@ journal tiene los N individuales y un resumen 1.1 con el conteo exacto; `lost` y
 ventana no vencería y no habría resumen: por eso este test prueba que el runner pasa su
 reloj.
 
+Actualizado por el especificador del Sprint 3 PR B (segunda pasada): SPRINT-03-PLAN §6.7
+(b3cd985) incluye en `RunReport.journal` los derivados y tics del edge (`sim-edge-01`); el
+orden y el último evento se comprueban sobre la parte de entrada (`spec.journal_inputs`) y la
+parte del edge con `spec.journal_edge_part`.
+
 Las ambigüedades se marcan con `AMBIGÜEDAD R-NN`.
 Escrito por el especificador desde la documentación, sin mirar la implementación.
 """
@@ -69,7 +74,8 @@ def test_runner_journal_has_individuals_and_one_exact_summary(
     spec: SimpleNamespace, tmp_path: Path
 ) -> None:
     report = run_scenario(_scenario(spec), replays=3, data_dir=tmp_path)
-    journal = report.journal
+    spec.journal_edge_part(report.journal)
+    journal = spec.journal_inputs(report.journal)
     failed = [e for e in journal if e.event_type == "identity.failed"]
     individuals = [e for e in failed if "aggregate" not in e.payload]
     summaries = [e for e in failed if "aggregate" in e.payload]

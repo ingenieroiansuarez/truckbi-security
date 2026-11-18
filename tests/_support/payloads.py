@@ -47,4 +47,5 @@ PAYLOADS: dict[str, dict[str, object]] = {
         "reason": "expired",
     },
     "config.applied": {"config_version": 2, "sha256": "f" * 64, "signed_by": "key-sim-1"},
+    "clock.tick": {"due_at": "2026-01-01T00:02:00Z"},
 }

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from guardian_adapters.sqlite_store import Receipt, ReceiptStatus, SqliteEventStore
 from guardian_contracts import GuardianEvent
+from guardian_edge.projection import EdgeIdentity
 
 __all__ = ["IngestPipeline", "OnPersisted"]
 
@@ -35,11 +36,19 @@ _STOP = object()
 class IngestPipeline:
     """Cola acotada con un hilo escritor único sobre ``SqliteEventStore``."""
 
-    def __init__(self, store: SqliteEventStore, *, capacity: int, batch_size: int) -> None:
+    def __init__(
+        self,
+        store: SqliteEventStore,
+        *,
+        capacity: int,
+        batch_size: int,
+        edge: EdgeIdentity | None = None,
+    ) -> None:
         for name, value in (("capacity", capacity), ("batch_size", batch_size)):
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} debe ser un entero >= 1")
         self._store = store
+        self._edge = edge
         self._batch_size = batch_size
         self._queue: queue.Queue[_Item | object] = queue.Queue(maxsize=capacity)
         self._thread: threading.Thread | None = None
@@ -51,6 +60,7 @@ class IngestPipeline:
         self._abandoned = 0
         self._persisted = 0
         self._refused = 0
+        self._rejected_foreign = 0
         self._error: BaseException | None = None
 
     @property
@@ -90,6 +100,14 @@ class IngestPipeline:
         los conserva y los vuelve a ofrecer (ADR-0012)."""
         with self._counters:
             return self._refused
+
+    @property
+    def rejected_foreign(self) -> int:
+        """Ofertas rechazadas porque declaran el ``device_id`` del propio edge o son de otro
+        vehículo (ADV-0011-51, -59): la ingesta no las persiste nunca, así que la fuente
+        no debe reintentarlas."""
+        with self._counters:
+            return self._rejected_foreign
 
     @property
     def error(self) -> BaseException | None:
@@ -136,7 +154,15 @@ class IngestPipeline:
                 self._abandoned += len(leftover)
 
     def offer(self, event: GuardianEvent, on_persisted: OnPersisted | None = None) -> bool:
-        """Encola ``event``; ``False`` si la cola está llena o el escritor se detuvo."""
+        """Encola ``event``; ``False`` si la cola está llena, el escritor se detuvo o el
+        evento no es de una fuente del vehículo del edge (``rejected_foreign``)."""
+        if self._edge is not None and (
+            event.device_id == self._edge.device_id
+            or (event.tenant_id, event.vehicle_id) != self._edge.vehicle
+        ):
+            with self._counters:
+                self._rejected_foreign += 1
+            return False
         thread = self._thread
         if self._closed or thread is None or not thread.is_alive() or self._error is not None:
             return self._reject_stopped()

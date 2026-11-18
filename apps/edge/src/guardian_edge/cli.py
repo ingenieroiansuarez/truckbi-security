@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TextIO
 
 from guardian_contracts import ContractViolation, Scenario, load_scenario
-from guardian_edge.runner import RunReport, run_scenario
+from guardian_edge.runner import EDGE_DEVICE_ID, RunReport, run_scenario
 
 __all__ = ["EXIT_FAILED", "EXIT_OK", "EXIT_USAGE", "main"]
 
@@ -104,6 +104,8 @@ def _report_dict(report: RunReport) -> dict[str, object]:
         "journal_conflicts": report.journal_checks.conflicts,
         "passed": report.passed,
         "state_hashes": list(report.state_hashes),
+        "live_state_hash": report.live_state_hash,
+        "live_health": None if report.live_health is None else str(report.live_health),
         "final_state": _final_dict(report),
         "expectations": [
             {"name": e.name, "ok": e.ok, "detail": e.detail} for e in report.expectations
@@ -162,12 +164,16 @@ def _print_text(report: RunReport, out: TextIO) -> None:
     for item in report.faults_applied:
         print(f"falla inyectada: {item}", file=out)
     checks = report.journal_checks
+    edge = sum(e.device_id == EDGE_DEVICE_ID for e in report.journal)
     print(
-        f"journal: {len(report.journal)} eventos, perdidos={checks.lost}, "
+        f"journal: {len(report.journal) - edge} eventos de entrada y {edge} del edge, "
+        f"perdidos={checks.lost}, "
         f"duplicados={checks.duplicated}, conflictos={checks.conflicts}, "
         f"en_orden={checks.in_sequence_order}, integro={checks.integrity_ok}",
         file=out,
     )
+    health = "-" if report.live_health is None else str(report.live_health)
+    print(f"estado vivo: hash={report.live_state_hash}, salud={health}", file=out)
     final = _final_dict(report)
     print("estado final: " + ", ".join(f"{k}={v}" for k, v in final.items()), file=out)
     for t in report.transitions:

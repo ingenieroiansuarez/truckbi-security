@@ -42,11 +42,14 @@ __all__ = [
 ]
 
 SCHEMA_VERSION = "1.0"
+# Tipos que exigen una versión menor posterior (ADR-0008): el tic del reloj es de 1.2.
+SCHEMA_VERSION_BY_TYPE = {"clock.tick": "1.2"}
 
 # Entradas que solo llegan por puertos autenticados (firma, reto-respuesta), nunca por
 # la placa de sensores (PROTOCOLO_EVENTOS §4, ADR-0010).
 PORT_EVENT_TYPES = frozenset(
     {
+        "clock.tick",
         "config.applied",
         "identity.authenticated",
         "identity.failed",
@@ -165,7 +168,7 @@ class _EnvelopeStamper:
             )
         chosen = source if source is not None else _default_source(event_type)
         candidate: dict[str, object] = {
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION_BY_TYPE.get(event_type, SCHEMA_VERSION),
             "event_id": str(self._ids.next_uuid()),
             "tenant_id": self._identity.tenant_id,
             "device_id": self._identity.device_id,

@@ -28,6 +28,7 @@ from guardian_domain.rules import (
 from guardian_domain.state import (
     ASSOCIABLE_LIMIT,
     CLOSED_LIMIT,
+    DAMAGE_LIMIT,
     STATE_COLLECTION_LIMIT,
     ConnectivityState,
     Dimension,
@@ -38,6 +39,7 @@ from guardian_domain.state import (
     IdentityFailure,
     Incident,
     IncidentStatus,
+    MaintenanceGrant,
     MaintenanceWindow,
     OpenDoor,
     PowerState,
@@ -45,6 +47,7 @@ from guardian_domain.state import (
     SensorStatus,
     require_utc,
     saturating_add,
+    saturating_sub,
 )
 
 __all__ = [
@@ -62,6 +65,7 @@ __all__ = [
     "Step",
     "TransitionForbiddenError",
     "fold",
+    "next_deadline",
     "reduce",
 ]
 
@@ -109,6 +113,9 @@ class InputEvent:
     occurred_at: datetime
     source: str
     payload: Mapping[str, object]
+    # Llegó como evidencia P0 en conflicto (``store.p0_conflicts``), no como fila del
+    # journal (ADR-0017 decisión 4, R-042).
+    conflict: bool = False
 
     def __post_init__(self) -> None:
         require_utc(self.occurred_at, "occurred_at")
@@ -309,6 +316,7 @@ def _detect_stuck_doors(run: _Run) -> None:
             run.set_dimension(Dimension.health, HealthState.DEGRADED, "R-040", causes)
     if faults.changed:
         faults.commit(run)
+        _settle_door_overflow(run)
 
 
 def _recovery_timeout(run: _Run) -> None:
@@ -323,7 +331,9 @@ def _recovery_timeout(run: _Run) -> None:
         action_id = incident.close_action_id or run.event.event_id
         closed = replace(incident, status=IncidentStatus.closed)
         run.put_incident(closed)
-        causes = _causes([action_id, run.event.event_id])
+        # La causa es el evento que venció el plazo; el ``close`` queda en
+        # ``action_event_id`` (INV-03).
+        causes = (run.event.event_id,)
         run.emit(IncidentUpdated(closed, action_id, "R-009", _version("R-009"), causes))
     run.state = replace(run.state, recovery_since=None)
     run.set_dimension(Dimension.security, SecurityState.NORMAL, "R-009", [run.event.event_id])
@@ -377,7 +387,13 @@ def _set_sensor(run: _Run, sensor_id: str, status: SensorStatus) -> None:
 
 
 def _update_health(run: _Run, rule_id: str, causes: Iterable[UUID]) -> None:
-    faulted = any(status is not SensorStatus.OK for _, status in run.state.sensors)
+    s = run.state
+    # Un sensor en falla, evidencia de daño (R-042) o el tope de puertas lleno (R-043).
+    faulted = (
+        any(status is not SensorStatus.OK for _, status in s.sensors)
+        or bool(s.damage_event_ids)
+        or s.door_overflow is not None
+    )
     to = HealthState.DEGRADED if faulted else HealthState.HEALTHY
     run.set_dimension(Dimension.health, to, rule_id, causes)
 
@@ -430,13 +446,28 @@ def _escalate(run: _Run, direct: tuple[str, str] | None) -> None:
         _add_source(run, current, current.rule_id)
 
 
+def _new_incident_id(run: _Run, rule_id: str) -> UUID:
+    """``uuid5(evento:regla)``. Si ese ID ya es de un incidente que el estado recuerda
+    (otro evento con el mismo ``event_id``, como un pánico en conflicto
+    ``event_id_reused``), se toma el siguiente candidato ``evento:regla:k`` libre: un
+    incidente nuevo nunca reusa el ID de uno cerrado (ADV-0011-57)."""
+    base = f"{run.event.event_id}:{rule_id}"
+    known = {i.incident_id for i in run.state.incidents} | set(run.state.closed_ids)
+    candidate = uuid5(INCIDENT_NAMESPACE, base)
+    attempt = 0
+    while candidate in known:
+        attempt += 1
+        candidate = uuid5(INCIDENT_NAMESPACE, f"{base}:{attempt}")
+    return candidate
+
+
 def _open_or_update(
     run: _Run, kind: str, rule_id: str, target: SecurityState, sources: tuple[UUID, ...]
 ) -> None:
     current = next((i for i in run.state.incidents if i.kind == kind and i.awaiting_close), None)
     if current is None:
         incident = Incident(
-            incident_id=uuid5(INCIDENT_NAMESPACE, f"{run.event.event_id}:{rule_id}"),
+            incident_id=_new_incident_id(run, rule_id),
             kind=kind,
             severity=_SEVERITY.get(kind, "high"),
             status=IncidentStatus("open"),
@@ -545,8 +576,43 @@ def _close(run: _Run, incident: Incident) -> None:
 # ---------------------------------------------------------------- eventos
 
 
+def _settle_door_overflow(run: _Run) -> None:
+    """El tope de puertas dejó de estar lleno: R-043 deja de pesar en la salud."""
+    if run.state.door_overflow is None or len(run.state.doors_open) >= STATE_COLLECTION_LIMIT:
+        return
+    run.state = replace(run.state, door_overflow=None)
+    _update_health(run, "R-043", [run.event.event_id])
+
+
+# Hasta cuánto más viejo que el último de su enlace se ignora un evento de enlace que
+# llega tarde. Más allá se aplica en orden de llegada: la hora de la fuente no puede fijar
+# el enlace más que este tiempo (ADV-0011-06).
+LINK_REORDER_WINDOW = timedelta(minutes=5)
+
+
+def _credible_link(seen: datetime, at: datetime, clock: datetime) -> bool:
+    """Si el último evento de un enlace (``seen``) manda sobre uno más viejo (``at``).
+
+    Manda si el atraso cabe en ``LINK_REORDER_WINDOW`` o si ``seen`` no está adelantado al
+    reloj de reglas por más de esa ventana. Uno fechado en el futuro no congela el enlace
+    (ADV-0011-06, -54), y uno real no lo tapa un reintento muy atrasado (V0011-02). Se
+    comparan diferencias, no instantes corridos: cerca del año 1 o del 9999 sumar o restar
+    la ventana desborda (revisión automática del PR #11).
+    """
+    return seen - at <= LINK_REORDER_WINDOW or seen - clock <= LINK_REORDER_WINDOW
+
+
 def _connectivity(run: _Run) -> None:
     link = _str(run.event.payload, "link")
+    seen = dict(run.state.link_seen)
+    at = run.event.occurred_at
+    if link in seen and at < seen[link] and _credible_link(seen[link], at, run.state.clock):
+        # Llegó tarde y es más viejo que el último del mismo enlace (fuera de orden en
+        # vivo, ADR-0017): no cambia nada.
+        return
+    seen.pop(link, None)
+    kept = list(seen.items())[-(STATE_COLLECTION_LIMIT - 1) :]
+    run.state = replace(run.state, link_seen=(*kept, (link, at)))
     lost = set(run.state.lost_links)
     if run.event.event_type == "connectivity.restored":
         lost.discard(link)
@@ -584,6 +650,7 @@ def _door(run: _Run) -> None:
         if stuck:
             _set_sensor(run, sensor_id, SensorStatus.OK)
             _update_health(run, "R-041", [run.event.event_id])
+        _settle_door_overflow(run)
         return
     if stuck:
         return  # ADR-0010 regla 4: lecturas de un sensor en falla no cuentan.
@@ -592,11 +659,17 @@ def _door(run: _Run) -> None:
         (d for d in run.state.doors_open if d.sensor_id == sensor_id),
         OpenDoor(sensor_id, run.t, run.event.event_id),
     )
-    kept = others[-(STATE_COLLECTION_LIMIT - 1) :]
-    run.state = replace(run.state, doors_open=(*kept, opened))
+    evicts = len(others) >= STATE_COLLECTION_LIMIT
+    run.state = replace(run.state, doors_open=(*others[-(STATE_COLLECTION_LIMIT - 1) :], opened))
     if run.unattended:
         _add_evidence(run, ("door", sensor_id), "unauthorized_entry")
         _escalate(run, ("R-002", "unauthorized_entry"))
+    if evicts and run.state.door_overflow is None:
+        # Tope lleno: sale la puerta más vieja y la salud lo dice mientras siga lleno
+        # (R-043). Una puerta que sale y vuelve entra con ``since`` nuevo (V2-0010-03).
+        # Va después de la seguridad: orden de transiciones del plan §4.
+        run.state = replace(run.state, door_overflow=run.event.event_id)
+        _update_health(run, "R-043", [run.event.event_id])
 
 
 def _tamper(run: _Run) -> None:
@@ -671,13 +744,73 @@ def _maintenance(run: _Run) -> None:
     hard = saturating_add(run.t, timedelta(seconds=run.config.maintenance_max_s))
     until = min(_utc(_str(payload, "expires_at")), hard)
     existing = next((w for w in run.state.maintenance if w.window_id == window_id), None)
+    grants = _recent_grants(run)
     if existing is not None:
         # Reabrir la misma ventana no la alarga: el límite de 12 h se mide desde la
-        # primera apertura (ADR-0010 regla 7, ADV-0010-53).
+        # primera apertura (ADR-0010 regla 7, ADV-0010-53). Ya está contada en el tope.
         until = min(until, existing.until)
+    elif (granted := next((g for g in grants if g.window_id == window_id), None)) is not None:
+        # Ya se concedió y venció o salió por el tope: no se renueva (ADV-0010-53).
+        until = min(until, granted.until)
+    elif len(grants) < STATE_COLLECTION_LIMIT:
+        # Tope acumulado: lo concedido en 24 h no pasa de ``maintenance_max_s``, también
+        # para un ``window_id`` que el tope de 32 sacó del estado (V0010-04). Con 32
+        # concesiones en 24 h no se concede otra (contar de más es la dirección segura).
+        until = _cap_grant(grants, run.t, until, timedelta(seconds=run.config.maintenance_max_s))
+        if until > run.t:
+            grants = (*grants, MaintenanceGrant(window_id, run.t, until))
+    else:
+        until = run.t
     if until > run.t:
         others = (*others[-(STATE_COLLECTION_LIMIT - 1) :], MaintenanceWindow(window_id, until))
-    run.state = replace(run.state, maintenance=others)
+    run.state = replace(run.state, maintenance=others, maintenance_grants=grants)
+
+
+_DAY = timedelta(hours=24)
+
+
+def _overlap(start: datetime, until: datetime, a: datetime) -> timedelta:
+    """Lo que ``[start, until)`` cae dentro del periodo ``[a, a + 24 h)``."""
+    return max(min(until, saturating_add(a, _DAY)) - max(start, a), timedelta(0))
+
+
+def _fits(
+    grants: tuple[MaintenanceGrant, ...], t: datetime, until: datetime, limit: timedelta
+) -> bool:
+    # La suma de lo concedido en un periodo de 24 h es lineal por tramos en el inicio del
+    # periodo: su máximo está en un quiebre (un extremo de una concesión, o ese extremo
+    # menos 24 h). Solo cuentan los periodos que tocan la concesión nueva.
+    spans = [(g.start, g.until) for g in grants] + [(t, until)]
+    edges = {x for span in spans for x in span}
+    # Antes de ``START_OF_TIME`` no hay instantes: un periodo que empezaría ahí cubre lo
+    # mismo que el que empieza en ``START_OF_TIME``, así que saturar no pierde el máximo.
+    floor = saturating_sub(t, _DAY)
+    starts = {a for x in edges for a in (x, saturating_sub(x, _DAY)) if floor <= a < until}
+    return all(sum((_overlap(s, u, a) for s, u in spans), timedelta(0)) <= limit for a in starts)
+
+
+def _cap_grant(
+    grants: tuple[MaintenanceGrant, ...], t: datetime, until: datetime, limit: timedelta
+) -> datetime:
+    """El mayor ``until`` (hasta el pedido) tal que en ningún periodo de 24 h la suma de lo
+    concedido pasa de ``limit`` (SPRINT-03-PLAN §6.3, ADV-0011-07). Búsqueda binaria en
+    microsegundos: la suma crece con ``until``."""
+    if until <= t:
+        return t
+    low, high = 0, (until - t) // timedelta(microseconds=1)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if _fits(grants, t, t + timedelta(microseconds=mid), limit):
+            low = mid
+        else:
+            high = mid - 1
+    return t + timedelta(microseconds=low)
+
+
+def _recent_grants(run: _Run) -> tuple[MaintenanceGrant, ...]:
+    """Lo concedido que todavía cuenta: lo que termina después de ``t - 24 h``."""
+    horizon = saturating_sub(run.t, _DAY)
+    return tuple(g for g in run.state.maintenance_grants if g.until > horizon)
 
 
 def _config(run: _Run) -> None:
@@ -690,6 +823,18 @@ def _config(run: _Run) -> None:
 def _camera(run: _Run) -> None:
     kept = run.state.associable[-(ASSOCIABLE_LIMIT - 1) :]
     run.state = replace(run.state, associable=(*kept, run.event.event_id))
+
+
+def _tick(run: _Run) -> None:
+    """``clock.tick``: solo mueve el reloj y aplica los vencimientos (ADR-0017)."""
+
+
+def _damage(run: _Run) -> None:
+    """R-042: un evento P0 en conflicto es evidencia de daño (ADR-0017 decisión 4)."""
+    event_id = run.event.event_id
+    kept = tuple(i for i in run.state.damage_event_ids if i != event_id)
+    run.state = replace(run.state, damage_event_ids=(*kept[-(DAMAGE_LIMIT - 1) :], event_id))
+    _update_health(run, "R-042", [event_id])
 
 
 def _ignition(run: _Run) -> None:
@@ -716,6 +861,7 @@ _HANDLERS = {
     "maintenance.window_opened": _maintenance,
     "maintenance.window_closed": _maintenance,
     "config.applied": _config,
+    "clock.tick": _tick,
 }
 
 
@@ -732,16 +878,50 @@ def reduce(state: GuardianState, event: InputEvent, config: RuleConfig = DEFAULT
     handler = _HANDLERS.get(event.event_type)
     if handler is None:
         raise ValueError(f"tipo de evento desconocido: {event.event_type}")
-    if event.event_type in SIGNAL_TYPES:
+    untrusted = event.conflict and event.event_type != "panic.pressed"
+    if event.event_type in SIGNAL_TYPES or untrusted:
         # ADR-0010 regla 2: un evento de señal cambia solo la conectividad. No mueve el
         # reloj de reglas ni aplica vencimientos; los aplica el siguiente evento con su
-        # propio instante (ADV-0010-57).
+        # propio instante (ADV-0010-57). Un P0 en conflicto que no es pánico tampoco: su
+        # contenido, también su instante, no es confiable (ADV-0011-09).
         run = _Run(state, event, config)
     else:
         run = _Run(replace(state, clock=max(state.clock, event.occurred_at)), event, config)
         _expire(run)
-    handler(run)
+    if event.conflict:
+        # Un pánico en conflicto se aplica como pánico (decisión de ian, 2026-11-17); otro
+        # P0 en conflicto no es confiable y solo cuenta como daño. Seguridad antes que salud.
+        if event.event_type == "panic.pressed":
+            handler(run)
+        _damage(run)
+    else:
+        handler(run)
     return Step(run.state, tuple(run.decisions))
+
+
+def next_deadline(state: GuardianState, config: RuleConfig = DEFAULT_CONFIG) -> datetime | None:
+    """Primer instante en que un vencimiento produciría una decisión, o ``None``.
+
+    Lo usa el edge vivo para escribir un ``clock.tick`` solo cuando hace falta (ADR-0017
+    decisión 2): R-006 (``SUSPICIOUS`` cuando vence la última evidencia), R-040 (puerta
+    abierta de un sensor ``OK`` con el vehículo en marcha) y R-009 (plazo de
+    ``RECOVERY``)."""
+    due: list[datetime] = []
+    if state.security is SecurityState.SUSPICIOUS and state.evidence:
+        window = timedelta(seconds=config.evidence_window_s)
+        due.append(saturating_add(max(e.at for e in state.evidence), window))
+    if state.moving_since is not None:
+        limit = timedelta(seconds=config.door_stuck_after_s)
+        due.extend(
+            saturating_add(max(d.since, state.moving_since), limit)
+            for d in state.doors_open
+            if state.sensor(d.sensor_id) is SensorStatus.OK
+        )
+    if state.security is SecurityState.RECOVERY and state.recovery_since is not None:
+        due.append(
+            saturating_add(state.recovery_since, timedelta(seconds=config.recovery_timeout_s))
+        )
+    return min(due, default=None)
 
 
 def fold(
