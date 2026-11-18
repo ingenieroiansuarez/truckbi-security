@@ -1233,7 +1233,11 @@ class SqliteEventStore:
         """Filas del journal con ``position`` mayor que la dada, en orden de commit,
         revalidadas como ``replay`` (huella, contrato y coincidencia con su evento). La
         cadena completa se verifica al abrir y en ``replay``, no en cada lectura: la
-        proyección viva lee aquí después de cada lote."""
+        proyección viva lee aquí después de cada lote. Si la base volvió a un estado anterior
+        a su última apertura o cierre, ``JournalCorrupted`` (como ``replay``)."""
+        self._live()
+        if self._rolled_back:
+            raise JournalCorrupted(_ROLLED_BACK)
         while rows := self._rows(_SQL_JOURNAL_SINCE, (position, _READ_CHUNK)):
             for row_position, event_id, row_device, sequence, raw, digest in rows:
                 event = _decode(bytes(raw), str(digest))
@@ -1248,6 +1252,8 @@ class SqliteEventStore:
 
     def has_event(self, event_id: UUID) -> bool:
         """¿El evento ya está confirmado (journal o inbox)?"""
+        if not isinstance(event_id, UUID):
+            raise TypeError(f"event_id debe ser UUID, no {type(event_id).__name__}")
         return bool(self._rows(_SQL_HAS_EVENT, (str(event_id), str(event_id))))
 
     def is_aggregated(self, event_id: UUID) -> bool:

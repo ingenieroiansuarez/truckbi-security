@@ -330,7 +330,9 @@ def _recovery_timeout(run: _Run) -> None:
         action_id = incident.close_action_id or run.event.event_id
         closed = replace(incident, status=IncidentStatus.closed)
         run.put_incident(closed)
-        causes = _causes([action_id, run.event.event_id])
+        # La causa es el evento que venció el plazo; el ``close`` queda en
+        # ``action_event_id`` (INV-03).
+        causes = (run.event.event_id,)
         run.emit(IncidentUpdated(closed, action_id, "R-009", _version("R-009"), causes))
     run.state = replace(run.state, recovery_since=None)
     run.set_dimension(Dimension.security, SecurityState.NORMAL, "R-009", [run.event.event_id])

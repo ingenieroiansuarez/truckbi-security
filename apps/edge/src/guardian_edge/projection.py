@@ -51,7 +51,7 @@ from guardian_domain.reducer import (
     reduce,
 )
 from guardian_domain.rules import DEFAULT_CONFIG, RuleConfig
-from guardian_domain.state import GuardianState, HealthState
+from guardian_domain.state import GuardianState, HealthState, SecurityState
 from guardian_edge.reduction import to_input_event
 
 __all__ = [
@@ -218,7 +218,7 @@ def _ids(ids: Iterable[UUID]) -> list[str]:
     return [str(i) for i in dict.fromkeys(ids)][:_MAX_IDS]
 
 
-def _payload(decision: Decision) -> tuple[str, dict[str, Any]] | None:
+def _payload(decision: Decision, security: SecurityState) -> tuple[str, dict[str, Any]] | None:
     if isinstance(decision, StateChanged):
         return "security.state_changed", {
             "dimension": str(decision.dimension),
@@ -235,7 +235,11 @@ def _payload(decision: Decision) -> tuple[str, dict[str, Any]] | None:
             "kind": incident.kind,
             "severity": incident.severity,
             "status": str(incident.status),
-            "security_state": str(incident.security_state),
+            # Al abrirse, el nivel del incidente; en una actualización, el del vehículo
+            # después del paso (un cierre deja RECOVERY o NORMAL, S3B-28).
+            "security_state": str(
+                incident.security_state if isinstance(decision, IncidentOpened) else security
+            ),
             "source_event_ids": _ids(incident.source_event_ids),
         }
         if isinstance(decision, IncidentUpdated) and decision.action_event_id is not None:
@@ -251,13 +255,22 @@ def _payload(decision: Decision) -> tuple[str, dict[str, Any]] | None:
 
 
 def derived_events(
-    cause: InputEvent, step: Step, edge: EdgeIdentity, first_sequence: int
+    cause: InputEvent,
+    step: Step,
+    edge: EdgeIdentity,
+    first_sequence: int,
+    mark_id: int | None = None,
 ) -> tuple[GuardianEvent, ...]:
     """Los eventos del schema de las decisiones de ``step``, con ``event_id`` =
-    ``uuid5(NS_DERIVED, f"{cause}:{i}")`` (``i``, índice de la decisión en el paso)."""
+    ``uuid5(NS_DERIVED, f"{cause}:{i}")`` (``i``, índice de la decisión en el paso).
+
+    Un P0 en conflicto puede reusar el ``event_id`` de una fila ya reducida
+    (``event_id_reused``): sus derivados llevan además la marca,
+    ``uuid5(NS_DERIVED, f"{cause}:conflict:{mark_id}:{i}")``, y no chocan (S3B-17)."""
+    prefix = f"{cause.event_id}:" if mark_id is None else f"{cause.event_id}:conflict:{mark_id}:"
     out: list[GuardianEvent] = []
     for index, decision in enumerate(step.decisions):
-        mapped = _payload(decision)
+        mapped = _payload(decision, step.state.security)
         if mapped is None:
             continue
         event_type, payload = mapped
@@ -268,7 +281,7 @@ def derived_events(
         )
         envelope: dict[str, Any] = {
             "schema_version": EDGE_SCHEMA_VERSION,
-            "event_id": str(uuid5(NS_DERIVED, f"{cause.event_id}:{index}")),
+            "event_id": str(uuid5(NS_DERIVED, f"{prefix}{index}")),
             "tenant_id": edge.tenant_id,
             "device_id": edge.device_id,
             "vehicle_id": edge.vehicle_id,
@@ -371,7 +384,7 @@ class LiveProjection:
             step = reduce(self._committed, event, self._config)
             self._committed = step.state
             self._steps.append(step)
-            self._write(event, step)
+            self._write(event, step, mark_id)
             reduced += 1
         return reduced
 
@@ -413,9 +426,9 @@ class LiveProjection:
 
     # ---------- escritura de derivados ----------
 
-    def _write(self, cause: InputEvent, step: Step) -> None:
+    def _write(self, cause: InputEvent, step: Step, mark_id: int | None) -> None:
         events = derived_events(
-            cause, step, self._edge, self._store.next_sequence(self._edge.device_id)
+            cause, step, self._edge, self._store.next_sequence(self._edge.device_id), mark_id
         )
         missing = [e for e in events if not self._store.has_event(e.event_id)]
         if not missing:
@@ -424,13 +437,13 @@ class LiveProjection:
             # Una parte ya está (reintento tras un rechazo por espacio): se renumera lo que
             # falta para que la secuencia del edge siga sin huecos.
             missing = self._renumber(missing)
-        self._send(missing)
+        self._store_derived(missing)
 
     def _renumber(self, events: list[GuardianEvent]) -> list[GuardianEvent]:
         first = self._store.next_sequence(self._edge.device_id)
         return [e.model_copy(update={"sequence": first + n}) for n, e in enumerate(events)]
 
-    def _send(self, events: list[GuardianEvent]) -> None:
+    def _store_derived(self, events: list[GuardianEvent]) -> None:
         receipts = self._store.receive_many(events)
         self._store.process_inbox()
         refused = {r.event_id for r in receipts if r.status is ReceiptStatus.REFUSED}
@@ -442,7 +455,7 @@ class LiveProjection:
         pending = [e for e in self._unwritten if not self._store.has_event(e.event_id)]
         self._unwritten = []
         if pending:
-            self._send(self._renumber(pending))
+            self._store_derived(self._renumber(pending))
 
     # ---------- evidencia provisional ----------
 

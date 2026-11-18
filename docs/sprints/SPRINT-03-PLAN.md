@@ -196,6 +196,9 @@ Rama `feat/sprint-03-reducer-journal`. Decisiones de ian del 2026-11-18 ("arranc
 - Pánico en conflicto (R-042, nueva, dimensión `health`): un `InputEvent` con `conflict=True` de tipo P0 marca la salud `DEGRADED` con causa ese evento y lo recuerda en el estado (`damage_event_ids`, acotado). Si es `panic.pressed`, además aplica R-001 como un pánico normal. Otro tipo P0 en conflicto solo aplica R-042 (su contenido no es confiable). La salud no vuelve a `HEALTHY` mientras `damage_event_ids` no esté vacío (R-041 la deja `DEGRADED`); nada lo vacía en este sprint.
 - Ventanas de mantenimiento con tope acumulado (ADV-0010-53, V0010-04): en cualquier periodo de 24 h, la suma de lo concedido a ventanas (`until − apertura`, recortado al periodo) no pasa de `maintenance_max_s`. Una apertura que no cabe se concede recortada, o no se concede si no queda nada. Un `window_id` ya concedido no se vuelve a conceder mientras su concesión cuente (también si venció o el tope de 32 lo sacó del estado): solo puede acortarse. Con 32 concesiones en las últimas 24 h no se concede otra. La ventana del contexto inicial también cuenta. Cerrar una ventana antes no devuelve lo concedido.
 - Tope de puertas abiertas (V2-0010-03): con `doors_open` lleno sale la puerta más vieja, como en el PR A, y la salud queda `DEGRADED` por R-043 (nueva, `health`: tope de puertas) con causa el `door.opened` que lo llenó, mientras `doors_open` siga lleno. Así un atacante con identificadores inventados no oculta una puerta pegada sin dejar rastro. Una puerta que sale por el tope y vuelve sigue entrando con `since` nuevo: V2-0010-03 queda abierto para ian, con R-043 como señal.
+  Una puerta STUCK sigue en `doors_open` (como en el PR A; V3-0010-02 lo fija). R-043 es la señal del tope, no un rechazo: la puerta que llega con el tope lleno entra y sale la más vieja.
+- Eventos de enlace fuera de orden: la reducción va en orden de commit (6.5), así que un `connectivity.*` que llega tarde puede ser más viejo que el último aplicado del mismo enlace. El reducer recuerda el `occurred_at` del último evento aplicado de cada enlace (`link_seen`, acotado) e ignora uno más viejo: no cambia nada ni produce decisión. En S11 el `cellular_lost` de t=10 llega después del `restored` de t=12 y no degrada la conectividad.
+- El cierre por plazo de R-009 tiene como causa solo el evento que venció el plazo (un `clock.tick` o cualquier otro); el `close` del operador sigue en `action_event_id` y en `close_action_id` (INV-03).
 
 ### 6.4 Store (`guardian_adapters.sqlite_store`)
 
@@ -230,6 +233,8 @@ Rama `feat/sprint-03-reducer-journal`. Decisiones de ian del 2026-11-18 ("arranc
 
 - La entrega pasa por `LiveProjection`: después de cada lote persistido, `catch_up`; en el reloj virtual, `tick` en cada instante de un plazo pendiente.
 - El replay reduce `reduction_stream(store)` en un store nuevo. `RunReport` agrega `live_state_hash` y `live_health`; `deterministic` exige además `live_state_hash` igual a los `state_hashes` de replay.
+- `RunReport.journal` es el journal reproducido completo: incluye los derivados y los tics del edge (dispositivo propio, `sim-edge-01`). Lo entregado por las fuentes es la parte de entrada del journal.
+- Un tic sale en el plazo exacto, no en el evento siguiente: en S10 la puerta se declara pegada en t=130 (10 + 120), no en t=140. Los escenarios fijan la hora del tic. Después del último evento del escenario no se escriben tics.
 - S11 y S12 con el estado vivo igual al de replay; L4: `kill -9` entre el commit de un evento y sus derivados (y en medio de `catch_up`) deja, al reiniciar, el mismo estado y sin derivados repetidos ni perdidos.
 
 ### 6.8 Tests que se esperan del especificador
