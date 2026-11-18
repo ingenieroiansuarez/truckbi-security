@@ -6,7 +6,9 @@ Fuente: SPRINT-03-PLAN §6.5 y §6.6 y ADR-0017:
 - `EdgeIdentity(tenant_id, vehicle_id, device_id, boot_id)`: identidad de los derivados
   (`source: edge`).
 - `reduction_stream(store)`: filas del journal en orden de `position`; cada marca de conflicto
-  justo después de la fila `after_position`; al final, un `InputEvent` sintético por sensor de
+  justo después de la fila `reduce_after` (cuarta pasada: §6.4 y ADR-0017 decisión 1; §6.5
+  todavía dice `after_position`, AMBIGÜEDAD S3B-43); una marca con `reduce_after = None`
+  todavía no se reduce; al final, un `InputEvent` sintético por sensor de
   las ventanas de inundación abiertas de `tamper.detected` (`event_id` determinista,
   `occurred_at = started_at`); se saltan los derivados y los eventos de otra identidad de
   vehículo (como `reduce_journal`).
@@ -22,9 +24,18 @@ Fuente: SPRINT-03-PLAN §6.5 y §6.6 y ADR-0017:
   `incident.updated`, `security_state` es el nivel del vehículo en esa decisión; un cierre
   sale con RECOVERY o NORMAL aunque un pánico del mismo paso lleve después a INCIDENT.
   `causation_id = cause`, `correlation_id` el `incident_id` en los de incidente y `null` en
-  los demás, `occurred_at` el reloj de reglas tras el paso, `sequence =
-  store.next_sequence(edge.device_id)`, `clock_uncertainty_ms = 0`. Se escriben juntos por
-  paso; si el primero ya está (`has_event`), el paso se salta.
+  los demás, `occurred_at` el reloj de reglas tras el paso, `clock_uncertainty_ms = 0`.
+  Cuarta pasada: `sequence` es la siguiente de lo que el edge escribió (sin otras fuentes,
+  `store.next_sequence(edge.device_id)`; una ocupada se salta); se escriben juntos los que
+  faltan de cada paso; uno ya está si la fila con su `event_id` es ese mismo derivado; si
+  es otro evento se prueba `uuid5(NS_DERIVED, f"{id}:{k}")` (hasta 8) y `reasons` da
+  `derived_id_taken` (`DEGRADED`) o `derived_id_exhausted` (`FAULT`).
+- `steps` guarda los últimos `STEPS_KEPT` = 256; `health` es el peor entre `state.health`,
+  `store_health` y `reasons`; `tick` da `False` si el store rechaza el tic y su `event_id`
+  es `uuid5(NS_TICK, f"{device}:{boot}:{sequence}")` o el siguiente candidato; con la base
+  vuelta atrás la proyección sigue reduciendo y la salud es `FAULT`.
+- `flood_evidence(store, owner)`: solo las ventanas cuyo primer evento agregado es del
+  vehículo (`FloodWindow.vehicle`).
 - `store_health(store) -> (HealthState, motivos)`: `DEGRADED` por `quarantine`, `p0_damaged`,
   `budget`; `FAULT` por `rolled_back`; si no, `HEALTHY`. No entra en `state_hash`.
 - INV-01: la proyección no tiene puerto de salida.
@@ -331,14 +342,17 @@ def test_stream_places_each_conflict_mark_after_its_row(lk: SimpleNamespace, sto
     store.receive(late_panic)
     lk.deliver(store, third)
     stream = list(lk.projection.reduction_stream(store))
+    # Cuarta pasada (§6.4, ADV-0011-01; AMBIGÜEDAD S3B-43): la marca va después de
+    # `reduce_after`, la última fila que llegó antes que ella. `early_panic` se registró
+    # con `first` todavía en el inbox: va después de `first`, no antes de toda fila.
     assert [e.event_id for e in stream] == [
-        early_panic.event_id,  # after_position 0: antes de toda fila
         first.event_id,
+        early_panic.event_id,  # reduce_after = position de `first`
         second.event_id,
-        late_panic.event_id,  # justo después de `second`, antes de `third`
+        late_panic.event_id,  # inbox vacío: reduce_after = after_position = `second`
         third.event_id,
     ]
-    assert [e.conflict for e in stream] == [True, False, False, True, False]
+    assert [e.conflict for e in stream] == [False, True, False, True, False]
     assert stream[3].event_type == "panic.pressed"
     assert dict(stream[3].payload)["input_id"] == "panic-b"
 

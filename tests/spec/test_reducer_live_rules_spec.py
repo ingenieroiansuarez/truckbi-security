@@ -11,6 +11,11 @@ Fuente: SPRINT-03-PLAN §6.3:
 - Mantenimiento: en cualquier periodo de 24 h la suma de lo concedido (`until - apertura`,
   recortado al periodo) no pasa de `maintenance_max_s`; una apertura que no cabe se concede
   recortada o no se concede; vale también para un `window_id` que el tope de 32 sacó.
+- Cuarta pasada (plan después de PR-0011): el tope de mantenimiento se mide en cada periodo
+  de 24 h que toca la concesión (ADV-0011-07); `LINK_REORDER_WINDOW` (5 min) para eventos
+  de enlace fuera de orden (ADV-0011-06, -54); un P0 en conflicto que no es pánico no mueve
+  el reloj de reglas (ADV-0011-09); un incidente nuevo no reusa un `incident_id` recordado
+  (ADV-0011-57).
 - Puertas (plan vigente, b3cd985): con `doors_open` lleno sale la puerta más vieja, como en
   el PR A, la que llega entra y la salud queda `DEGRADED` por R-043 (causa el `door.opened`
   que lo llenó) mientras siga lleno. Una puerta `STUCK` sigue en `doors_open` (V3-0010-02,
@@ -37,6 +42,7 @@ from guardian_domain.reducer import IncidentOpened, IncidentUpdated, StateChange
 from guardian_domain.rules import RuleConfig
 from guardian_domain.state import (
     STATE_COLLECTION_LIMIT,
+    ConnectivityState,
     Dimension,
     HealthState,
     SecurityState,
@@ -775,3 +781,228 @@ def test_maintenance_early_close_ends_the_window(rk: SimpleNamespace) -> None:
         feed.ev("maintenance.window_closed", HOUR, window_id=str(rk.session_uuid(1))),
     ]
     assert _door_security(rk, events, feed, 1.5 * HOUR) == AL
+
+
+# ---------------------------------------------------------------------------
+# Cuarta pasada (§6.3 después de la revisión adversarial)
+# ---------------------------------------------------------------------------
+
+
+def test_maintenance_daily_12h_window_at_the_same_hour_fits(rk: SimpleNamespace) -> None:
+    """ADV-0011-07: el tope se mide en cada periodo de 24 h que toca la concesión nueva, no
+    sumando las 24 h hacia atrás más la concesión hacia adelante. Una ventana diaria de 12 h
+    a la misma hora cabe en todo periodo de 24 h."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 12 * HOUR, 1), _window(rk, feed, 24 * HOUR, 12 * HOUR, 2)]
+    assert _door_security(rk, events, feed, 24 * HOUR + 10) == N
+    assert _door_security(rk, events, feed, 36 * HOUR - 10) == N
+    assert _door_security(rk, events, feed, 36 * HOUR + 10) == AL
+
+
+def test_maintenance_daily_window_three_days_in_a_row(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [_window(rk, feed, d * 24 * HOUR, 12 * HOUR, 10 + d) for d in range(3)]
+    assert _door_security(rk, events, feed, 48 * HOUR + 11 * HOUR) == N
+    assert _door_security(rk, events, feed, 48 * HOUR + 13 * HOUR) == AL
+
+
+def test_maintenance_12h_window_one_hour_early_does_not_fit(rk: SimpleNamespace) -> None:
+    """Control del anterior: a las 23 h, el periodo [0 h, 24 h] ya tiene 12 h y la ventana
+    nueva le sumaría su primera hora; recortarla no la hace caber (empieza a las 23 h), así
+    que no se concede."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 12 * HOUR, 1), _window(rk, feed, 23 * HOUR, 12 * HOUR, 2)]
+    assert _door_security(rk, events, feed, 23 * HOUR + 600) == AL
+
+
+def test_maintenance_window_fits_when_every_period_has_room(rk: SimpleNamespace) -> None:
+    """4 h a las 0 h y otra de 12 h a las 20 h. Todo periodo de 24 h que toca la nueva suma
+    a lo sumo 8 h de las dos, así que se concede entera hasta las 32 h. Sumando las 24 h
+    hacia atrás (4 h) más las 12 h hacia adelante se recortaría a 8 h (antes de
+    ADV-0011-07)."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 4 * HOUR, 1), _window(rk, feed, 20 * HOUR, 12 * HOUR, 2)]
+    assert _door_security(rk, events, feed, 31 * HOUR) == N
+    assert _door_security(rk, events, feed, 32 * HOUR + 10) == AL
+
+
+def _lost(feed: Any, link: str, t: float) -> Any:
+    kind = "connectivity.cellular_lost" if link == "cellular" else "connectivity.gnss_lost"
+    return feed.ev(kind, t, link=link, signal_dbm=None)
+
+
+def _restored(feed: Any, link: str, t: float) -> Any:
+    return feed.ev("connectivity.restored", t, link=link, signal_dbm=-90)
+
+
+def test_link_reorder_window_is_five_minutes() -> None:
+    """§6.3: `LINK_REORDER_WINDOW` (5 min). AMBIGÜEDAD S3B-53: el plan no nombra el módulo;
+    se importa de `guardian_domain.reducer`."""
+    from datetime import timedelta
+
+    from guardian_domain.reducer import LINK_REORDER_WINDOW
+
+    assert timedelta(minutes=5) == LINK_REORDER_WINDOW
+
+
+@pytest.mark.parametrize("older_by", [1, 60, 299])
+def test_link_event_older_inside_the_window_is_ignored(rk: SimpleNamespace, older_by: int) -> None:
+    """S11: un `cellular_lost` que llega tarde, más viejo que el `restored` ya aplicado
+    hasta por 5 min, no cambia nada ni produce decisión."""
+    feed = rk.feed()
+    t = 1000
+    events = [_lost(feed, "cellular", t - 400), _restored(feed, "cellular", t)]
+    events.append(_lost(feed, "cellular", t - older_by))
+    final, steps = rk.run(events)
+    assert final.connectivity == ConnectivityState.ONLINE
+    assert steps[-1].decisions == ()
+
+
+@pytest.mark.parametrize("older_by", [301, 3600, 86_400])
+def test_link_event_older_than_the_window_is_applied(rk: SimpleNamespace, older_by: int) -> None:
+    """ADV-0011-06, -54: uno más viejo que `LINK_REORDER_WINDOW` se aplica en orden de
+    llegada."""
+    feed = rk.feed()
+    t = 100_000
+    events = [_lost(feed, "cellular", 10), _restored(feed, "cellular", t)]
+    events.append(_lost(feed, "cellular", t - older_by))
+    final, steps = rk.run(events)
+    assert final.connectivity == ConnectivityState.DEGRADED
+    (change,) = rk.of(steps[-1].decisions, StateChanged)
+    assert (change.dimension, change.rule_id) == (Dimension.connectivity, "R-020")
+    assert change.cause_event_ids == (events[-1].event_id,)
+
+
+def test_future_dated_link_event_does_not_freeze_the_link(rk: SimpleNamespace) -> None:
+    """ADV-0011-54: un `restored` fechado un día en el futuro no deja ciego al enlace: un
+    `cellular_lost` real (más viejo que eso por más de 5 min) se aplica."""
+    feed = rk.feed()
+    events = [_lost(feed, "cellular", 10), _restored(feed, "cellular", 86_400)]
+    events.append(_lost(feed, "cellular", 20))
+    final, _ = rk.run(events)
+    assert final.connectivity == ConnectivityState.DEGRADED
+    # Ningún evento de señal toca la seguridad (INV-02).
+    assert final.security == N
+
+
+def test_link_reorder_is_per_link(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [_restored(feed, "cellular", 1000), _lost(feed, "gnss", 990)]
+    final, steps = rk.run(events)
+    assert final.connectivity == ConnectivityState.DEGRADED
+    assert rk.of(steps[-1].decisions, StateChanged)
+
+
+@pytest.mark.parametrize("event_type", ["tamper.detected", "identity.failed", "config.applied"])
+def test_other_p0_in_conflict_does_not_move_the_rule_clock(
+    rk: SimpleNamespace, event_type: str
+) -> None:
+    """ADV-0011-09: un P0 en conflicto que no es pánico no mueve el reloj de reglas ni
+    aplica vencimientos. En `SUSPICIOUS` (vence a los 700 s), uno a los 5000 s no baja a
+    `NORMAL`, el plazo sigue igual y un evento normal a los 200 s tampoco vence nada."""
+    from guardian_domain.reducer import next_deadline
+
+    feed = rk.feed()
+    tamper = feed.ev("tamper.detected", 100, sensor_id="tamper-a")
+    suspicious, _ = rk.run([tamper])
+    assert suspicious.security == SU
+    deadline = next_deadline(suspicious)
+    assert deadline == rk.at(700)
+    late = _conflict(feed.ev(event_type, 5000))
+    step = rk.reducer.reduce(suspicious, late)
+    _assert_only_r042(rk, step, suspicious, late)
+    assert next_deadline(step.state) == deadline
+    after = rk.reducer.reduce(step.state, feed.ev("ignition.changed", 200))
+    assert after.state.security == SU
+    assert rk.of(after.decisions, StateChanged) == []
+    # Control: un evento normal a los 5000 s sí vence la evidencia.
+    plain = rk.reducer.reduce(suspicious, feed.ev("ignition.changed", 5000))
+    assert plain.state.security == N
+
+
+def test_panic_in_conflict_moves_the_clock_like_any_panic(rk: SimpleNamespace) -> None:
+    """§6.3: un pánico en conflicto sí mueve el reloj, como cualquier pánico: sus
+    transiciones de seguridad son las de un pánico normal en el mismo instante."""
+    feed = rk.feed()
+    suspicious, _ = rk.run([feed.ev("tamper.detected", 100, sensor_id="tamper-a")])
+    panic = feed.ev("panic.pressed", 5000)
+    normal = rk.reducer.reduce(suspicious, panic)
+    conflicted = rk.reducer.reduce(suspicious, _conflict(panic))
+
+    def security(step: Any) -> list[tuple[Any, ...]]:
+        return [
+            (d.from_state, d.to_state, d.rule_id)
+            for d in rk.of(step.decisions, StateChanged)
+            if d.dimension == Dimension.security
+        ]
+
+    assert security(conflicted) == security(normal)
+    assert conflicted.state.security == IN
+
+
+def _closed_panic(rk: SimpleNamespace) -> tuple[Any, Any, Any]:
+    """Un pánico abierto, cerrado por el operador y cerrado por R-009: el `incident_id`
+    queda en `closed_ids`."""
+    feed = rk.feed()
+    panic = feed.ev("panic.pressed", 10)
+    _, steps = rk.run([panic])
+    (incident,) = rk.opened(steps)
+    events = [panic, feed.close(20, incident.incident_id), feed.ev("ignition.changed", 2000)]
+    final, _ = rk.run(events)
+    assert final.security == N
+    assert final.incidents == ()
+    return final, panic, incident
+
+
+def test_new_incident_does_not_reuse_a_closed_incident_id(rk: SimpleNamespace) -> None:
+    """ADV-0011-57: un pánico en conflicto `event_id_reused` con el `event_id` del pánico
+    ya cerrado abre un incidente nuevo con otro `incident_id`: `uuid5(evento:regla:k)` con
+    el primer `k` libre. AMBIGÜEDAD S3B-48: el plan no dice si `k` empieza en 0 o en 1."""
+    from datetime import timedelta
+    from uuid import uuid5
+
+    final, panic, incident = _closed_panic(rk)
+    ns = rk.reducer.INCIDENT_NAMESPACE
+    assert incident.incident_id == uuid5(ns, f"{panic.event_id}:R-001")
+    again = dataclasses.replace(
+        panic, conflict=True, occurred_at=panic.occurred_at + timedelta(hours=1)
+    )
+    step = rk.reducer.reduce(final, again)
+    assert step.state.security == IN
+    (opened,) = rk.of(step.decisions, IncidentOpened)
+    new_id = opened.incident.incident_id
+    assert new_id != incident.incident_id
+    assert new_id in {uuid5(ns, f"{panic.event_id}:R-001:{k}") for k in (0, 1)}
+    assert [i.incident_id for i in step.state.incidents] == [new_id]
+    # Un `close` del incidente viejo sigue rechazado: no se confunde con el nuevo.
+    close = rk.feed(1).close(3 * HOUR, incident.incident_id)
+    rejected = rk.reducer.reduce(step.state, close)
+    assert [r.reason for r in rk.of(rejected.decisions, rk.reducer.ActionRejected)] == [
+        "incident_not_open"
+    ]
+
+
+def test_second_reuse_takes_the_next_free_k(rk: SimpleNamespace) -> None:
+    """Dos reusos seguidos del mismo `event_id` dan tres `incident_id` distintos."""
+    from datetime import timedelta
+
+    final, panic, incident = _closed_panic(rk)
+    feed = rk.feed(2)
+    first = dataclasses.replace(
+        panic, conflict=True, occurred_at=panic.occurred_at + timedelta(hours=1)
+    )
+    state = rk.reducer.reduce(final, first).state
+    (open_one,) = state.incidents
+    for event in (
+        feed.close(2 * HOUR, open_one.incident_id),
+        feed.ev("ignition.changed", 2 * HOUR + 1900),
+    ):
+        state = rk.reducer.reduce(state, event).state
+    assert state.incidents == ()
+    second = dataclasses.replace(
+        panic, conflict=True, occurred_at=panic.occurred_at + timedelta(hours=4)
+    )
+    step = rk.reducer.reduce(state, second)
+    (opened,) = rk.of(step.decisions, IncidentOpened)
+    ids = {incident.incident_id, open_one.incident_id, opened.incident.incident_id}
+    assert len(ids) == 3
