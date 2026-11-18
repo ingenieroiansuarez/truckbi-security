@@ -88,6 +88,8 @@ _ID_ATTEMPTS = 8
 _SEQUENCE_ATTEMPTS = 64
 # Pasos que la proyección guarda (los últimos): el replay da todos (ADV-0011-58).
 STEPS_KEPT = 256
+# Derivados pendientes que un ``catch_up`` junta antes de escribirlos (V2-0011-04).
+PENDING_LIMIT = 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -442,8 +444,11 @@ class LiveProjection:
         # edge (ADV-0011-03, -51).
         self._sequence = 0
         self._reasons: set[str] = set()
+        self._initial = initial
         # Reinicio: reduce todo lo que ya hay y escribe solo los derivados que faltan.
+        self._restarting = True
         self.catch_up()
+        self._restarting = False
 
     # ---------- lectura ----------
 
@@ -493,8 +498,22 @@ class LiveProjection:
 
     def catch_up(self) -> int:
         """Reduce lo nuevo del orden de reducción y escribe sus derivados. Devuelve
-        cuántos eventos redujo."""
+        cuántos eventos redujo.
+
+        Si algo lanza a mitad de camino (un error del store), el estado, el cursor y los
+        pasos vuelven a como estaban: el siguiente ``catch_up`` reduce el tramo de nuevo y
+        escribe sus derivados, sin perderlos (V2-0011-03)."""
         self._retry_unwritten()
+        committed, position, steps = self._committed, self._cursor.position, list(self._steps)
+        marks = set(self._cursor.marks)
+        try:
+            return self._reduce_new()
+        except BaseException:
+            self._committed, self._cursor.position, self._cursor.marks = committed, position, marks
+            self._steps = deque(steps, maxlen=STEPS_KEPT)
+            raise
+
+    def _reduce_new(self) -> int:
         # Primero la última posición y después las marcas: una marca registrada después va
         # detrás de todo lo que se lee ahora, también en el replay (ADV-0011-56).
         last = self._store.last_position()
@@ -507,10 +526,13 @@ class LiveProjection:
         ]
         entries = self._bounded(_journal(self._store, self._cursor.position), last)
         reduced = 0
-        # Los derivados que faltan se escriben al final: así ``_sequence`` ya pasó por todos
-        # los derivados y tics propios del tramo (al reiniciar, los de pasos posteriores a
-        # uno que quedó sin escribir), y no choca con ellos (V0011-01).
+        # Los derivados que faltan se escriben en tandas de hasta ``PENDING_LIMIT``. Al
+        # reiniciar se juntan hasta el final: así ``_sequence`` ya pasó por todos los
+        # derivados y tics propios (los de pasos posteriores a uno que quedó sin escribir) y
+        # no choca con ellos (V0011-01). Si al reiniciar faltan más, la primera pasada solo
+        # reconoce lo propio y una segunda escribe en tandas (V2-0011-04).
         pending: list[GuardianEvent] = []
+        overflow = False
         for position, mark_id, event in _ordered(entries, marks, self._edge.vehicle):
             if position is not None:
                 self._cursor.position = position
@@ -521,8 +543,22 @@ class LiveProjection:
             step = reduce(self._committed, event, self._config)
             self._committed = step.state
             self._steps.append(step)
-            pending.extend(self._derived(event, step, mark_id))
+            derived = self._derived(event, step, mark_id)
             reduced += 1
+            if overflow:
+                continue
+            pending.extend(derived)
+            if len(pending) >= PENDING_LIMIT:
+                if self._restarting:
+                    overflow, pending = True, []
+                else:
+                    self._store_derived(pending)
+                    pending = []
+        if overflow:
+            self._committed, self._cursor = self._initial, _Cursor()
+            self._steps.clear()
+            self._restarting = False
+            return self._reduce_new()
         self._store_derived(pending)
         return reduced
 

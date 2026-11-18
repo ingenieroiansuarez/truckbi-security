@@ -265,13 +265,6 @@ def test_v2_0011_02_parked_clock_lag_lets_a_late_restored_hide_a_loss() -> None:
 # ---------------------------------------------------------------- V2-0011-03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V2-0011-03: los derivados se juntan en memoria y se escriben al final del "
-    "catch_up; un error del store a mitad del recorrido descarta los de los pasos ya "
-    "reducidos (el cursor y el estado ya avanzaron), sin unwritten ni motivo de salud: el "
-    "incident.created de un pánico no llega al journal hasta un reinicio (con 42f838f sí)",
-)
 def test_v2_0011_03_store_error_mid_catch_up_loses_earlier_derived(
     store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -339,12 +332,6 @@ def _restart_peak(tmp_path: Path, count: int) -> tuple[int, int]:
         return peak, len(_edge_rows(s))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V2-0011-04: el arranque junta todos los derivados que faltan en una lista y los "
-    "escribe en una sola transacción; el pico de memoria crece unos 5 KB por derivado "
-    "pendiente (con 42f838f era plano)",
-)
 def test_v2_0011_04_restart_peak_memory_grows_with_missing_derived(tmp_path: Path) -> None:
     # Más de ``STEPS_KEPT`` pasos en los dos: los pasos retenidos y las cachés ya llenaron
     # su tope (con 42f838f, 500 y 1500 entradas dan casi el mismo pico).

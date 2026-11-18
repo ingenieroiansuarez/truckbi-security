@@ -511,3 +511,72 @@ def test_catch_up_stops_at_the_position_it_read_first(
     assert live.catch_up() == 1
     monkeypatch.undo()
     assert live.catch_up() == 1
+
+
+def test_an_error_mid_catch_up_rolls_back_and_the_next_one_writes_everything(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V2-0011-03: los derivados del tramo no se pierden si algo lanza a mitad de camino.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    before = (live.committed_state, live.steps)
+    _put(store, _tamper(0, eid=1), make_event(1, eid=2, event_type="panic.pressed", payload=PANIC))
+    real = SqliteEventStore.event_json
+    calls = iter(range(1000))
+
+    def flaky(self: SqliteEventStore, event_id: UUID) -> dict[str, Any] | None:
+        if next(calls) == 1:
+            raise RuntimeError("E/S")
+        return real(self, event_id)
+
+    monkeypatch.setattr(SqliteEventStore, "event_json", flaky)
+    with pytest.raises(RuntimeError, match="E/S"):
+        live.catch_up()
+    assert (live.committed_state, live.steps) == before
+    assert _edge_rows(store) == []
+    assert live.catch_up() == 2
+    kinds = {e.event_type for e in _edge_rows(store)}
+    assert {"security.state_changed", "incident.created"} <= kinds
+
+
+def test_live_derived_are_written_in_batches(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V2-0011-04: en vivo, una tanda llena se escribe sin esperar al final.
+    monkeypatch.setattr(projection, "PENDING_LIMIT", 1)
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(0, eid=1), make_event(1, eid=2, event_type="panic.pressed", payload=PANIC))
+    written: list[int] = []
+    real = SqliteEventStore.receive_many
+
+    def spy(self: SqliteEventStore, events: list[GuardianEvent]) -> Any:
+        written.append(len(events))
+        return real(self, events)
+
+    monkeypatch.setattr(SqliteEventStore, "receive_many", spy)
+    live.catch_up()
+    assert len(written) >= 2
+    assert max(written) <= 2  # una tanda llena más lo que agregó el último paso
+
+
+def test_a_restart_missing_many_derived_reduces_twice_and_writes_once(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V2-0011-04: al reiniciar, si faltan más de PENDING_LIMIT, la primera pasada solo
+    # reconoce lo propio y la segunda escribe en tandas, sin chocar con lo propio.
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _put(
+            store,
+            _tamper(0, eid=1),
+            make_event(1, eid=2, event_type="panic.pressed", payload=PANIC),
+        )
+    monkeypatch.setattr(projection, "PENDING_LIMIT", 1)
+    with SqliteEventStore.open(db, boot_id=OTHER_BOOT) as store:
+        live = LiveProjection(store, initial=_initial(), edge=EDGE)
+        rows = _edge_rows(store)
+        assert live.reasons == ()
+        assert len(rows) == len({e.event_id for e in rows})
+        assert [e.sequence for e in rows] == list(range(len(rows)))
+        assert len(live.steps) == 2
+        again = LiveProjection(store, initial=_initial(), edge=EDGE)
+        assert _edge_rows(store) == rows
+        assert again.committed_state == live.committed_state
