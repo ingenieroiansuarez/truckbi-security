@@ -47,6 +47,7 @@ from guardian_domain.state import (
     SensorStatus,
     require_utc,
     saturating_add,
+    saturating_sub,
 )
 
 __all__ = [
@@ -781,7 +782,10 @@ def _fits(
     # menos 24 h). Solo cuentan los periodos que tocan la concesión nueva.
     spans = [(g.start, g.until) for g in grants] + [(t, until)]
     edges = {x for span in spans for x in span}
-    starts = {a for x in edges for a in (x, x - _DAY) if t - _DAY <= a < until}
+    # Antes de ``START_OF_TIME`` no hay instantes: un periodo que empezaría ahí cubre lo
+    # mismo que el que empieza en ``START_OF_TIME``, así que saturar no pierde el máximo.
+    floor = saturating_sub(t, _DAY)
+    starts = {a for x in edges for a in (x, saturating_sub(x, _DAY)) if floor <= a < until}
     return all(sum((_overlap(s, u, a) for s, u in spans), timedelta(0)) <= limit for a in starts)
 
 
@@ -805,7 +809,7 @@ def _cap_grant(
 
 def _recent_grants(run: _Run) -> tuple[MaintenanceGrant, ...]:
     """Lo concedido que todavía cuenta: lo que termina después de ``t - 24 h``."""
-    horizon = run.t - _DAY
+    horizon = saturating_sub(run.t, _DAY)
     return tuple(g for g in run.state.maintenance_grants if g.until > horizon)
 
 

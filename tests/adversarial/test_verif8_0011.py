@@ -293,14 +293,6 @@ def _window_opened(at: datetime, expires: str) -> InputEvent:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V8-0011-01: queda aritmética de fechas sin saturar en el reducer. Con el reloj "
-    "de reglas antes de 0001-01-02, _recent_grants (reducer.py:808, run.t - _DAY) y _fits "
-    "(:784, x - _DAY y t - _DAY) lanzan OverflowError al reducir un "
-    "maintenance.window_opened; es el mismo tipo de desborde que corrigió be1aec4 en "
-    "_credible_link, en otra regla. No es una regresión de be1aec4",
-)
 def test_v8_0011_01_maintenance_near_year_1_does_not_overflow() -> None:
     state = _initial(_Y1)
     try:

@@ -959,3 +959,44 @@ def test_link_events_near_the_datetime_bounds_do_not_overflow() -> None:
         at(late - timedelta(hours=1), "connectivity.gnss_lost"),
     )
     assert s.state.lost_links == ()
+
+
+def test_saturating_sub_floors_at_start_of_time() -> None:
+    from guardian_domain.state import START_OF_TIME, saturating_sub
+
+    assert saturating_sub(T0, timedelta(seconds=1)) == T0 - timedelta(seconds=1)
+    assert saturating_sub(START_OF_TIME, timedelta(seconds=1)) == START_OF_TIME
+
+
+def test_maintenance_cap_near_year_1_does_not_overflow() -> None:
+    # V8-0011-01: el tope acumulado de mantenimiento resta 24 h al reloj de reglas.
+    from datetime import datetime as dt
+
+    from guardian_domain.state import START_OF_TIME
+
+    def opened(n: int, when: datetime, expires: str) -> InputEvent:
+        payload = {
+            "window_id": f"00000000-0000-4000-8000-0000000{n:05d}",
+            "authorized_by": "opr-" + "f" * 32,
+            "expires_at": expires,
+            "reason": "repair",
+        }
+        return InputEvent(
+            UUID(int=next(_ids)), "maintenance.window_opened", n, when, "simulation", payload
+        )
+
+    y1 = dt(1, 1, 1, tzinfo=UTC)
+    s = GuardianState.initial(
+        security=SecurityState.NORMAL,
+        connectivity=ConnectivityState.ONLINE,
+        power=PowerState.MAIN,
+        health=HealthState.HEALTHY,
+        context=Context(parked=True, maintenance_window=False, driver_authenticated=False),
+        at=START_OF_TIME,
+    )
+    s = run(s, opened(1, y1 + timedelta(hours=1), "0001-01-01T09:00:00Z")).state
+    s = run(s, opened(2, y1 + timedelta(hours=10), "0001-01-01T20:00:00Z")).state
+    total = sum((g.until - g.start for g in s.maintenance_grants), timedelta(0))
+    # La primera ya venció; la segunda se recorta a lo que queda del tope de 12 h en 24 h.
+    assert [w.until for w in s.maintenance] == [y1 + timedelta(hours=14)]
+    assert total == timedelta(hours=12)

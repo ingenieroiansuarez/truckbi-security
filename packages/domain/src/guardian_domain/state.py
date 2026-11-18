@@ -39,6 +39,7 @@ __all__ = [
     "SensorStatus",
     "require_utc",
     "saturating_add",
+    "saturating_sub",
     "state_hash",
 ]
 
@@ -57,6 +58,8 @@ STATE_COLLECTION_LIMIT = 32
 DAMAGE_LIMIT = 64
 # El instante más tardío representable: una suma que lo pasa se satura (ADV-0010-51).
 END_OF_TIME = datetime.max.replace(tzinfo=UTC)
+# El instante más temprano representable: una resta que lo pasa se satura (V8-0011-01).
+START_OF_TIME = datetime.min.replace(tzinfo=UTC)
 
 
 class SecurityState(StrEnum):
@@ -123,6 +126,15 @@ def saturating_add(at: datetime, delta: timedelta) -> datetime:
         return at + delta
     except OverflowError:
         return END_OF_TIME
+
+
+def saturating_sub(at: datetime, delta: timedelta) -> datetime:
+    """``at - delta`` sin ``OverflowError``: el reloj de reglas del año 1 no detiene el
+    reducer (V8-0011-01). Ningún periodo empieza antes de ``START_OF_TIME``."""
+    try:
+        return at - delta
+    except OverflowError:
+        return START_OF_TIME
 
 
 def require_utc(value: datetime, name: str) -> None:
