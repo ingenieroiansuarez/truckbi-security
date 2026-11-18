@@ -497,3 +497,17 @@ def test_derived_left_by_taken_sequences_stay_unwritten(
     live.catch_up()
     assert live.unwritten == 0
     assert _edge_rows(store)[-1].event_type == "security.state_changed"
+
+
+def test_catch_up_stops_at_the_position_it_read_first(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ADV-0011-56: una fila que entró después de leer ``last_position`` queda para el
+    # siguiente ``catch_up``.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    first = store.last_position()
+    _put(store, _tamper(0, eid=1), make_event(1, eid=2, **_QUIET))
+    monkeypatch.setattr(SqliteEventStore, "last_position", lambda self: first + 1)
+    assert live.catch_up() == 1
+    monkeypatch.undo()
+    assert live.catch_up() == 1
