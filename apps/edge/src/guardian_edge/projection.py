@@ -254,6 +254,38 @@ def _payload(decision: Decision, security: SecurityState) -> tuple[str, dict[str
     return None  # ``ActionRejected`` no tiene tipo en el schema: queda solo en ``steps``.
 
 
+_RESOLVED = (SecurityState.RECOVERY, SecurityState.NORMAL)
+
+
+def _security_at_each(step: Step) -> list[SecurityState]:
+    """Nivel de seguridad del vehículo en cada decisión del paso.
+
+    Se recorre el paso con las transiciones de seguridad. Un cierre (``closed``) se informa
+    con el nivel al que sale el vehículo: el de la próxima transición del paso si es
+    RECOVERY o NORMAL, o RECOVERY. Así un cierre por R-009 seguido de un pánico en el
+    mismo paso no se escribe con ``INCIDENT``, que el schema prohíbe (F-1)."""
+    changes = [
+        (n, d)
+        for n, d in enumerate(step.decisions)
+        if isinstance(d, StateChanged) and d.dimension == "security"
+    ]
+    current = SecurityState(changes[0][1].from_state) if changes else step.state.security
+    levels: list[SecurityState] = []
+    for index, decision in enumerate(step.decisions):
+        if isinstance(decision, StateChanged) and decision.dimension == "security":
+            current = SecurityState(decision.to_state)
+        level = current
+        if (
+            isinstance(decision, IncidentUpdated)
+            and str(decision.incident.status) == "closed"
+            and level not in _RESOLVED
+        ):
+            later = (SecurityState(d.to_state) for n, d in changes if n > index)
+            level = next((s for s in later if s in _RESOLVED), SecurityState.RECOVERY)
+        levels.append(level)
+    return levels
+
+
 def derived_events(
     cause: InputEvent,
     step: Step,
@@ -269,8 +301,9 @@ def derived_events(
     ``uuid5(NS_DERIVED, f"{cause}:conflict:{mark_id}:{i}")``, y no chocan (S3B-17)."""
     prefix = f"{cause.event_id}:" if mark_id is None else f"{cause.event_id}:conflict:{mark_id}:"
     out: list[GuardianEvent] = []
+    security = _security_at_each(step)
     for index, decision in enumerate(step.decisions):
-        mapped = _payload(decision, step.state.security)
+        mapped = _payload(decision, security[index])
         if mapped is None:
             continue
         event_type, payload = mapped

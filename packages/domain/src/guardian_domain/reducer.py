@@ -627,14 +627,15 @@ def _door(run: _Run) -> None:
     )
     evicts = len(others) >= STATE_COLLECTION_LIMIT
     run.state = replace(run.state, doors_open=(*others[-(STATE_COLLECTION_LIMIT - 1) :], opened))
-    if evicts and run.state.door_overflow is None:
-        # Tope lleno: sale la puerta más vieja y la salud lo dice mientras siga lleno
-        # (R-043). Una puerta que sale y vuelve entra con ``since`` nuevo (V2-0010-03).
-        run.state = replace(run.state, door_overflow=run.event.event_id)
-        _update_health(run, "R-043", [run.event.event_id])
     if run.unattended:
         _add_evidence(run, ("door", sensor_id), "unauthorized_entry")
         _escalate(run, ("R-002", "unauthorized_entry"))
+    if evicts and run.state.door_overflow is None:
+        # Tope lleno: sale la puerta más vieja y la salud lo dice mientras siga lleno
+        # (R-043). Una puerta que sale y vuelve entra con ``since`` nuevo (V2-0010-03).
+        # Va después de la seguridad: orden de transiciones del plan §4.
+        run.state = replace(run.state, door_overflow=run.event.event_id)
+        _update_health(run, "R-043", [run.event.event_id])
 
 
 def _tamper(run: _Run) -> None:
