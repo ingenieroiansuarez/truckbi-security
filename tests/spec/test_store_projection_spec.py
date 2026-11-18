@@ -1,0 +1,432 @@
+"""Especificación de las lecturas nuevas del store para la proyección viva.
+
+Fuente: SPRINT-03-PLAN §6.4:
+
+- `journal_since(position: int = 0) -> Iterator[JournalEntry]`: filas del journal con
+  `position > position`, en orden de `position` (orden de commit), revalidadas como
+  `replay()`. `JournalEntry(position: int, event: GuardianEvent)`.
+- `p0_conflict_marks() -> tuple[ConflictMark, ...]`: los eventos P0 de `p0_conflicts()` con
+  `after_position`, la última `position` del journal cuando se registró la anomalía.
+  Migración 6: columna `after_position` en `anomalies`; las filas viejas quedan con la última
+  `position` del journal al migrar.
+- `has_event(event_id: UUID) -> bool`: el `event_id` está en el journal o en el inbox.
+
+Y ADR-0017 decisión 1 (orden de commit, no por dispositivo), ADR-0014 y ADR-0003.
+
+La base de la versión 5 (`fixtures/store_v5/`) la generó el código del PR A con
+`fixtures/store_v5/regenerate.py`; todo su contenido es sintético.
+
+Las ambigüedades se marcan con `AMBIGÜEDAD S3B-NN` (lista en el informe del especificador).
+Escrito por el especificador desde la documentación, sin mirar la implementación.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import shutil
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+from guardian_adapters import sqlite_store
+from guardian_contracts import serialize_event
+
+pytestmark = pytest.mark.spec
+
+SqliteEventStore = sqlite_store.SqliteEventStore
+JournalCorrupted = sqlite_store.JournalCorrupted
+FIXTURE_V5 = Path(__file__).resolve().parent / "fixtures" / "store_v5"
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Path:
+    return tmp_path / "data" / "journal.db"
+
+
+@pytest.fixture
+def store(db: Path, spec: SimpleNamespace) -> Iterator[Any]:
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as opened:
+        yield opened
+
+
+def _ev(spec: SimpleNamespace, n: int, **kwargs: Any) -> Any:
+    return spec.journal_event(n, **kwargs)
+
+
+def _panic(spec: SimpleNamespace, n: int, sequence: int) -> Any:
+    return spec.journal_event(n, sequence=sequence, event_type="panic.pressed")
+
+
+def _drain(store: Any) -> None:
+    while store.process_inbox():
+        pass
+
+
+def _entries(store: Any, position: int | None = None) -> list[Any]:
+    if position is None:
+        return list(store.journal_since())
+    return list(store.journal_since(position))
+
+
+# ---------------------------------------------------------------------------
+# Migración 6
+# ---------------------------------------------------------------------------
+
+
+def test_latest_version_is_6_with_migration_6() -> None:
+    assert sqlite_store.LATEST_VERSION == 6
+    migration = sqlite_store.MIGRATIONS[5]
+    assert migration.version == 6
+    assert "after_position" in migration.sql
+
+
+def test_new_store_is_at_version_6(store: Any) -> None:
+    assert store.schema_version() == 6
+    assert store.p0_conflict_marks() == ()
+
+
+def _copy_v5(target: Path) -> Path:
+    target.mkdir(parents=True, mode=0o700)
+    for name in ("journal.db", "journal.db.writer"):
+        shutil.copyfile(FIXTURE_V5 / name, target / name)
+        os.chmod(target / name, 0o600)
+    return target / "journal.db"
+
+
+def test_fixture_is_a_version_5_store() -> None:
+    """Sanidad: la base de prueba existe y es la del PR A (no se regeneró con código nuevo)."""
+    assert (FIXTURE_V5 / "journal.db").is_file()
+    assert (FIXTURE_V5 / "journal.db.writer").is_file()
+
+
+def test_migration_6_marks_old_conflicts_after_the_last_position(
+    tmp_path: Path, spec: SimpleNamespace
+) -> None:
+    path = _copy_v5(tmp_path / "data")
+    with SqliteEventStore.open(path, boot_id=spec.boot_uuid(9)) as migrated:
+        assert migrated.schema_version() == 6
+        entries = _entries(migrated)
+        assert [e.event.sequence for e in entries] == [0, 1, 2]
+        last = entries[-1].position
+        marks = migrated.p0_conflict_marks()
+        # Los dos pánicos en conflicto, en orden de detección; el `door.opened` no es P0.
+        assert [m.event.event_id for m in marks] == [
+            UUID("00000000-0000-4000-8000-00000000e001"),
+            UUID("00000000-0000-4000-8000-00000000e004"),
+        ]
+        assert [m.after_position for m in marks] == [last, last]
+        assert [m.event for m in marks] == list(migrated.p0_conflicts().events)
+        assert migrated.p0_conflicts().rolled_back is False
+
+
+def test_migration_6_keeps_data_and_new_conflicts_get_their_position(
+    tmp_path: Path, spec: SimpleNamespace
+) -> None:
+    path = _copy_v5(tmp_path / "data")
+    with SqliteEventStore.open(path, boot_id=spec.boot_uuid(9)) as migrated:
+        before = [serialize_event(e) for e in migrated.replay()]
+        migrated.receive(_ev(spec, 50, sequence=3))
+        _drain(migrated)
+        newest = _entries(migrated)[-1].position
+        migrated.receive(_panic(spec, 51, 3))
+        marks = migrated.p0_conflict_marks()
+        assert len(marks) == 3
+        assert marks[-1].after_position == newest
+        assert marks[0].after_position < newest
+    with SqliteEventStore.open(path, boot_id=spec.boot_uuid(10)) as reopened:
+        assert reopened.schema_version() == 6
+        assert [serialize_event(e) for e in reopened.replay()][:3] == before
+        assert [m.after_position for m in reopened.p0_conflict_marks()] == [
+            m.after_position for m in marks
+        ]
+
+
+# ---------------------------------------------------------------------------
+# journal_since
+# ---------------------------------------------------------------------------
+
+
+def test_journal_since_empty_store(store: Any) -> None:
+    assert _entries(store) == []
+    assert _entries(store, 0) == []
+
+
+def test_journal_since_is_lazy_iterator(store: Any, spec: SimpleNamespace) -> None:
+    store.receive(_ev(spec, 0))
+    _drain(store)
+    result = store.journal_since()
+    assert iter(result) is result
+    assert len(list(result)) == 1
+
+
+def test_journal_entry_fields_and_immutability(store: Any, spec: SimpleNamespace) -> None:
+    """AMBIGÜEDAD S3B-09: se asume `JournalEntry` inmutable, como el resto de los valores."""
+    event = _ev(spec, 0)
+    store.receive(event)
+    _drain(store)
+    (entry,) = _entries(store)
+    assert isinstance(entry, sqlite_store.JournalEntry)
+    assert entry.event == event
+    assert isinstance(entry.position, int)
+    assert not isinstance(entry.position, bool)
+    assert entry.position > 0
+    with pytest.raises((dataclasses.FrozenInstanceError, AttributeError, TypeError)):
+        entry.position = 99  # type: ignore[misc]
+
+
+def test_journal_since_is_commit_order_not_sequence_order(
+    store: Any, spec: SimpleNamespace
+) -> None:
+    events = [_ev(spec, n, sequence=s) for n, s in ((0, 2), (1, 0), (2, 1))]
+    store.receive_many(events)
+    _drain(store)
+    assert [e.event.sequence for e in _entries(store)] == [2, 0, 1]
+    assert [e.sequence for e in store.replay()] == [0, 1, 2]
+
+
+def test_journal_since_interleaves_devices_by_commit(store: Any, spec: SimpleNamespace) -> None:
+    a0 = _ev(spec, 0, sequence=0, device_id="sim-device-02")
+    b0 = _ev(spec, 1, sequence=0, device_id="sim-device-01")
+    a1 = _ev(spec, 2, sequence=1, device_id="sim-device-02")
+    for event in (a0, b0, a1):
+        store.receive(event)
+        _drain(store)
+    assert [e.event.event_id for e in _entries(store)] == [a0.event_id, b0.event_id, a1.event_id]
+
+
+def test_journal_since_positions_increase_and_filter(store: Any, spec: SimpleNamespace) -> None:
+    store.receive_many([_ev(spec, n) for n in range(5)])
+    _drain(store)
+    entries = _entries(store)
+    positions = [e.position for e in entries]
+    assert positions == sorted(positions)
+    assert len(set(positions)) == 5
+    for i, entry in enumerate(entries):
+        assert _entries(store, entry.position) == entries[i + 1 :]
+    assert _entries(store, positions[-1]) == []
+    assert _entries(store, positions[-1] + 1000) == []
+    assert _entries(store, 0) == entries
+
+
+def test_journal_since_only_journal_not_inbox(store: Any, spec: SimpleNamespace) -> None:
+    store.receive_many([_ev(spec, n) for n in range(3)])
+    store.process_inbox(limit=2)
+    assert [e.event.sequence for e in _entries(store)] == [0, 1]
+    _drain(store)
+    assert [e.event.sequence for e in _entries(store)] == [0, 1, 2]
+
+
+def test_journal_since_positions_survive_reopen(db: Path, spec: SimpleNamespace) -> None:
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as first:
+        first.receive_many([_ev(spec, n) for n in range(3)])
+        _drain(first)
+        before = [(e.position, serialize_event(e.event)) for e in _entries(first)]
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as second:
+        assert [(e.position, serialize_event(e.event)) for e in _entries(second)] == before
+        second.receive(_ev(spec, 3))
+        _drain(second)
+        last = _entries(second)[-1]
+        assert last.position > before[-1][0]
+        assert _entries(second, before[-1][0]) == [last]
+
+
+def test_journal_since_skips_compacted_heartbeats(store: Any, spec: SimpleNamespace) -> None:
+    beats = [
+        _ev(spec, n, event_type="device.heartbeat", occurred_at=f"2026-01-01T00:0{n}:00Z")
+        for n in range(3)
+    ]
+    other = _ev(spec, 3, sequence=3)
+    store.receive_many([*beats, other])
+    _drain(store)
+    before = _entries(store)
+    assert store.compact_heartbeats() == 3
+    after = _entries(store)
+    assert [e.event.event_id for e in after] == [other.event_id]
+    assert after[0].position == before[-1].position
+
+
+def test_journal_since_rejects_a_rolled_back_store(
+    db: Path, spec: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Revalidado "como `replay()`": una base que volvió atrás es `JournalCorrupted`."""
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as first:
+        first.receive(_ev(spec, 0))
+        _drain(first)
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    files = [p for p in db.parent.iterdir() if p.name.startswith(db.name) and p.suffix != ".writer"]
+    saved = {p.name: shutil.copy2(p, snapshot / p.name) for p in files}
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as second:
+        second.receive(_ev(spec, 1))
+        _drain(second)
+    for p in db.parent.iterdir():
+        if p.name.startswith(db.name) and p.suffix != ".writer":
+            p.unlink()
+    for name, copy in saved.items():
+        shutil.copy2(copy, db.parent / name)
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(3)) as third:
+        assert third.p0_conflicts().rolled_back is True
+        with pytest.raises(JournalCorrupted):
+            list(third.journal_since())
+        with pytest.raises(JournalCorrupted):
+            list(third.replay())
+
+
+def test_journal_since_round_trips_every_event_type(
+    store: Any, spec: SimpleNamespace, any_event_type: str
+) -> None:
+    event = _ev(spec, 0, event_type=any_event_type)
+    store.receive(event)
+    _drain(store)
+    (entry,) = _entries(store)
+    assert serialize_event(entry.event) == serialize_event(event)
+
+
+# ---------------------------------------------------------------------------
+# p0_conflict_marks
+# ---------------------------------------------------------------------------
+
+
+def test_conflict_mark_with_empty_journal_is_after_position_zero(
+    store: Any, spec: SimpleNamespace
+) -> None:
+    """AMBIGÜEDAD S3B-10: con el journal vacío no hay "última position"; se fija 0 (el valor
+    por defecto de `journal_since`, que entonces pone la marca antes de toda fila)."""
+    store.receive(_ev(spec, 0))  # en el inbox, aún no en el journal
+    panic = _panic(spec, 1, 0)
+    assert store.receive(panic).status == sqlite_store.ReceiptStatus.CONFLICT
+    (mark,) = store.p0_conflict_marks()
+    assert mark.event == panic
+    assert mark.after_position == 0
+
+
+def test_conflict_mark_after_position_is_the_last_journal_row(
+    store: Any, spec: SimpleNamespace
+) -> None:
+    store.receive_many([_ev(spec, n) for n in range(3)])
+    store.process_inbox(limit=2)  # dos filas en el journal, una en el inbox
+    second = _entries(store)[-1].position
+    first_panic = _panic(spec, 10, 0)
+    store.receive(first_panic)
+    _drain(store)
+    third = _entries(store)[-1].position
+    second_panic = _panic(spec, 11, 2)
+    store.receive(second_panic)
+    marks = store.p0_conflict_marks()
+    assert isinstance(marks, tuple)
+    assert [(m.event.event_id, m.after_position) for m in marks] == [
+        (first_panic.event_id, second),
+        (second_panic.event_id, third),
+    ]
+
+
+def test_conflict_marks_are_the_p0_conflicts_in_detection_order(
+    store: Any, spec: SimpleNamespace
+) -> None:
+    store.receive_many([_ev(spec, n) for n in range(4)])
+    _drain(store)
+    intruders = [
+        spec.journal_event(20, sequence=1, event_type="tamper.detected"),
+        spec.journal_event(21, sequence=0, event_type="door.opened"),  # P1: no es marca
+        spec.journal_event(22, sequence=3, event_type="panic.pressed"),
+        spec.journal_event(23, sequence=2, event_type="identity.failed"),
+    ]
+    for intruder in intruders:
+        store.receive(intruder)
+    marks = store.p0_conflict_marks()
+    assert [m.event for m in marks] == list(store.p0_conflicts().events)
+    assert [m.event.event_id for m in marks] == [
+        intruders[0].event_id,
+        intruders[2].event_id,
+        intruders[3].event_id,
+    ]
+
+
+def test_conflict_mark_for_a_reused_event_id(store: Any, spec: SimpleNamespace) -> None:
+    """`event_id_reused` también es un P0 en conflicto (`p0_conflicts`)."""
+    original = _ev(spec, 0)
+    store.receive(original)
+    _drain(store)
+    reused = spec.journal_event(
+        0, sequence=5, event_type="panic.pressed", event_id=str(original.event_id)
+    )
+    assert store.receive(reused).status == sqlite_store.ReceiptStatus.CONFLICT
+    (mark,) = store.p0_conflict_marks()
+    assert mark.event == reused
+    assert mark.after_position == _entries(store)[-1].position
+
+
+def test_conflict_mark_is_immutable(store: Any, spec: SimpleNamespace) -> None:
+    store.receive(_ev(spec, 0))
+    store.receive(_panic(spec, 1, 0))
+    (mark,) = store.p0_conflict_marks()
+    assert isinstance(mark, sqlite_store.ConflictMark)
+    with pytest.raises((dataclasses.FrozenInstanceError, AttributeError, TypeError)):
+        mark.after_position = 7  # type: ignore[misc]
+
+
+def test_conflict_marks_survive_reopen(db: Path, spec: SimpleNamespace) -> None:
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as first:
+        first.receive(_ev(spec, 0))
+        _drain(first)
+        first.receive(_panic(spec, 1, 0))
+        marks = first.p0_conflict_marks()
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as second:
+        assert second.p0_conflict_marks() == marks
+
+
+def test_conflict_mark_position_ignores_later_rows(store: Any, spec: SimpleNamespace) -> None:
+    store.receive(_ev(spec, 0))
+    _drain(store)
+    store.receive(_panic(spec, 1, 0))
+    at = store.p0_conflict_marks()[0].after_position
+    store.receive_many([_ev(spec, n) for n in range(2, 6)])
+    _drain(store)
+    assert store.p0_conflict_marks()[0].after_position == at
+
+
+# ---------------------------------------------------------------------------
+# has_event
+# ---------------------------------------------------------------------------
+
+
+def test_has_event_in_inbox_and_journal(store: Any, spec: SimpleNamespace) -> None:
+    first, second = _ev(spec, 0), _ev(spec, 1)
+    assert store.has_event(first.event_id) is False
+    store.receive(first)
+    assert store.has_event(first.event_id) is True  # inbox
+    _drain(store)
+    assert store.has_event(first.event_id) is True  # journal
+    assert store.has_event(second.event_id) is False
+
+
+def test_has_event_is_false_for_a_conflict(store: Any, spec: SimpleNamespace) -> None:
+    """Un P0 en conflicto queda como anomalía, no en el journal ni en el inbox."""
+    store.receive(_ev(spec, 0))
+    panic = _panic(spec, 1, 0)
+    store.receive(panic)
+    assert store.has_event(panic.event_id) is False
+
+
+def test_has_event_survives_reopen(db: Path, spec: SimpleNamespace) -> None:
+    event = _ev(spec, 0)
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as first:
+        first.receive(event)
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as second:
+        assert second.has_event(event.event_id) is True
+        _drain(second)
+        assert second.has_event(event.event_id) is True
+
+
+def test_has_event_requires_a_uuid(store: Any, spec: SimpleNamespace) -> None:
+    """AMBIGÜEDAD S3B-11: la firma dice `UUID`; se fija `TypeError` para otro tipo, como
+    `boot_id` en `open`."""
+    event = _ev(spec, 0)
+    store.receive(event)
+    with pytest.raises(TypeError):
+        store.has_event(str(event.event_id))  # type: ignore[arg-type]

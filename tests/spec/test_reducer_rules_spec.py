@@ -50,6 +50,9 @@ EXPECTED_RULES: dict[str, Dimension] = {
     "R-030": Dimension.power,
     "R-040": Dimension.health,
     "R-041": Dimension.health,
+    # Sprint 3, PR B (SPRINT-03-PLAN §6.3): pánico/P0 en conflicto y tope de puertas.
+    "R-042": Dimension.health,
+    "R-043": Dimension.health,
 }
 
 # Tabla esperada, derivada de SPRINT-03-PLAN §4.4 (ver el docstring de cada par abajo).

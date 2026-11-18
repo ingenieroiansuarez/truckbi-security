@@ -1,0 +1,658 @@
+"""Especificación de las reglas nuevas del PR B en el dominio: R-042, R-043, el tope
+acumulado de mantenimiento y las puertas `STUCK` fuera de `doors_open`.
+
+Fuente: SPRINT-03-PLAN §6.3:
+
+- `InputEvent.conflict: bool = False`. R-042 (salud): un `InputEvent` con `conflict=True` de
+  tipo P0 marca la salud `DEGRADED` con causa ese evento y lo recuerda en el estado; si es
+  `panic.pressed` además aplica R-001 como un pánico normal; otro tipo P0 en conflicto solo
+  aplica R-042 (su contenido no es confiable); la salud no vuelve a `HEALTHY` mientras quede
+  daño (R-041 la deja `DEGRADED`).
+- Mantenimiento: en cualquier periodo de 24 h la suma de lo concedido (`until - apertura`,
+  recortado al periodo) no pasa de `maintenance_max_s`; una apertura que no cabe se concede
+  recortada o no se concede; vale también para un `window_id` que el tope de 32 sacó.
+- Puertas: una puerta `STUCK` sale de `doors_open`; con `doors_open` lleno una puerta nueva
+  no entra y la salud queda `DEGRADED` por R-043 (causa ese `door.opened`) mientras siga
+  lleno; la lectura de esa puerta sigue contando como evidencia.
+
+También ADR-0017 decisiones 4 y 6, ADR-0010 reglas 3, 4 y 7, ADR-0016 decisión 4
+(`STATE_COLLECTION_LIMIT` = 32) y la decisión de ian del 2026-11-17 (pánico en conflicto).
+
+Las ambigüedades se marcan con `AMBIGÜEDAD S3B-NN` (lista en el informe del especificador).
+Escrito por el especificador desde la documentación, sin mirar la implementación.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+# isort: split
+from guardian_domain.reducer import IncidentOpened, IncidentUpdated, StateChanged
+from guardian_domain.rules import RuleConfig
+from guardian_domain.state import (
+    STATE_COLLECTION_LIMIT,
+    Dimension,
+    HealthState,
+    SecurityState,
+    SensorStatus,
+    state_hash,
+)
+
+pytestmark = pytest.mark.spec
+
+N, SU, AL, IN, RE = (
+    SecurityState.NORMAL,
+    SecurityState.SUSPICIOUS,
+    SecurityState.ALERT,
+    SecurityState.INCIDENT,
+    SecurityState.RECOVERY,
+)
+HEALTHY, DEGRADED, FAULT = HealthState.HEALTHY, HealthState.DEGRADED, HealthState.FAULT
+HOUR = 3600
+
+
+def _conflict(event: Any) -> Any:
+    return dataclasses.replace(event, conflict=True)
+
+
+def _health(rk: SimpleNamespace, steps: Any) -> list[tuple[Any, Any, str, tuple[Any, ...]]]:
+    return [
+        (d.from_state, d.to_state, d.rule_id, d.cause_event_ids)
+        for d in rk.of(rk.decisions(steps), StateChanged)
+        if d.dimension == Dimension.health
+    ]
+
+
+# ---------------------------------------------------------------------------
+# InputEvent.conflict
+# ---------------------------------------------------------------------------
+
+
+def test_rules_table_has_r042_and_r043() -> None:
+    from guardian_domain.rules import RULES
+
+    for rule_id in ("R-042", "R-043"):
+        rule = RULES[rule_id]
+        assert rule.dimension == Dimension.health
+        assert rule.version == 1
+        assert rule.summary.strip()
+
+
+def test_input_event_conflict_defaults_to_false(rk: SimpleNamespace) -> None:
+    event = rk.feed().ev("panic.pressed", 0)
+    assert event.conflict is False
+    assert _conflict(event).conflict is True
+
+
+def test_input_event_is_still_frozen(rk: SimpleNamespace) -> None:
+    event = rk.feed().ev("panic.pressed", 0)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        event.conflict = True  # type: ignore[misc]
+
+
+def test_conflict_false_is_the_same_as_before(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    plain = feed.ev("panic.pressed", 0)
+    explicit = dataclasses.replace(plain, conflict=False)
+    a = rk.reducer.reduce(rk.initial(), plain)
+    b = rk.reducer.reduce(rk.initial(), explicit)
+    assert state_hash(a.state) == state_hash(b.state)
+    assert a.decisions == b.decisions
+    assert a.state.health == HEALTHY
+
+
+# ---------------------------------------------------------------------------
+# R-042: pánico en conflicto
+# ---------------------------------------------------------------------------
+
+
+def test_r042_panic_in_conflict_opens_incident_and_degrades_health(rk: SimpleNamespace) -> None:
+    """Decisión de ian del 2026-11-17: `INCIDENT` **y** `DEGRADED`, con el evento en la traza."""
+    feed = rk.feed()
+    panic = _conflict(feed.ev("panic.pressed", 10))
+    step = rk.reducer.reduce(rk.initial(), panic)
+    assert step.state.security == IN
+    assert step.state.health == DEGRADED
+    changes = rk.of(step.decisions, StateChanged)
+    assert [(c.dimension, c.from_state, c.to_state, c.rule_id) for c in changes] == [
+        (Dimension.security, N, IN, "R-001"),
+        (Dimension.health, HEALTHY, DEGRADED, "R-042"),
+    ]
+    assert all(c.cause_event_ids == (panic.event_id,) for c in changes)
+    (opened,) = rk.of(step.decisions, IncidentOpened)
+    assert opened.incident.kind == "panic"
+    assert opened.incident.severity == "critical"
+    assert opened.incident.source_event_ids == (panic.event_id,)
+    assert opened.incident.rule_id == "R-001"
+
+
+def test_r042_panic_in_conflict_is_the_same_incident_id_as_a_normal_panic(
+    rk: SimpleNamespace,
+) -> None:
+    """R-001 "como un pánico normal": `incident_id = uuid5(event_id:R-001)`."""
+    feed = rk.feed()
+    plain = feed.ev("panic.pressed", 10)
+    normal = rk.opened([rk.reducer.reduce(rk.initial(), plain)])
+    conflicted = rk.opened([rk.reducer.reduce(rk.initial(), _conflict(plain))])
+    assert normal[0].incident_id == conflicted[0].incident_id
+
+
+def test_r042_panic_in_conflict_updates_an_open_panic(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    first = feed.ev("panic.pressed", 10)
+    second = _conflict(feed.ev("panic.pressed", 20, input_id="panic-b"))
+    final, steps = rk.run([first, second])
+    assert final.security == IN
+    assert final.health == DEGRADED
+    assert len(rk.opened(steps)) == 1
+    (updated,) = rk.of(steps[1].decisions, IncidentUpdated)
+    assert updated.incident.source_event_ids == (first.event_id, second.event_id)
+    assert _health(rk, steps) == [(HEALTHY, DEGRADED, "R-042", (second.event_id,))]
+
+
+@pytest.mark.parametrize("start_security", ["ALERT", "RECOVERY"])
+def test_r042_panic_in_conflict_from_alert_or_recovery(
+    rk: SimpleNamespace, start_security: str
+) -> None:
+    feed = rk.feed()
+    events = [feed.ev("door.opened", 10)]
+    start = rk.initial(parked=True)
+    if start_security == "RECOVERY":
+        incident = rk.opened(rk.run(events, start)[1])[0]
+        events.append(feed.close(20, incident.incident_id))
+    events.append(_conflict(feed.ev("panic.pressed", 30)))
+    final, steps = rk.run(events, start)
+    assert steps[-2].state.security == SecurityState(start_security)
+    assert final.security == IN
+    assert final.health == DEGRADED
+    assert any(i.kind == "panic" for i in rk.opened(steps))
+
+
+# ---------------------------------------------------------------------------
+# R-042: otro P0 en conflicto solo degrada la salud (su contenido no es confiable)
+# ---------------------------------------------------------------------------
+
+
+def _assert_only_r042(rk: SimpleNamespace, step: Any, before: Any, event: Any) -> None:
+    assert step.state.security == before.security
+    assert step.state.connectivity == before.connectivity
+    assert step.state.power == before.power
+    assert step.state.health == DEGRADED
+    assert step.state.incidents == before.incidents
+    assert [
+        (d.dimension, d.from_state, d.to_state, d.rule_id, d.cause_event_ids)
+        for d in step.decisions
+        if isinstance(d, StateChanged)
+    ] == [(Dimension.health, HEALTHY, DEGRADED, "R-042", (event.event_id,))]
+    assert not [d for d in step.decisions if not isinstance(d, StateChanged)]
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "tamper.detected",
+        "identity.failed",
+        "identity.authenticated",
+        "maintenance.window_opened",
+        "maintenance.window_closed",
+        "config.applied",
+    ],
+)
+def test_r042_other_p0_in_conflict_only_degrades_health(
+    rk: SimpleNamespace, event_type: str
+) -> None:
+    feed = rk.feed()
+    start = rk.initial(parked=True)
+    event = _conflict(feed.ev(event_type, 10))
+    _assert_only_r042(rk, rk.reducer.reduce(start, event), start, event)
+
+
+def test_r042_tamper_in_conflict_is_not_evidence(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [
+        _conflict(feed.ev("tamper.detected", 10, sensor_id="tamper-a")),
+        feed.ev("tamper.detected", 20, sensor_id="tamper-b"),
+    ]
+    final, steps = rk.run(events)
+    assert final.security == SU
+    assert rk.opened(steps) == []
+
+
+def test_r042_identity_failed_in_conflict_does_not_count_attempts(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [_conflict(feed.ev("identity.failed", t, attempt_count=1)) for t in (10, 20, 30)]
+    events += [_conflict(feed.ev("identity.failed", 40, attempt_count=9))]
+    final, _ = rk.run(events)
+    assert final.security == N
+    assert final.health == DEGRADED
+
+
+def test_r042_authentication_in_conflict_opens_no_session(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [_conflict(feed.login(10)), feed.ev("door.opened", 20)]
+    final, _ = rk.run(events, rk.initial(parked=True))
+    assert final.security == AL
+
+
+def test_r042_driver_action_with_conflicted_session_is_rejected(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    panic = feed.ev("panic.pressed", 0)
+    incident = rk.opened(rk.run([panic])[1])[0]
+    events = [panic, _conflict(feed.login(10)), feed.driver(20, incident.incident_id)]
+    final, steps = rk.run(events)
+    rejected = rk.of(steps[-1].decisions, rk.reducer.ActionRejected)
+    assert [r.reason for r in rejected] == ["driver_session_mismatch"]
+    assert rk.in_state(final, incident.incident_id).status == rk.IS.open
+
+
+def test_r042_operator_close_in_conflict_does_not_close(rk: SimpleNamespace) -> None:
+    """Un `close` en conflicto no es confiable: el incidente sigue abierto (ADR-0010 regla 5)."""
+    feed = rk.feed()
+    panic = feed.ev("panic.pressed", 0)
+    incident = rk.opened(rk.run([panic])[1])[0]
+    close = _conflict(feed.close(10, incident.incident_id))
+    final, steps = rk.run([panic, close])
+    assert final.security == IN
+    assert rk.in_state(final, incident.incident_id).status == rk.IS.open
+    assert final.health == DEGRADED
+    assert rk.of(steps[1].decisions, IncidentUpdated) == []
+    assert _health(rk, steps) == [(HEALTHY, DEGRADED, "R-042", (close.event_id,))]
+
+
+def test_r042_maintenance_in_conflict_does_not_suppress(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    window = str(rk.session_uuid(77))
+    events = [
+        _conflict(
+            feed.ev(
+                "maintenance.window_opened",
+                0,
+                window_id=window,
+                expires_at="2026-01-01T02:00:00Z",
+            )
+        ),
+        feed.ev("door.opened", 60),
+    ]
+    assert rk.run(events, rk.initial(parked=True))[0].security == AL
+
+
+def test_r042_maintenance_close_in_conflict_does_not_close_the_window(
+    rk: SimpleNamespace,
+) -> None:
+    feed = rk.feed()
+    window = str(rk.session_uuid(77))
+    events = [
+        feed.ev(
+            "maintenance.window_opened",
+            0,
+            window_id=window,
+            expires_at="2026-01-01T02:00:00Z",
+        ),
+        _conflict(feed.ev("maintenance.window_closed", 30, window_id=window, reason="expired")),
+        feed.ev("door.opened", 60),
+    ]
+    final, _ = rk.run(events, rk.initial(parked=True))
+    assert final.security == N
+    assert final.health == DEGRADED
+
+
+def test_r042_config_in_conflict_keeps_the_config_version(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [
+        feed.ev("config.applied", 0, config_version=3),
+        _conflict(feed.ev("config.applied", 10, config_version=9)),
+    ]
+    final, _ = rk.run(events)
+    assert final.config_version == 3
+
+
+# ---------------------------------------------------------------------------
+# R-042: el daño queda
+# ---------------------------------------------------------------------------
+
+
+def _stuck(feed: Any, sensor: str = "door-sleeper-1", t0: float = 100) -> list[Any]:
+    return [
+        feed.ev("motion.changed", t0, moving=True, speed_kph=50),
+        feed.ev("door.opened", t0 + 10, door="sleeper", sensor_id=sensor),
+        feed.ev("motion.changed", t0 + 140, moving=True, speed_kph=55),
+    ]
+
+
+def test_r042_health_stays_degraded_after_r041(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [_conflict(feed.ev("tamper.detected", 10)), *_stuck(feed)]
+    events.append(feed.ev("door.closed", 300, door="sleeper", sensor_id="door-sleeper-1"))
+    final, steps = rk.run(events)
+    assert dict(final.sensors).get("door-sleeper-1", SensorStatus.OK) == SensorStatus.OK
+    assert final.health == DEGRADED
+    assert all(to != HEALTHY for _, to, _, _ in _health(rk, steps))
+
+
+def test_r042_after_a_stuck_sensor_keeps_degraded_without_new_transition(
+    rk: SimpleNamespace,
+) -> None:
+    feed = rk.feed()
+    events = [*_stuck(feed), _conflict(feed.ev("tamper.detected", 260))]
+    events.append(feed.ev("door.closed", 300, door="sleeper", sensor_id="door-sleeper-1"))
+    final, steps = rk.run(events)
+    assert final.health == DEGRADED
+    assert [rule for _, _, rule, _ in _health(rk, steps)] == ["R-040"]
+
+
+def test_r042_second_conflict_is_remembered_without_a_new_transition(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    first = _conflict(feed.ev("tamper.detected", 10))
+    second = _conflict(feed.ev("tamper.detected", 20, sensor_id="tamper-b"))
+    after_first, _ = rk.run([first])
+    final, steps = rk.run([first, second])
+    assert final.health == DEGRADED
+    assert len(_health(rk, steps)) == 1
+    # El estado recuerda el evento (`damage_event_ids`): el hash cambia.
+    assert state_hash(final) != state_hash(after_first)
+
+
+def test_r042_nothing_empties_the_damage_in_this_sprint(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    panic = feed.ev("panic.pressed", 0)
+    incident_id = rk.opened(rk.run([_conflict(panic)])[1])[0].incident_id
+    events = [
+        _conflict(panic),
+        feed.close(10, incident_id),
+        feed.close(20, incident_id),
+        feed.ev("config.applied", 30, config_version=2),
+        feed.ev("motion.changed", 100_000, moving=False, speed_kph=0),
+        feed.ev("ignition.changed", 200_000, ignition_on=False),
+    ]
+    final, _ = rk.run(events)
+    assert final.security == N
+    assert final.health == DEGRADED
+
+
+def test_r042_many_conflicts_stay_bounded_and_never_fault(rk: SimpleNamespace) -> None:
+    """El recuerdo está acotado: muchas evidencias en conflicto no rompen el estado."""
+    feed = rk.feed()
+    events = [
+        _conflict(feed.ev("tamper.detected", i, sensor_id=f"tamper-{i % 50:02d}"))
+        for i in range(400)
+    ]
+    final, steps = rk.run(events)
+    assert final.health == DEGRADED
+    assert FAULT not in [s.state.health for s in steps]
+    assert len(_health(rk, steps)) == 1
+    assert final.security == N
+
+
+# ---------------------------------------------------------------------------
+# Puertas: `STUCK` sale de `doors_open`; R-043 con `doors_open` lleno
+# ---------------------------------------------------------------------------
+
+
+def _door(feed: Any, t: float, sensor: str) -> Any:
+    return feed.ev("door.opened", t, door="cargo", sensor_id=sensor)
+
+
+def _closed(feed: Any, t: float, sensor: str) -> Any:
+    return feed.ev("door.closed", t, door="cargo", sensor_id=sensor)
+
+
+def _fill_while_moving(feed: Any, count: int = STATE_COLLECTION_LIMIT) -> list[Any]:
+    """`count` puertas abiertas en marcha (no son evidencia) y luego se estaciona."""
+    events = [feed.ev("motion.changed", 0, moving=True, speed_kph=50)]
+    events += [_door(feed, 1 + i, f"door-{i:02d}") for i in range(count)]
+    events.append(feed.ev("motion.changed", 40, moving=False, speed_kph=0))
+    return events
+
+
+def test_state_collection_limit_is_32() -> None:
+    assert STATE_COLLECTION_LIMIT == 32
+
+
+def test_r043_full_doors_open_degrades_health_with_the_new_door_as_cause(
+    rk: SimpleNamespace,
+) -> None:
+    feed = rk.feed()
+    events = _fill_while_moving(feed)
+    extra = _door(feed, 50, "door-extra")
+    final, steps = rk.run([*events, extra])
+    assert final.health == DEGRADED
+    assert _health(rk, steps) == [(HEALTHY, DEGRADED, "R-043", (extra.event_id,))]
+    # No es un sensor en falla.
+    assert dict(final.sensors).get("door-extra", SensorStatus.OK) == SensorStatus.OK
+    assert rk.of(rk.decisions(steps), rk.reducer.SensorFaultDetected) == []
+
+
+def test_r043_the_rejected_door_still_counts_as_evidence(rk: SimpleNamespace) -> None:
+    """Desatendido (estacionado, sin sesión): la puerta 33 da R-002 aunque no entre."""
+    feed = rk.feed()
+    events = _fill_while_moving(feed)
+    extra = _door(feed, 50, "door-extra")
+    final, steps = rk.run([*events, extra])
+    assert final.security == AL
+    changes = rk.of(steps[-1].decisions, StateChanged)
+    assert [(c.dimension, c.rule_id) for c in changes] == [
+        (Dimension.security, "R-002"),
+        (Dimension.health, "R-043"),
+    ]
+    (opened,) = rk.of(steps[-1].decisions, IncidentOpened)
+    assert opened.incident.kind == "unauthorized_entry"
+    assert extra.event_id in opened.incident.source_event_ids
+
+
+def test_r043_not_with_exactly_32_doors(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    final, steps = rk.run(_fill_while_moving(feed))
+    assert final.health == HEALTHY
+    assert _health(rk, steps) == []
+
+
+def test_r043_reopening_a_door_that_is_already_open_is_not_new(rk: SimpleNamespace) -> None:
+    """AMBIGÜEDAD S3B-05: una `door.opened` repetida de una puerta que ya está en
+    `doors_open` no es "una puerta nueva"."""
+    feed = rk.feed()
+    events = [*_fill_while_moving(feed), _door(feed, 50, "door-05")]
+    final, steps = rk.run(events, rk.initial(driver=True))
+    assert final.health == HEALTHY
+    assert _health(rk, steps) == []
+
+
+def test_r043_health_comes_back_when_doors_open_is_not_full(rk: SimpleNamespace) -> None:
+    """AMBIGÜEDAD S3B-06: "mientras `doors_open` siga lleno". Al cerrarse una puerta deja de
+    estar lleno y la salud vuelve a `HEALTHY`; se fija que lo registra R-043 con la causa
+    del `door.closed`."""
+    feed = rk.feed()
+    events = [*_fill_while_moving(feed), _door(feed, 50, "door-extra")]
+    closing = _closed(feed, 60, "door-00")
+    final, steps = rk.run([*events, closing], rk.initial(driver=True))
+    assert final.health == HEALTHY
+    assert _health(rk, steps) == [
+        (HEALTHY, DEGRADED, "R-043", (events[-1].event_id,)),
+        (DEGRADED, HEALTHY, "R-043", (closing.event_id,)),
+    ]
+
+
+def test_r043_health_stays_degraded_while_still_full(rk: SimpleNamespace) -> None:
+    """Cerrar la puerta que no entró no vacía `doors_open`."""
+    feed = rk.feed()
+    events = [*_fill_while_moving(feed), _door(feed, 50, "door-extra")]
+    events.append(_closed(feed, 60, "door-extra"))
+    final, steps = rk.run(events, rk.initial(driver=True))
+    assert final.health == DEGRADED
+    assert len(_health(rk, steps)) == 1
+
+
+def test_r043_the_door_that_did_not_enter_is_never_stuck(rk: SimpleNamespace) -> None:
+    """Se conservan las más cercanas al umbral: las 32 viejas quedan, la nueva no."""
+    feed = rk.feed()
+    events = [feed.ev("motion.changed", 0, moving=True, speed_kph=50)]
+    events += [_door(feed, 1 + i, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT)]
+    events.append(_door(feed, 40, "door-extra"))
+    events.append(feed.ev("motion.changed", 40 + 500, moving=True, speed_kph=50))
+    final, steps = rk.run(events, rk.initial(driver=True))
+    sensors = dict(final.sensors)
+    assert sensors.get("door-extra", SensorStatus.OK) == SensorStatus.OK
+    assert all(sensors[f"door-{i:02d}"] == SensorStatus.STUCK for i in range(32))
+    faults = rk.of(rk.decisions(steps), rk.reducer.SensorFaultDetected)
+    assert "door-extra" not in {f.sensor_id for f in faults}
+
+
+def test_stuck_door_leaves_doors_open_and_makes_room(rk: SimpleNamespace) -> None:
+    """V2-0010-02: la puerta `door-x` se declara pegada y sale de `doors_open`. Con 31
+    puertas más abiertas, la `door-y` entra (son 32) y por eso más tarde también se pega; la
+    `door-z`, que llega con `doors_open` lleno, no entra y nunca se pega."""
+    feed = rk.feed()
+    events = [
+        feed.ev("motion.changed", 0, moving=True, speed_kph=50),
+        _door(feed, 0, "door-x"),
+    ]
+    events += [_door(feed, 10 + i, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT - 1)]
+    events.append(feed.ev("motion.changed", 125, moving=True, speed_kph=50))  # door-x pega
+    events.append(_door(feed, 126, "door-y"))  # entra: son 32
+    events.append(_door(feed, 126.5, "door-z"))  # lleno: no entra (R-043)
+    events += [_closed(feed, 127, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT - 1)]
+    events.append(feed.ev("motion.changed", 126.5 + 121, moving=True, speed_kph=50))
+    final, steps = rk.run(events, rk.initial(driver=True))
+    sensors = dict(final.sensors)
+    assert sensors["door-x"] == SensorStatus.STUCK
+    assert sensors["door-y"] == SensorStatus.STUCK
+    assert sensors.get("door-z", SensorStatus.OK) == SensorStatus.OK
+    faults = rk.of(rk.decisions(steps), rk.reducer.SensorFaultDetected)
+    assert sorted(f.sensor_id for f in faults) == ["door-x", "door-y"]
+
+
+def test_all_doors_stuck_leave_room_for_a_new_one(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [feed.ev("motion.changed", 0, moving=True, speed_kph=50)]
+    events += [_door(feed, i, f"door-{i:02d}") for i in range(STATE_COLLECTION_LIMIT)]
+    events.append(feed.ev("motion.changed", 200, moving=True, speed_kph=50))  # 32 pegadas
+    events.append(_door(feed, 201, "door-new"))
+    events.append(feed.ev("motion.changed", 201 + 121, moving=True, speed_kph=50))
+    final, steps = rk.run(events, rk.initial(driver=True))
+    assert dict(final.sensors)["door-new"] == SensorStatus.STUCK
+    assert "R-043" not in {d.rule_id for d in rk.decisions(steps)}
+
+
+def test_stuck_door_closed_returns_to_ok_by_r041(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [
+        *_stuck(feed),
+        feed.ev("door.closed", 300, door="sleeper", sensor_id="door-sleeper-1"),
+    ]
+    final, steps = rk.run(events)
+    assert final.health == HEALTHY
+    assert [rule for _, _, rule, _ in _health(rk, steps)] == ["R-040", "R-041"]
+
+
+# ---------------------------------------------------------------------------
+# Mantenimiento: tope acumulado en 24 h
+# ---------------------------------------------------------------------------
+
+
+def _window(rk: SimpleNamespace, feed: Any, t: float, seconds: float, n: int = 77) -> Any:
+    from guardian_domain.clock import format_utc
+
+    return feed.ev(
+        "maintenance.window_opened",
+        t,
+        window_id=str(rk.session_uuid(n)),
+        expires_at=format_utc(rk.at(t + seconds)),
+    )
+
+
+def _door_security(
+    rk: SimpleNamespace, events: list[Any], feed: Any, at: float, config: Any = None
+) -> SecurityState:
+    probe = [*events, feed.ev("door.opened", at)]
+    state: SecurityState = rk.run(probe, rk.initial(parked=True), config)[0].security
+    return state
+
+
+def test_maintenance_second_window_inside_24h_after_a_full_one_is_not_granted(
+    rk: SimpleNamespace,
+) -> None:
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 12 * HOUR, 1), _window(rk, feed, 12 * HOUR + 10, 2 * HOUR, 2)]
+    assert _door_security(rk, events, feed, 12 * HOUR + 20) == AL
+
+
+def test_maintenance_second_window_is_granted_if_the_first_was_short(
+    rk: SimpleNamespace,
+) -> None:
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 1 * HOUR, 1), _window(rk, feed, 12 * HOUR + 10, 2 * HOUR, 2)]
+    assert _door_security(rk, events, feed, 12 * HOUR + 20) == N
+
+
+@pytest.mark.parametrize(("door_at", "expected"), [(12 * HOUR - 1, N), (12 * HOUR + 1, AL)])
+def test_maintenance_window_that_does_not_fit_is_cut(
+    rk: SimpleNamespace, door_at: int, expected: SecurityState
+) -> None:
+    """6 h concedidas y se pide otra de 12 h a las 6 h: se concede recortada a 6 h."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 6 * HOUR, 1), _window(rk, feed, 6 * HOUR, 12 * HOUR, 2)]
+    assert _door_security(rk, events, feed, door_at) == expected
+
+
+def test_maintenance_full_grant_again_after_the_period(rk: SimpleNamespace) -> None:
+    """AMBIGÜEDAD S3B-07: no se fija el borde exacto de las 24 h; a las 36 h (24 h después
+    del fin de la primera) vuelve a caber una ventana completa."""
+    feed = rk.feed()
+    start = 36 * HOUR
+    events = [_window(rk, feed, 0, 12 * HOUR, 1), _window(rk, feed, start, 12 * HOUR, 2)]
+    assert _door_security(rk, events, feed, start + 12 * HOUR - 1) == N
+    assert _door_security(rk, events, feed, start + 12 * HOUR + 1) == AL
+
+
+def test_maintenance_overlapping_windows_add_up(rk: SimpleNamespace) -> None:
+    """AMBIGÜEDAD S3B-08: "la suma de lo concedido" se lee como suma, no como unión: 8 h y
+    luego otra a la 1 h de 10 h se recorta a 4 h (vence a las 5 h, dentro de la primera)."""
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 8 * HOUR, 1), _window(rk, feed, 1 * HOUR, 10 * HOUR, 2)]
+    assert _door_security(rk, events, feed, 7 * HOUR) == N
+    assert _door_security(rk, events, feed, 9 * HOUR) == AL
+
+
+def test_maintenance_cap_follows_the_config(rk: SimpleNamespace) -> None:
+    config = RuleConfig(maintenance_max_s=HOUR)
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, HOUR, 1), _window(rk, feed, 2 * HOUR, HOUR, 2)]
+    assert _door_security(rk, events, feed, 2 * HOUR + 10, config) == AL
+    assert _door_security(rk, events, feed, 2 * HOUR + 10) == N
+
+
+def test_maintenance_cap_counts_windows_evicted_by_the_32_limit(rk: SimpleNamespace) -> None:
+    """36 ventanas de 20 min agotan las 12 h; las 4 primeras ya salieron del estado por el
+    tope de 32, pero siguen contando: una ventana nueva a los 1300 s no se concede."""
+    feed = rk.feed()
+    events = [_window(rk, feed, i, 1200, 100 + i) for i in range(36)]
+    events.append(_window(rk, feed, 1300, HOUR, 200))
+    assert _door_security(rk, events, feed, 1310) == AL
+
+
+def test_maintenance_cap_remembers_expired_windows(rk: SimpleNamespace) -> None:
+    """36 ventanas seguidas de 20 min (sin solaparse) suman 12 h; ya vencieron, pero una
+    nueva dentro de las mismas 24 h no se concede (no depende de S3B-08)."""
+    feed = rk.feed()
+    events = [_window(rk, feed, i * 1200, 1200, 100 + i) for i in range(36)]
+    events.append(_window(rk, feed, 12 * HOUR + 100, HOUR, 200))
+    assert _door_security(rk, events, feed, 12 * HOUR + 110) == AL
+
+
+def test_maintenance_cap_with_few_windows_still_grants(rk: SimpleNamespace) -> None:
+    """Control del anterior: con 31 ventanas de 20 min queda espacio para la nueva."""
+    feed = rk.feed()
+    events = [_window(rk, feed, i, 1200, 100 + i) for i in range(31)]
+    events.append(_window(rk, feed, 1300, HOUR, 200))
+    assert _door_security(rk, events, feed, 1310) == N
+
+
+def test_maintenance_refused_window_produces_no_decision(rk: SimpleNamespace) -> None:
+    feed = rk.feed()
+    events = [_window(rk, feed, 0, 12 * HOUR, 1), _window(rk, feed, 12 * HOUR + 10, HOUR, 2)]
+    final, steps = rk.run(events, rk.initial(parked=True))
+    assert final.security == N
+    assert rk.decisions(steps) == []

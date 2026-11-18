@@ -60,6 +60,9 @@ HAND_TABLE: dict[str, str] = {
             "ignition.changed",
             "device.sensor_fault",
             "camera.person_detected",
+            # Sprint 3, PR B (SPRINT-03-PLAN §6.2): P1, clase `context`. AMBIGÜEDAD S3B-19:
+            # el lector de abajo exige que ADR-0012 lo liste en su fila P1.
+            "clock.tick",
         ),
         "P1",
     ),

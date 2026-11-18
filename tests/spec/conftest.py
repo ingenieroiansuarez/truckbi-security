@@ -1,5 +1,5 @@
-"""Soporte de los tests de especificación de los Sprints 1 a 3 (reloj, IDs, contratos, journal y
-reducer).
+"""Soporte de los tests de especificación de los Sprints 1 a 3 (reloj, IDs, contratos, journal,
+reducer y proyección viva).
 
 Escrito por el especificador a partir de la documentación del repo, sin mirar la
 implementación (METODOLOGIA §3.1). El autor no modifica estos tests: si cree que
@@ -169,6 +169,8 @@ VALID_PAYLOADS: dict[str, dict[str, Any]] = {
     },
     "maintenance.window_closed": {"window_id": WINDOW_ID, "reason": "expired"},
     "config.applied": {"config_version": 1, "sha256": HEX64, "signed_by": "key-sim-config"},
+    # Sprint 3, PR B (SPRINT-03-PLAN §6.2): evento de reloj del edge, schema 1.2.
+    "clock.tick": {"due_at": "2026-01-01T00:10:00Z"},
     "device.sensor_fault": {"sensor_id": "door-driver", "fault": "stuck"},
     "security.state_changed": {
         "dimension": "connectivity",
@@ -227,6 +229,7 @@ def default_source(event_type: str) -> str:
 
 
 DELETE = object()
+CLOCK_TICK_VERSION = "1.2"
 
 
 def make_event(
@@ -247,7 +250,8 @@ def make_event(
         else:
             body[key] = value
     event: dict[str, Any] = {
-        "schema_version": "1.0",
+        # `clock.tick` existe desde el schema 1.2 (SPRINT-03-PLAN §6.2; AMBIGÜEDAD S3B-01).
+        "schema_version": CLOCK_TICK_VERSION if event_type == "clock.tick" else "1.0",
         "event_id": EVENT_ID,
         "tenant_id": "sim-tenant",
         "device_id": "sim-device-01",
@@ -586,6 +590,211 @@ def _reducer_kit() -> SimpleNamespace:
 def rk() -> SimpleNamespace:
     """Kit del reducer (Sprint 3). Falla con `ImportError` mientras no exista el dominio."""
     return _reducer_kit()
+
+
+# ---------------------------------------------------------------------------
+# Sprint 3, PR B: kit de la proyección viva (SPRINT-03-PLAN §6)
+# ---------------------------------------------------------------------------
+#
+# `guardian_edge.projection` y las funciones nuevas del store se importan dentro del
+# fixture `lk`: así los tests anteriores no dependen de que existan.
+
+LIVE_DEVICE = "sim-device-01"
+# AMBIGÜEDAD S3B-14: el edge firma los derivados con su propia identidad. Aquí se usa un
+# `device_id` distinto del de las fuentes para que la secuencia de los derivados no choque
+# con la de los eventos de entrada (ver el informe).
+EDGE_DEVICE = "sim-edge-01"
+EDGE_BOOT = UUID(synth_uuid(0xED6E))
+LIVE_DERIVED_TYPES = frozenset(
+    {"security.state_changed", "incident.created", "incident.updated", "device.sensor_fault"}
+)
+
+
+def parse_utc(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+class LiveFeed:
+    """`GuardianEvent` sintéticos de un dispositivo, con `event_id` y secuencia propios.
+
+    `t` es el desplazamiento en segundos desde `REDUCER_EPOCH`. Dos feeds con `base`
+    distinta nunca repiten `event_id`.
+    """
+
+    def __init__(
+        self,
+        base: int = 0,
+        *,
+        device_id: str = LIVE_DEVICE,
+        tenant_id: str = "sim-tenant",
+        vehicle_id: str = "sim-vehicle-01",
+    ) -> None:
+        self.base = base
+        self.device_id = device_id
+        self.tenant_id = tenant_id
+        self.vehicle_id = vehicle_id
+        self.n = 0
+        self.sequence = 0
+
+    def ev(
+        self,
+        event_type: str = "ignition.changed",
+        t: float = 0,
+        payload: Mapping[str, Any] | None = None,
+        *,
+        sequence: int | None = None,
+        event_id: str | None = None,
+        source: str | None = None,
+        **overrides: Any,
+    ) -> Any:
+        from guardian_contracts import validate_event
+        from guardian_domain.clock import format_utc
+
+        body = copy.deepcopy(dict(payload) if payload is not None else REDUCER_PAYLOADS[event_type])
+        body.update(overrides)
+        number = self.n
+        self.n += 1
+        if sequence is None:
+            sequence = self.sequence
+            self.sequence += 1
+        data = make_event(
+            event_type,
+            body,
+            event_id=event_id or synth_uuid(0xA000_0000 + self.base * 0x1_0000 + number),
+            boot_id=synth_uuid(0xB000),
+            device_id=self.device_id,
+            tenant_id=self.tenant_id,
+            vehicle_id=self.vehicle_id,
+            sequence=sequence,
+            occurred_at=format_utc(REDUCER_EPOCH + timedelta(seconds=t)),
+        )
+        if source is not None:
+            data["source"] = source
+        if event_type in ("identity.failed", "tamper.detected") and "aggregate" in body:
+            data["schema_version"] = "1.1"
+        return validate_event(data)
+
+    def login(self, t: float, session: int = 1) -> Any:
+        return self.ev(
+            "identity.authenticated",
+            t,
+            driver_ref=DRIVER_REF,
+            method="nfc_pin",
+            session_id=str(session_uuid(session)),
+        )
+
+    def close(self, t: float, incident_id: Any, *, session: int = 900) -> Any:
+        return self.ev(
+            "incident.action",
+            t,
+            incident_id=str(incident_id),
+            action="close",
+            actor_kind="operator",
+            actor_ref=OPERATOR_REF,
+            session_id=str(session_uuid(session)),
+            channel="remote_signed",
+        )
+
+    def tick(self, t: float, due: float | None = None) -> Any:
+        from guardian_domain.clock import format_utc
+
+        due_at = REDUCER_EPOCH + timedelta(seconds=t if due is None else due)
+        return self.ev("clock.tick", t, due_at=format_utc(due_at))
+
+
+def _live_kit() -> SimpleNamespace:
+    from guardian_adapters import sqlite_store
+    from guardian_domain.clock import VirtualClock
+    from guardian_edge import projection
+
+    kit = _reducer_kit()
+
+    def edge(device_id: str = EDGE_DEVICE) -> Any:
+        return projection.EdgeIdentity(
+            tenant_id="sim-tenant",
+            vehicle_id="sim-vehicle-01",
+            device_id=device_id,
+            boot_id=EDGE_BOOT,
+        )
+
+    def open_store(
+        path: Path,
+        n: int = 1,
+        *,
+        policy: Any = None,
+        clock: Any = None,
+        fault_hook: Any = None,
+    ) -> Any:
+        return sqlite_store.SqliteEventStore.open(
+            path,
+            boot_id=boot_uuid(n),
+            policy=policy,
+            clock=clock if clock is not None else VirtualClock(REDUCER_EPOCH),
+            fault_hook=fault_hook,
+        )
+
+    def deliver(store: Any, *events: Any) -> list[Any]:
+        """Entrega y confirma en el journal (como el ingest: `receive_many` + `process_inbox`)."""
+        receipts = store.receive_many(list(events))
+        while store.process_inbox():
+            pass
+        return receipts
+
+    def journal(store: Any) -> list[Any]:
+        """El journal en orden de commit."""
+        return [entry.event for entry in store.journal_since()]
+
+    def derived(store: Any) -> list[Any]:
+        return [e for e in journal(store) if e.event_type in LIVE_DERIVED_TYPES]
+
+    def ticks(store: Any) -> list[Any]:
+        return [e for e in journal(store) if e.event_type == "clock.tick"]
+
+    def project(store: Any, start: Any = None, config: Any = None, **kwargs: Any) -> Any:
+        begin = start if start is not None else kit.initial()
+        if config is None:
+            return projection.LiveProjection(store, initial=begin, edge=edge(**kwargs))
+        return projection.LiveProjection(store, initial=begin, edge=edge(**kwargs), config=config)
+
+    def replay_state(store: Any, start: Any = None, config: Any = None) -> Any:
+        """El estado de un replay: `fold` sobre `reduction_stream(store)`."""
+        stream = tuple(projection.reduction_stream(store))
+        return kit.run(stream, start, config)[0]
+
+    def wire(events: Iterable[Any]) -> list[bytes]:
+        from guardian_contracts import serialize_event
+
+        return [serialize_event(e) for e in events]
+
+    return SimpleNamespace(
+        rk=kit,
+        projection=projection,
+        store_module=sqlite_store,
+        feed=lambda base=0, **kw: LiveFeed(base, **kw),
+        edge=edge,
+        edge_device=EDGE_DEVICE,
+        edge_boot=EDGE_BOOT,
+        device=LIVE_DEVICE,
+        derived_types=LIVE_DERIVED_TYPES,
+        open_store=open_store,
+        deliver=deliver,
+        journal=journal,
+        derived=derived,
+        ticks=ticks,
+        project=project,
+        replay_state=replay_state,
+        wire=wire,
+        parse_utc=parse_utc,
+        at=lambda seconds: REDUCER_EPOCH + timedelta(seconds=seconds),
+        epoch=REDUCER_EPOCH,
+        state_hash=kit.state.state_hash,
+    )
+
+
+@pytest.fixture(scope="session")
+def lk() -> SimpleNamespace:
+    """Kit de la proyección viva (Sprint 3, PR B). Falla con `ImportError` mientras no exista."""
+    return _live_kit()
 
 
 # ---------------------------------------------------------------------------

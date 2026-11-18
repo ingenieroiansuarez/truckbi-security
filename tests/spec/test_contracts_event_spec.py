@@ -411,14 +411,18 @@ def test_derived_types_match_protocol_document(spec: SimpleNamespace) -> None:
 
 
 def test_no_event_type_names_a_vehicle_actuation_inv01(spec: SimpleNamespace) -> None:
+    """Sprint 3 PR B: se compara por palabra (partes separadas por `.` o `_`), no por
+    subcadena, porque `clock.tick` contiene `lock` sin nombrar un bloqueo. Cada palabra del
+    tipo no puede empezar por una raíz prohibida."""
     forbidden = (
         "engine",
         "immobil",
         "inmovil",
         "starter",
         "lock",
+        "unlock",
         "jam",
-        "can.",
+        "can",
         "j1939",
         "command",
         "actuat",
@@ -428,7 +432,20 @@ def test_no_event_type_names_a_vehicle_actuation_inv01(spec: SimpleNamespace) ->
         "block",
     )
     for event_type in spec.event_types:
-        assert not any(word in event_type for word in forbidden), event_type
+        words = event_type.replace("_", ".").split(".")
+        assert not any(w.startswith(f) for w in words for f in forbidden), event_type
+        assert "can." not in event_type, event_type
+
+
+def test_actuation_word_check_still_catches_real_names() -> None:
+    """Control del cambio anterior: la comparación por palabra sigue atrapando nombres de
+    actuación, también dentro de una palabra compuesta."""
+    forbidden = ("engine", "lock", "can", "cut", "immobil")
+    for bad in ("engine.cut", "door.lock", "door.lock_all", "can.write", "vehicle.immobilize"):
+        words = bad.replace("_", ".").split(".")
+        assert any(w.startswith(f) for w in words for f in forbidden), bad
+    words = ["clock", "tick"]
+    assert not any(w.startswith(f) for w in words for f in forbidden)
 
 
 def test_allowed_sources_match_schema(spec: SimpleNamespace, any_event_type: str) -> None:
