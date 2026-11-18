@@ -212,6 +212,10 @@ def test_inv05_edge_to_cloud_exactly_one_copy(  # noqa: PLR0915 - una sola propi
                         store.close()
                         store = open_store()
                         client = new_client(store)
+                    finally:
+                        # La falla es de esta acción. Si el cliente no envió (outbox vacío o
+                        # esperando su backoff), no queda armada para el drenaje.
+                        link.mode = "ok"
             # Drenaje con la red sana.
             for _ in range(200):
                 if store.outbox_state().pending == 0:
