@@ -30,8 +30,10 @@ Contrato que se especifica, frase por frase:
   borra el rechazo guardado de su límite, sin importar cuánto lugar deja la entrada (S-23,
   con el residual V10-01). En un límite más alto (general → `protected` → `critical`) se
   borra solo si la reserva entre los dos límites alcanza para el rechazo guardado:
-  `limit(propio) + tamaño ≤ limit(alto)`. Lo que entra al límite de abajo nunca ocupa esa
-  reserva, así que el rechazo cabe aunque después se llene (V9-01, verificadores 9 y 10).
+  `limit(propio) + tamaño ≤ limit(alto)`. Mientras `degraded` está en `False`, lo usado no
+  pasa del límite general, así que el rechazo cabe aunque después se llene; un evento
+  `protected` sí puede ocupar la reserva crítica, pero solo con `used ≥ límite general`, y
+  entonces `degraded` ya es `True` (V9-01, verificadores 9 a 11; V12-02).
   Hacia arriba se evalúa con el presupuesto vigente (S-22). Los de límites más bajos no se
   borran nunca. Sin
   presupuesto (`total_bytes=None`) entrar no borra nada (V9-02). Un agregado de un emisor
@@ -50,7 +52,7 @@ Contrato que se especifica, frase por frase:
 - C6. Solo cambia `degraded`: no cambia qué se guarda ni qué se rechaza.
 - C7 (Costo). Un `REFUSED` de un evento más grande que todo el espacio de su límite deja
   `degraded` en `True` mientras el presupuesto no alcance para ese evento, o hasta que entre
-  uno de ese tamaño (V7-03; aclarado tras S-14).
+  uno de ese tamaño o más (V7-03; aclarado tras S-14; V12-01).
 
 Para que cada test pruebe la saturación y no la regla vieja (`used_bytes ≥ limit(CONTEXT)`),
 todos comprueban que `used_bytes < limit(CONTEXT)` cuando esperan `degraded is True`, y que
@@ -1513,7 +1515,7 @@ def test_refusal_bigger_than_the_whole_limit_marks_while_the_budget_is_short(
     `degraded` en `True` aunque entre otra cosa, aunque se reabra con un presupuesto mayor
     que todavía no alcanza y aunque se rechace después algo más chico (que no lo reemplaza,
     C2). Deja de marcar cuando el presupuesto alcanza para el latido, y se borra cuando entra
-    uno de ese tamaño (C2b)."""
+    uno de ese tamaño o más (C2b, V12-01)."""
     feed = Feed(spec)
     huge = feed.make("device.heartbeat")
     small = feed.make("ignition.changed")
@@ -1542,7 +1544,7 @@ def test_refusal_bigger_than_the_whole_limit_marks_while_the_budget_is_short(
     with _open(db, spec, 5, policy=room_for_huge) as store:
         assert store.budget().used_bytes + size(huge) == _general(room_for_huge)
         _assert_not_degraded(store, room_for_huge)
-        # C7 "o hasta que entre uno de ese tamaño": entra un latido del mismo tamaño.
+        # C7 "o hasta que entre uno de ese tamaño o más": entra un latido del mismo tamaño.
         same = feed.make("device.heartbeat")
         assert size(same) == size(huge)
         assert store.receive(same).status == ACCEPTED

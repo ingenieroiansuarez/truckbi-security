@@ -37,7 +37,7 @@ def test_validate_rejects_every_invalid_scenario_example() -> None:
     assert "ok:" not in result.stdout
 
 
-def test_run_s06_reports_delivered_sequence_and_pending_expectations() -> None:
+def test_run_s06_reports_delivered_sequence_and_expectations() -> None:
     result = guardian("scenario", "run", "S06")
     assert result.returncode == 0, result.stderr
     out = result.stdout
@@ -50,7 +50,11 @@ def test_run_s06_reports_delivered_sequence_and_pending_expectations() -> None:
     hashes = {line.split()[-1] for line in out.splitlines() if "sha256" in line}
     assert len(hashes) == 1
     assert "replays: 3, secuencias idénticas" in out
-    assert "pendiente: expect: aserciones de estado pendientes (Sprint 3, reducer)" in out
+    assert "estado final: security=NORMAL, connectivity=OFFLINE, power=MAIN, health=HEALTHY" in out
+    assert "expect.final: ok" in out
+    assert "expect.transitions: ok" in out
+    assert "FALLA" not in out
+    assert "pendiente: expect.vehicle_actuator_commands" in out
 
 
 @pytest.mark.parametrize("path", SCENARIO_FILES, ids=lambda p: p.name)

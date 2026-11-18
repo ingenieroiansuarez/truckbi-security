@@ -3,8 +3,12 @@
 Fuente: SPRINT-02-PLAN §4.5 (`run_scenario(..., data_dir)`, fallas `duplicate`,
 `out_of_order`, `crash_before_commit`, `crash_after_commit`; `clock_jump` pendiente;
 `RunReport.journal`, `journal_hashes`, `faults_applied`, `journal_checks`), ESCENARIOS.md
-§1 (sobre del runner, `expect` pendiente) y ADR-0011 (secuencia persistida, `boot_id`
+§1 (sobre del runner) y ADR-0011 (secuencia persistida, `boot_id`
 nuevo en cada arranque).
+
+Actualizado por el especificador del Sprint 3 (PR-0010): `expect`, `initial` y `context` ya
+no son pendientes (SPRINT-03-PLAN §4.5). La versión anterior está en
+`docs/revisiones/PR-0010/test_journal_runner_spec.py.antes-sprint3.py.txt`.
 
 Los escenarios se arman en memoria a partir de S06 (solo cambian `id`, `name`,
 `invariants` y `events`), así cada falla se prueba aislada y en cada posición.
@@ -24,13 +28,7 @@ import pytest
 
 from guardian_contracts import ContractViolation, GuardianEvent, Scenario, serialize_event
 from guardian_contracts import validate_scenario as _validate
-from guardian_edge.runner import (
-    EPOCH,
-    PENDING_CONTEXT,
-    PENDING_EXPECT,
-    PENDING_INITIAL,
-    run_scenario,
-)
+from guardian_edge.runner import EPOCH, run_scenario
 
 pytestmark = pytest.mark.spec
 
@@ -96,6 +94,15 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _assert_no_reducer_pending(pending: Sequence[str]) -> None:
+    """Desde el Sprint 3 (SPRINT-03-PLAN §4.5) `pending` ya no incluye `expect`, `initial`
+    ni `context`: solo lo que llega después (conteo instrumentado de actuación y
+    `outbox_count`, Sprint 4) y las fallas no inyectadas (`clock_jump`, Sprint 8)."""
+    for item in pending:
+        assert item.split(":")[0].strip() not in ("expect", "initial", "context"), item
+        assert "Sprint 3" not in item, item
+
+
 def _assert_clean_checks(report: Any) -> None:
     checks = report.journal_checks
     assert checks.lost == 0
@@ -142,8 +149,7 @@ def test_run_without_faults_journals_every_delivered_event(
     assert report.faults_applied == ()
     assert len(report.journal_hashes) == 3
     assert all(isinstance(h, str) and h for h in report.journal_hashes)
-    for pending in (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT):
-        assert pending in report.pending
+    _assert_no_reducer_pending(report.pending)
 
 
 def test_defaults_are_three_replays_and_own_temp_dir(spec: SimpleNamespace) -> None:
@@ -317,7 +323,7 @@ def test_clock_jump_is_reported_as_pending(spec: SimpleNamespace, index: int) ->
     assert len(pending) == 1
     assert f"events[{index}]" in pending[0]
     assert "Sprint 8" in pending[0]
-    assert PENDING_EXPECT in report.pending
+    _assert_no_reducer_pending(report.pending)
     # Sin inyección, el journal es el de la secuencia limpia.
     assert _wire(report.journal) == _wire(clean.journal)
     _assert_clean_checks(report)

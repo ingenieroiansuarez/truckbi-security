@@ -1,8 +1,9 @@
 """CLI ``guardian``.
 
-Códigos de salida: 0 todo válido, determinista y con el journal sano; 1 escenario
-inválido, no determinista o con pérdidas, duplicados, desorden o base no íntegra en el
-journal; 2 uso incorrecto o escenario no encontrado.
+Códigos de salida: 0 todo válido, determinista, con el journal sano y las expectativas
+cumplidas; 1 escenario inválido, no determinista, con pérdidas, duplicados, desorden o
+base no íntegra en el journal, o con una expectativa (``expect``) que no se cumple
+(desde el Sprint 3); 2 uso incorrecto o escenario no encontrado.
 """
 
 from __future__ import annotations
@@ -101,8 +102,48 @@ def _report_dict(report: RunReport) -> dict[str, object]:
             "integrity_ok": report.journal_checks.integrity_ok,
         },
         "journal_conflicts": report.journal_checks.conflicts,
+        "passed": report.passed,
+        "state_hashes": list(report.state_hashes),
+        "final_state": _final_dict(report),
+        "expectations": [
+            {"name": e.name, "ok": e.ok, "detail": e.detail} for e in report.expectations
+        ],
+        "transitions": [
+            {
+                "at_seconds": t.at_seconds,
+                "dimension": t.dimension,
+                "from": t.from_state,
+                "to": t.to_state,
+                "rule_id": t.rule_id,
+                "cause_event_ids": [str(c) for c in t.cause_event_ids],
+            }
+            for t in report.transitions
+        ],
+        "incidents": [
+            {
+                "incident_id": str(i.incident_id),
+                "kind": i.kind,
+                "severity": i.severity,
+                "status": str(i.status),
+                "rule_id": i.rule_id,
+                "source_event_ids": [str(e) for e in i.source_event_ids],
+            }
+            for i in report.incidents
+        ],
         "journal": [e.model_dump(mode="json") for e in report.journal],
         "delivered": [e.model_dump(mode="json") for e in report.delivered],
+    }
+
+
+def _final_dict(report: RunReport) -> dict[str, str]:
+    final = report.final_state
+    if final is None:
+        return {}
+    return {
+        "security": str(final.security),
+        "connectivity": str(final.connectivity),
+        "power": str(final.power),
+        "health": str(final.health),
     }
 
 
@@ -127,6 +168,15 @@ def _print_text(report: RunReport, out: TextIO) -> None:
         f"en_orden={checks.in_sequence_order}, integro={checks.integrity_ok}",
         file=out,
     )
+    final = _final_dict(report)
+    print("estado final: " + ", ".join(f"{k}={v}" for k, v in final.items()), file=out)
+    for t in report.transitions:
+        print(
+            f"  t={t.at_seconds} {t.dimension}: {t.from_state} -> {t.to_state} ({t.rule_id})",
+            file=out,
+        )
+    for e in report.expectations:
+        print(f"expect.{e.name}: {'ok' if e.ok else 'FALLA'} ({e.detail})", file=out)
     for item in report.pending:
         print(f"pendiente: {item}", file=out)
 
@@ -145,7 +195,8 @@ def _cmd_run(args: argparse.Namespace, out: TextIO) -> int:
         print(json.dumps(_report_dict(report), ensure_ascii=False, indent=2), file=out)
     else:
         _print_text(report, out)
-    return EXIT_OK if report.deterministic and report.journal_checks.ok else EXIT_FAILED
+    ok = report.deterministic and report.journal_checks.ok and report.passed
+    return EXIT_OK if ok else EXIT_FAILED
 
 
 def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:

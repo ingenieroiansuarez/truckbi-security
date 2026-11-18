@@ -1,0 +1,114 @@
+{
+  "scenario_version": "1.0",
+  "id": "S01",
+  "name": "normal_driving",
+  "description": "Jornada normal: el conductor se autentica estacionado, abre y cierra su puerta, arranca, conduce media hora, se detiene y vuelve a abrir la puerta dentro de su sesión. La seguridad se queda en NORMAL todo el recorrido, sin transiciones ni incidentes.",
+  "seed": 101,
+  "invariants": [
+    "INV-01",
+    "INV-04"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 0,
+      "event_type": "identity.authenticated",
+      "payload": {
+        "driver_ref": "drv-00000000000000000000000000000001",
+        "method": "nfc_pin",
+        "session_id": "00000000-0000-4000-8000-000000000101"
+      }
+    },
+    {
+      "at_seconds": 5,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    },
+    {
+      "at_seconds": 8,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    },
+    {
+      "at_seconds": 10,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": true
+      }
+    },
+    {
+      "at_seconds": 15,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": true,
+        "speed_kph": 60
+      }
+    },
+    {
+      "at_seconds": 1800,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": false,
+        "speed_kph": 0
+      }
+    },
+    {
+      "at_seconds": 1805,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": false
+      }
+    },
+    {
+      "at_seconds": 1810,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    },
+    {
+      "at_seconds": 1815,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "ALERT",
+      "INCIDENT",
+      "RECOVERY"
+    ],
+    "transitions": [],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

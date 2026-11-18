@@ -1,0 +1,87 @@
+{
+  "scenario_version": "1.0",
+  "id": "S21",
+  "name": "person_detected_only",
+  "description": "Camión estacionado, desatendido y fuera de mantenimiento. La cámara detecta una persona con alta confianza tres veces y no hay otra evidencia: el estado de seguridad no cambia (INV-06); la detección queda solo como evidencia asociable.",
+  "seed": 2121,
+  "invariants": [
+    "INV-01",
+    "INV-06"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 10,
+      "event_type": "camera.person_detected",
+      "payload": {
+        "camera_id": "cam-cabin",
+        "confidence": 0.99,
+        "bbox": [
+          0.2,
+          0.1,
+          0.6,
+          0.9
+        ],
+        "model_id": "person-det@0123456789ab"
+      }
+    },
+    {
+      "at_seconds": 20,
+      "event_type": "camera.person_detected",
+      "payload": {
+        "camera_id": "cam-cabin",
+        "confidence": 0.95,
+        "bbox": [
+          0.2,
+          0.1,
+          0.6,
+          0.9
+        ],
+        "model_id": "person-det@0123456789ab"
+      }
+    },
+    {
+      "at_seconds": 30,
+      "event_type": "camera.person_detected",
+      "payload": {
+        "camera_id": "cam-cabin",
+        "confidence": 1.0,
+        "bbox": [
+          0.2,
+          0.1,
+          0.6,
+          0.9
+        ],
+        "model_id": "person-det@0123456789ab"
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "ALERT",
+      "INCIDENT"
+    ],
+    "transitions": [],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

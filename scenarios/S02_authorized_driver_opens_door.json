@@ -1,0 +1,83 @@
+{
+  "scenario_version": "1.0",
+  "id": "S02",
+  "name": "authorized_driver_opens_door",
+  "description": "El camión está estacionado y sin conductor autenticado. El conductor se autentica con NFC + PIN (solo llega su seudónimo y la sesión) y abre la puerta: con la sesión vigente no hay evidencia ni alerta.",
+  "seed": 202,
+  "invariants": [
+    "INV-01",
+    "INV-07"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 0,
+      "event_type": "identity.authenticated",
+      "payload": {
+        "driver_ref": "drv-00000000000000000000000000000002",
+        "method": "nfc_pin",
+        "session_id": "00000000-0000-4000-8000-000000000202"
+      }
+    },
+    {
+      "at_seconds": 3,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    },
+    {
+      "at_seconds": 30,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "driver",
+        "sensor_id": "door-driver-1"
+      }
+    },
+    {
+      "at_seconds": 600,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "sleeper",
+        "sensor_id": "door-sleeper-1"
+      }
+    },
+    {
+      "at_seconds": 620,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "sleeper",
+        "sensor_id": "door-sleeper-1"
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "ALERT",
+      "INCIDENT"
+    ],
+    "transitions": [],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

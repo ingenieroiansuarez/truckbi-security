@@ -1,0 +1,16 @@
+{
+  "profile": "replay",
+  "events": 1000000,
+  "elapsed_s": 56.26431193600001,
+  "events_per_s": 17773.255649824496,
+  "rss_before_bytes": 19787776,
+  "rss_after_bytes": 20570112,
+  "incidents_in_state": 2,
+  "evidence_in_state": 256,
+  "binding": false,
+  "machine": {
+    "python": "3.12.3",
+    "platform": "Linux-6.18.44-fc-v553-x86_64-with-glibc2.39",
+    "processor": "x86_64"
+  }
+}

@@ -15,9 +15,7 @@ from guardian_contracts import ContractViolation, validate_scenario
 from guardian_edge import runner
 from guardian_edge.runner import (
     EPOCH,
-    PENDING_CONTEXT,
-    PENDING_EXPECT,
-    PENDING_INITIAL,
+    PENDING_CONSTANTS,
     run_scenario,
     sequence_hash,
 )
@@ -38,7 +36,7 @@ def test_s06_runs_deterministically(s06: dict[str, Any]) -> None:
         "2026-01-01T00:00:10Z",
         "2026-01-01T00:00:12Z",
     ]
-    assert report.pending == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
+    assert report.pending == PENDING_CONSTANTS
     assert report.sequence_hashes[0] == sequence_hash(report.delivered)
 
 
@@ -96,7 +94,7 @@ def test_duplicate_fault_is_applied_and_journal_keeps_one(s06: dict[str, Any]) -
     assert report.faults_applied == ("duplicate en events[1]",)
     assert len(report.journal) == 2
     assert report.journal_checks.ok
-    assert report.pending == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
+    assert report.pending == PENDING_CONSTANTS
 
 
 def test_clock_jump_stays_pending_and_is_not_applied(s06: dict[str, Any]) -> None:
@@ -105,9 +103,9 @@ def test_clock_jump_stays_pending_and_is_not_applied(s06: dict[str, Any]) -> Non
     report = run_scenario(validate_scenario(data), replays=1)
     assert len(report.delivered) == 2
     assert report.faults_applied == ()
-    assert report.pending[:3] == (PENDING_EXPECT, PENDING_INITIAL, PENDING_CONTEXT)
-    assert "fault `clock_jump` en events[1]" in report.pending[3]
-    assert "Sprint 8" in report.pending[3]
+    assert report.pending[: len(PENDING_CONSTANTS)] == PENDING_CONSTANTS
+    assert "fault `clock_jump` en events[1]" in report.pending[1]
+    assert "Sprint 8" in report.pending[1]
 
 
 def test_port_inputs_go_through_the_port_double_and_share_sequence(

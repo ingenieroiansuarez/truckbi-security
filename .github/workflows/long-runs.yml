@@ -70,6 +70,8 @@ jobs:
       - run: uv run pytest tests/load
         env:
           GUARDIAN_P1_SECONDS: ${{ inputs.p1_seconds }}
+          # ROADMAP Sprint 3: reducer con 1 millón de eventos en replay.
+          GUARDIAN_REDUCER_EVENTS: "1000000"
       - name: Medición P1 y P2 en JSON
         env:
           P1_SECONDS: ${{ inputs.p1_seconds }}
@@ -80,3 +82,7 @@ jobs:
             --write "$RUNNER_TEMP/perf/journal-load-p1.json"
           uv run python tools/perf/journal_load.py --profile p2 \
             --write "$RUNNER_TEMP/perf/journal-load-p2.json"
+          uv run python tools/perf/reducer_load.py --profile rules --seconds 600 \
+            --write "$RUNNER_TEMP/perf/reducer-rules.json"
+          uv run python tools/perf/reducer_load.py --profile replay --events 1000000 \
+            --write "$RUNNER_TEMP/perf/reducer-replay.json"

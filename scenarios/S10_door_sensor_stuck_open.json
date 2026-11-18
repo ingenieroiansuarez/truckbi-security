@@ -1,0 +1,94 @@
+{
+  "scenario_version": "1.0",
+  "id": "S10",
+  "name": "door_sensor_stuck_open",
+  "description": "El camión va en marcha y el sensor de la puerta de la litera queda abierto más de door_stuck_after_s: el sensor pasa a STUCK y la salud a DEGRADED (R-040). Después el camión se estaciona sin conductor autenticado y el sensor pegado vuelve a marcar apertura: sus lecturas no cuentan y no hay alerta de seguridad.",
+  "seed": 1010,
+  "invariants": [
+    "INV-01"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": false,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 0,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": true
+      }
+    },
+    {
+      "at_seconds": 5,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": true,
+        "speed_kph": 50
+      }
+    },
+    {
+      "at_seconds": 10,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "sleeper",
+        "sensor_id": "door-sleeper-1"
+      }
+    },
+    {
+      "at_seconds": 140,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": true,
+        "speed_kph": 55
+      }
+    },
+    {
+      "at_seconds": 600,
+      "event_type": "motion.changed",
+      "payload": {
+        "moving": false,
+        "speed_kph": 0
+      }
+    },
+    {
+      "at_seconds": 700,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "sleeper",
+        "sensor_id": "door-sleeper-1"
+      }
+    }
+  ],
+  "expect": {
+    "final": {
+      "security": "NORMAL",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "DEGRADED"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "ALERT",
+      "INCIDENT"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 140,
+        "dimension": "health",
+        "to": "DEGRADED"
+      }
+    ],
+    "incidents": {
+      "count": 0
+    },
+    "vehicle_actuator_commands": 0
+  }
+}

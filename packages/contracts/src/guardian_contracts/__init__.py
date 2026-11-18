@@ -16,10 +16,17 @@ from guardian_contracts.events import (
     serialize_event,
     validate_event,
 )
-from guardian_contracts.scenarios import Scenario, ScenarioEvent, load_scenario, validate_scenario
+from guardian_contracts.scenarios import (
+    EXPECT_CONSTANTS,
+    Scenario,
+    ScenarioEvent,
+    load_scenario,
+    validate_scenario,
+)
 
 __all__ = [
     "DERIVED_EVENT_TYPES",
+    "EXPECT_CONSTANTS",
     "INPUT_EVENT_TYPES",
     "MAX_EVENT_BYTES",
     "ContractViolation",
