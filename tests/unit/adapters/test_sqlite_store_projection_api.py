@@ -239,3 +239,24 @@ def test_inbox_of_lists_a_device_events_still_in_the_inbox(db: Path) -> None:
         assert [e.event_id for e in store.inbox_of("other-01")] == [event_id(3)]
         store.process_inbox()
         assert store.inbox_of("sim-device-01") == []
+
+
+def test_present_lists_the_confirmed_ids_in_one_read(db: Path) -> None:
+    # V6-0011-02: qué candidatos están, en el journal o en el inbox.
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        assert store.present([]) == set()
+        store.receive(make_event(0))
+        store.process_inbox()
+        store.receive(make_event(1))
+        ids = [event_id(1), event_id(2), event_id(3)]
+        assert store.present(ids) == {event_id(1), event_id(2)}
+
+
+def test_inbox_of_skips_a_damaged_row(db: Path) -> None:
+    # V6-0011-01: una fila dañada no se devuelve ni lanza; process_inbox la aparta.
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        store.receive_many([make_event(0), make_event(1)])
+        store._live().execute(
+            "UPDATE inbox SET raw_sha256 = ? WHERE event_id = ?", ("0" * 64, str(event_id(1)))
+        )
+        assert [e.event_id for e in store.inbox_of("sim-device-01")] == [event_id(2)]

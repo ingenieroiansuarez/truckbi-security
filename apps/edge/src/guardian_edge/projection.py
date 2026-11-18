@@ -622,7 +622,10 @@ class LiveProjection:
             self._store.process_inbox()
             self.catch_up()
             self._tick_unreduced = None
-            return True
+            if self.next_deadline() != due:
+                return True
+            # El tic que se tomó por propio no cumplió el plazo (uno ajeno con la fórmula del
+            # ID, V6-0011-03): se escribe uno.
         for _ in range(_SEQUENCE_ATTEMPTS):
             sequence = self._sequence
             if sequence > MAX_SEQUENCE:
@@ -698,28 +701,37 @@ class LiveProjection:
 
     def _resolve(self, envelope: dict[str, Any]) -> dict[str, Any] | None:
         """El derivado con un ``event_id`` libre, o ``None`` si ya está escrito (una fila
-        con ese ID que es este mismo derivado) o si todos los candidatos están ocupados."""
+        con ese ID que es este mismo derivado) o si todos los candidatos están ocupados.
+
+        Se miran todos los candidatos antes de elegir uno libre: si el ocupante de uno
+        anterior desapareció (recibo agregado que rotó, fila en cuarentena), el derivado ya
+        escrito en uno posterior se reconoce y no se escribe otra vez (V6-0011-02)."""
         base = UUID(envelope["event_id"])
         base = self._bases.get(base, base)
-        for attempt in range(_ID_ATTEMPTS):
-            candidate_id = _candidate(NS_DERIVED, base, attempt)
+        free: tuple[int, dict[str, Any]] | None = None
+        ids = [_candidate(NS_DERIVED, base, attempt) for attempt in range(_ID_ATTEMPTS)]
+        # El candidato 0 se lee siempre; los demás, solo si están (una lectura para todos).
+        present = {ids[0], *self._store.present(ids[1:])}
+        for attempt, candidate_id in enumerate(ids):
             candidate = {**envelope, "event_id": str(candidate_id)}
-            existing = self._store.event_json(candidate_id)
-            if existing is None and self._store.is_aggregated(candidate_id):
-                continue  # lo ocupa un evento agregado, que ``event_json`` no ve (V5-0011-01)
-            if existing is None:
-                if attempt:
-                    self._reasons.add("derived_id_taken")
-                    self._bases[candidate_id] = base
-                return candidate
-            if _same_derived(existing, candidate):
+            existing = self._store.event_json(candidate_id) if candidate_id in present else None
+            if existing is not None and _same_derived(existing, candidate):
                 # Es del edge (``_same_derived`` compara el ``device_id``).
                 self._sequence = max(self._sequence, int(existing["sequence"]) + 1)
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return None
-        self._reasons.add("derived_id_exhausted")
-        return None
+            # Un ID que ocupa un evento agregado no lo ve ``event_json`` (V5-0011-01).
+            if existing is None and free is None and not self._store.is_aggregated(candidate_id):
+                free = (attempt, candidate)
+        if free is None:
+            self._reasons.add("derived_id_exhausted")
+            return None
+        attempt, candidate = free
+        if attempt:
+            self._reasons.add("derived_id_taken")
+            self._bases[UUID(candidate["event_id"])] = base
+        return candidate
 
     def _store_derived(self, events: list[GuardianEvent]) -> None:
         queue = list(events)

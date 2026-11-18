@@ -223,6 +223,10 @@ _SQL_EVENT_BY_ID = (
     "UNION ALL SELECT raw, raw_sha256 FROM inbox WHERE event_id = ?"
 )
 _SQL_INBOX_OF_DEVICE = "SELECT raw, raw_sha256 FROM inbox WHERE device_id = ? ORDER BY arrival"
+_SQL_PRESENT_IDS = (
+    "SELECT event_id FROM journal WHERE event_id IN (SELECT value FROM json_each(?)) "
+    "UNION SELECT event_id FROM inbox WHERE event_id IN (SELECT value FROM json_each(?))"
+)
 _SQL_HAS_EVENT = (
     "SELECT 1 FROM journal WHERE event_id = ? UNION ALL SELECT 1 FROM inbox WHERE event_id = ?"
 )
@@ -1296,9 +1300,15 @@ class SqliteEventStore:
     def inbox_of(self, device_id: str) -> list[GuardianEvent]:
         """Los eventos de ``device_id`` confirmados en el inbox y todavía no pasados al
         journal, revalidados: el edge reconoce al arrancar lo suyo que quedó ahí antes de
-        un corte (V5-0011-02)."""
-        rows = self._rows(_SQL_INBOX_OF_DEVICE, (device_id,))
-        return [_decode(bytes(raw), str(digest)) for raw, digest in rows]
+        un corte (V5-0011-02). Una fila dañada no se devuelve ni lanza: ``process_inbox`` la
+        aparta a cuarentena, como siempre (V6-0011-01)."""
+        events: list[GuardianEvent] = []
+        for raw, digest in self._rows(_SQL_INBOX_OF_DEVICE, (device_id,)):
+            try:
+                events.append(_decode(bytes(raw), str(digest)))
+            except JournalCorrupted:
+                continue
+        return events
 
     def event_json(self, event_id: UUID) -> dict[str, Any] | None:
         """Como ``event``, pero el JSON guardado sin validar el schema (sí la huella): para
@@ -1348,6 +1358,12 @@ class SqliteEventStore:
         if not isinstance(event_id, UUID):
             raise TypeError(f"event_id debe ser UUID, no {type(event_id).__name__}")
         return bool(self._rows(_SQL_HAS_EVENT, (str(event_id), str(event_id))))
+
+    def present(self, event_ids: list[UUID]) -> set[UUID]:
+        """Cuáles de esos ``event_id`` están confirmados (journal o inbox), en una sola
+        lectura: el edge mira todos los candidatos de un derivado (V6-0011-02)."""
+        ids = json.dumps([str(e) for e in event_ids])
+        return {UUID(str(row[0])) for row in self._rows(_SQL_PRESENT_IDS, (ids, ids))}
 
     def is_aggregated(self, event_id: UUID) -> bool:
         """¿Ese evento se confirmó como ``AGGREGATED``? (entre los últimos

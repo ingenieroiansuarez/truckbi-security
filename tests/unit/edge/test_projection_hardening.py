@@ -787,3 +787,33 @@ def test_a_foreign_tick_left_in_the_inbox_is_not_taken_as_own(db: Path) -> None:
         live = LiveProjection(store, initial=_initial(), edge=EDGE)
         assert live._tick_unreduced is None
         assert live._sequence == 0
+
+
+def test_a_derived_written_on_a_later_candidate_is_recognized_when_the_first_frees_up(
+    store: SqliteEventStore,
+) -> None:
+    # V6-0011-02: el ocupante del candidato 0 desapareció; el derivado ya está en el 1.
+    base = uuid5(NS_DERIVED, f"{event_id(1)}:0")
+    squatter = make_event(0, eid=50, device_id="evil-01", **_QUIET)
+    _put(store, squatter.model_copy(update={"event_id": base}))
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(eid=1))
+    live.catch_up()
+    store._live().execute("DELETE FROM journal WHERE event_id = ?", (str(base),))
+    again = LiveProjection(store, initial=_initial(), edge=EDGE)
+    (written,) = _edge_rows(store)
+    assert written.event_id == uuid5(NS_DERIVED, f"{base}:1")
+    assert again.reasons == ("derived_id_taken",)
+
+
+def test_a_foreign_tick_taken_as_own_that_misses_the_deadline_still_gets_a_tick(
+    store: SqliteEventStore,
+) -> None:
+    # V6-0011-03: si tras reducir el tic "propio" el plazo sigue, se escribe uno.
+    live = _suspicious(store)
+    due = live.next_deadline()
+    assert due is not None
+    live._tick_unreduced = due
+    assert live.tick(due) is True
+    assert [e.event_type for e in _edge_rows(store)].count("clock.tick") == 1
+    assert live.next_deadline() != due

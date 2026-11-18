@@ -346,14 +346,6 @@ def test_verif6_inbox_of_cost_is_linear_in_edge_rows(
 # ---------------------------------------------------------------- V6-0011-01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0011-01: inbox_of, llamado en el constructor de LiveProjection, decodifica "
-    "con huella y schema toda fila del inbox con el device_id del edge y lanza "
-    "JournalCorrupted si una no coincide. Antes de bfb091c el constructor solo leía el "
-    "journal y process_inbox apartaba esa fila a cuarentena; ahora una sola fila dañada "
-    "en el inbox impide construir la proyección viva (el edge no arranca su reducer)",
-)
 def test_v6_0011_01_a_corrupted_edge_row_in_the_inbox_stops_the_projection(db: Path) -> None:
     # El tic propio que quedó confirmado en el inbox antes de un corte (la fila que
     # ``inbox_of`` vino a leer) se daña en disco.
@@ -378,14 +370,6 @@ def test_v6_0011_01_a_corrupted_edge_row_in_the_inbox_stops_the_projection(db: P
 # ---------------------------------------------------------------- V6-0011-03
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0011-03: un clock.tick ajeno en el inbox con el device_id del edge y un "
-    "event_id que cumple la fórmula pública (de cualquier boot_id) fija _tick_unreduced con "
-    "su due_at. Si su occurred_at es anterior al plazo, el primer tick() pasa ese tic al "
-    "journal, devuelve True sin escribir nada y el plazo sigue vencido: el tic del edge "
-    "llega recién en la llamada siguiente",
-)
 def test_v6_0011_03_forged_tick_in_the_inbox_delays_the_deadline(
     store: SqliteEventStore,
 ) -> None:
@@ -435,15 +419,6 @@ def _aggregated_squat_then_panic(store: SqliteEventStore, panic: GuardianEvent) 
     assert created.event_id == uuid5(NS_DERIVED, f"{_created_id(panic)}:1")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0011-02: _resolve recorre los candidatos y devuelve el primero libre sin "
-    "mirar si un candidato posterior ya es este mismo derivado. Con V5-0011-01 corregido, "
-    "el incident.created queda en el candidato 1 porque el 0 lo ocupa un recibo AGGREGATED; "
-    "cuando ese recibo sale de los últimos AGGREGATED_RECEIPTS (4096 agregados más de la "
-    "misma inundación), el candidato 0 queda libre y el reinicio escribe el incident.created "
-    "otra vez, con secuencia nueva: dos incident.created del mismo pánico en el journal",
-)
 def test_v6_0011_02_derived_rewritten_after_the_aggregated_receipt_rotates(db: Path) -> None:
     policy = RetentionPolicy(flood_individual_limit=1)
     panic = _panic(0, 1)
@@ -465,14 +440,6 @@ def test_v6_0011_02_derived_rewritten_after_the_aggregated_receipt_rotates(db: P
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0011-02, variante de la sospecha del verificador 5: el ocupante del "
-    "candidato 0 está en el inbox cuando se resuelve el ID (el edge escribe el candidato 1) "
-    "y después va a cuarentena (fila dañada). Ni event_json ni is_aggregated ven la "
-    "cuarentena, y el store tampoco (_SQL_SEEN_EVENT_ID): el reinicio da el candidato 0 por "
-    "libre y escribe el incident.created otra vez",
-)
 def test_v6_0011_02_derived_rewritten_after_its_squatter_goes_to_quarantine(
     db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
