@@ -621,9 +621,8 @@ class LiveProjection:
                     self._reasons.add("derived_id_taken")
                 return candidate
             if _same_derived(existing, candidate):
-                sequence = existing.get("sequence")
-                if existing.get("device_id") == self._edge.device_id and isinstance(sequence, int):
-                    self._sequence = max(self._sequence, sequence + 1)
+                # Es del edge (``_same_derived`` compara el ``device_id``).
+                self._sequence = max(self._sequence, int(existing["sequence"]) + 1)
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return None
@@ -632,9 +631,9 @@ class LiveProjection:
 
     def _store_derived(self, events: list[GuardianEvent]) -> None:
         queue = list(events)
-        for _ in range(_SEQUENCE_ATTEMPTS):
-            if not queue:
-                return
+        attempts = 0
+        while queue and attempts < _SEQUENCE_ATTEMPTS:
+            attempts += 1
             if self._sequence + len(queue) - 1 > MAX_SEQUENCE:
                 break
             numbered = [

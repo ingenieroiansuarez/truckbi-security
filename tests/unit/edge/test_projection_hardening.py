@@ -7,6 +7,7 @@ eventos ajenos (-51, -59) y el ID de un incidente nuevo (-57). SQLite real.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -17,7 +18,7 @@ from uuid import UUID, uuid5
 import pytest
 
 from _support.events import BOOT, event_id, make_event
-from guardian_adapters.sqlite_store import SqliteEventStore
+from guardian_adapters.sqlite_store import JournalCorrupted, SqliteEventStore
 from guardian_contracts import GuardianEvent, serialize_event, validate_event
 from guardian_domain.reducer import INCIDENT_NAMESPACE, InputEvent, reduce
 from guardian_domain.retention import RetentionPolicy
@@ -388,3 +389,92 @@ def test_a_new_incident_does_not_reuse_a_remembered_id() -> None:
 
 def _fields(state: GuardianState) -> dict[str, Any]:
     return {name: getattr(state, name) for name in state.__dataclass_fields__}
+
+
+def test_tick_with_too_many_taken_sequences_is_a_fault(
+    store: SqliteEventStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _suspicious(store)
+    monkeypatch.setattr(projection, "_SEQUENCE_ATTEMPTS", 1)
+    _put(store, make_event(1, eid=50, device_id=EDGE.device_id, **_QUIET))
+    due = live.next_deadline()
+    assert due is not None
+    assert live.tick(due) is False
+    assert live.reasons == ("edge_sequence_exhausted",)
+
+
+# ---------- comparación de derivados ----------
+
+
+def _derived() -> dict[str, Any]:
+    return {
+        "device_id": EDGE.device_id,
+        "source": "edge",
+        "event_type": "security.state_changed",
+        "causation_id": str(event_id(1)),
+        "occurred_at": "2026-01-01T00:00:00Z",
+        "payload": {"to_state": "SUSPICIOUS"},
+        "sequence": 3,
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "same"),
+    [
+        ({}, True),
+        ({"sequence": 9, "boot_id": "otro"}, True),  # cambian con el arranque
+        ({"occurred_at": "2026-01-01T00:00:00.000000+00:00"}, True),
+        ({"device_id": "evil-01"}, False),
+        ({"source": "simulation"}, False),
+        ({"event_type": "incident.created"}, False),
+        ({"causation_id": str(event_id(2))}, False),
+        ({"correlation_id": str(event_id(3))}, False),
+        ({"payload": {"to_state": "ALERT"}}, False),
+        ({"occurred_at": "2026-01-01T00:00:01Z"}, False),
+        ({"occurred_at": "no es una fecha"}, False),
+        ({"occurred_at": 5}, False),
+    ],
+)
+def test_same_derived_compares_what_does_not_change_with_the_boot(
+    change: dict[str, Any], same: bool
+) -> None:
+    assert projection._same_derived({**_derived(), **change}, _derived()) is same
+
+
+def test_instant_of_a_non_string_or_bad_text_is_none() -> None:
+    assert projection._instant(None) is None
+    assert projection._instant("mañana") is None
+    assert projection._instant("2026-01-01T00:00:00Z") == T0
+
+
+# ---------- store.event_json ----------
+
+
+def test_event_json_reads_the_stored_json(store: SqliteEventStore) -> None:
+    event = make_event(0)
+    _put(store, event)
+    stored = store.event_json(event.event_id)
+    assert stored is not None
+    assert stored["event_id"] == str(event.event_id)
+    assert store.event_json(event_id(99)) is None
+    with pytest.raises(TypeError):
+        store.event_json(str(event.event_id))  # type: ignore[arg-type]
+
+
+def test_event_json_detects_a_changed_row(store: SqliteEventStore) -> None:
+    event = make_event(0)
+    _put(store, event)
+    store._live().execute("UPDATE journal SET raw_sha256 = 'x'")
+    with pytest.raises(JournalCorrupted, match="huella"):
+        store.event_json(event.event_id)
+
+
+def test_event_json_of_a_row_that_is_not_an_object(store: SqliteEventStore) -> None:
+    event = make_event(0)
+    _put(store, event)
+    raw = b"[1]"
+    store._live().execute(
+        "UPDATE journal SET raw = ?, raw_sha256 = ?", (raw, hashlib.sha256(raw).hexdigest())
+    )
+    with pytest.raises(JournalCorrupted, match="contrato"):
+        store.event_json(event.event_id)
