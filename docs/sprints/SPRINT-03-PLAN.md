@@ -1,6 +1,6 @@
 # Plan del Sprint 3: reducer de estados, motor de reglas e incidentes
 
-- Estado: PR A fusionado (#10, 2026-11-18); PR B en ejecución.
+- Estado: cerrado. PR A (#10) y PR B (#11) fusionados por ian el 2026-11-18. Informe: [SPRINT-03.md](SPRINT-03.md).
 - Zona crítica: `packages/domain` (reducer, reglas, invariantes), escenarios y runner (METODOLOGIA §3.2). Dos adversarios independientes y tests de especificación previos.
 - Fuente del alcance: [ROADMAP.md, Sprint 3](../roadmap/ROADMAP.md#sprint-3-reducer-de-estados-motor-de-reglas-e-incidentes-zona-crítica) y [ADR-0010](../arquitectura/adr/0010-modelo-de-estados.md).
 

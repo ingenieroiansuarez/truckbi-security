@@ -1,6 +1,6 @@
 # Informe de Sprint 2: Journal SQLite, inbox y replay (zona crítica)
 
-- Estado: **PR B abierto (#5), a la espera de ian.** El PR A (#3) y el PR #4 están fusionados: el #4 cerró ADV-0003-58 (evidencia para el reducer) y R21 (`flock` por inodo y marca de agua), con su revisión [PR-0004](../revisiones/PR-0004.md). El PR B (#5, rama `feat/sprint-02-retention-budget`) entrega el presupuesto de disco y la retención de ADR-0012 y cierra el sprint cuando ian lo fusione. Queda un test rojo, ADV-0005-51, que depende de la decisión de ian sobre la compactación.
+- Estado: **cerrado.** ian fusionó los PR #3 a #9 entre el 14 y el 17 de noviembre de 2026. Lo que el Sprint 2 dejó para el reducer lo entregó el Sprint 3 ([SPRINT-03.md](SPRINT-03.md)).
 - Objetivo (ROADMAP): journal local SQLite WAL con un solo escritor, inbox con deduplicación, replay ordenado, migraciones, `integrity_check` y harness de fallas; S11 y S12 a nivel journal.
 - Plan: [SPRINT-02-PLAN.md](SPRINT-02-PLAN.md).
 
