@@ -1,0 +1,64 @@
+
+Running 16 tests using 3 workers
+
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 0
+  ✓   3 [escritorio] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (7.4s)
+hero en movimiento: 56309 px distintos en 0,5 s
+hero pausado: px distintos = 0, 0, 0
+hero reducido: px distintos = 0, 0, 0
+  ✓   4 [escritorio] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:87:3 › V-0014-05 con movimiento reducido › la escena no cambia ni un píxel y el botón no está (16.6s)
+  ✓   2 [escritorio] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (29.7s)
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Consultado en parte, el resto es supuesto
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+fila de unidades F3: "Equipos automotrices para 5 camiones Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza) (USD 3.232 a 7.216) [12] [16] [18] $11 M $25 M"
+  ✓   6 [escritorio] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan (21.9s)
+hero reanudado: 58291 px
+  ✓   1 [escritorio] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:43:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (54.7s)
+texto del SSD: "6 SSD de datos Journal y clips (cifrado previsto en el Sprint 7)"
+  ✓   5 [escritorio] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:100:1 › ADV-0014-07: texto visible del gabinete sobre el SSD (31.6s)
+V3 ADV-72 reducido: puntero 0 px, scroll 0 px, data-shot=inicio
+  ✓   7 [escritorio] › tests/e2e-v3y/verif3-0014-scroll.spec.ts:16:5 › reducido › scroll y puntero: reducido (14.0s)
+V3 ADV-72 pausa: puntero 0 px, scroll 334428 px, data-shot=presupuesto-hardware
+  ✓   8 [escritorio] › tests/e2e-v3y/verif3-0014-scroll.spec.ts:16:5 › con movimiento y en pausa › scroll y puntero: pausa (24.9s)
+hero en movimiento: 80879 px distintos en 0,5 s
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 0
+  ✓  11 [movil] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (9.6s)
+  ✓   9 [movil] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (34.6s)
+texto del SSD: "6 SSD de datos Journal y clips (cifrado previsto en el Sprint 7)"
+hero pausado: px distintos = 0, 0, 0
+  ✓  13 [movil] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:100:1 › ADV-0014-07: texto visible del gabinete sobre el SSD (14.2s)
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Consultado en parte, el resto es supuesto
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+hero reducido: px distintos = 0, 0, 0
+  ✓  12 [movil] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:87:3 › V-0014-05 con movimiento reducido › la escena no cambia ni un píxel y el botón no está (27.3s)
+fila de unidades F3: "Equipos automotrices para 5 camiones Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza) (USD 3.232 a 7.216) [12] [16] [18] $11 M $25 M"
+  ✓  14 [movil] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan (23.4s)
+hero reanudado: 108673 px
+  ✓  10 [movil] › tests/e2e-v3y/orig-verif2-v02-tresestados.spec.ts:43:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (1.3m)
+V3 ADV-72 pausa: puntero 0 px, scroll 1493264 px, data-shot=presupuesto-hardware
+  ✓  16 [movil] › tests/e2e-v3y/verif3-0014-scroll.spec.ts:16:5 › con movimiento y en pausa › scroll y puntero: pausa (28.6s)
+V3 ADV-72 reducido: puntero 0 px, scroll 0 px, data-shot=inicio
+  ✓  15 [movil] › tests/e2e-v3y/verif3-0014-scroll.spec.ts:16:5 › reducido › scroll y puntero: reducido (57.3s)
+
+  16 passed (3.0m)
+EXIT 0

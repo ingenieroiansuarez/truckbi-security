@@ -1,0 +1,25 @@
+
+> @truckbi-guardian/investor-site@0.1.0 test /home/claude/verif3-0014/apps/investor-site
+> vitest run --coverage
+
+
+ RUN  v5.1.0 /home/claude/verif3-0014/apps/investor-site
+      Coverage enabled with v8
+
+
+ Test Files  4 passed (4)
+      Tests  130 passed (130)
+   Start at  18:45:55
+   Duration  783ms (tests 54%, transform 32%, import 9%, worker 6%)
+
+[34m % [39m[2mCoverage report from [22m[33mv8[39m
+No files with missing coverage.
+5 files fully covered.
+
+=============================== Coverage summary ===============================
+Statements   : 100% ( 169/169 )
+Branches     : 100% ( 108/108 )
+Functions    : 100% ( 39/39 )
+Lines        : 100% ( 150/150 )
+================================================================================
+EXIT 0

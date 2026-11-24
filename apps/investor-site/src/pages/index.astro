@@ -420,7 +420,7 @@ const WIRING = [
             </span>
           </figcaption>
           <div class="scroll-x" tabindex="0" role="region" aria-label="Esquema de conexiones del equipo">
-            <svg class="wiring-svg" viewBox="0 0 800 520" role="img" aria-label="Esquema: la Raspberry Pi 5 en el centro, conectada a cámara, lector NFC, elemento seguro, SSD, módem LTE y GNSS, placa ESP32-S3 con los sensores, RTC y la cadena de energía desde el camión; el Teltonika solo envía datos de lectura">
+            <svg class="wiring-svg" viewBox="0 0 800 520" role="img" aria-label="Esquema: la Raspberry Pi 5 en el centro, conectada a cámara, lector NFC, elemento seguro, SSD, módem LTE y GNSS, placa ESP32-S3 con los sensores, RTC y la cadena de energía desde el camión; el Teltonika solo envía datos de lectura, si el modelo lo permite, y nunca recibe órdenes">
               {WIRING.map((w) => (
                 <g>
                   <line x1={w.x + 75} y1={w.y + 45} x2="400" y2="230" stroke="var(--asphalt-line)" stroke-width="2"></line>
@@ -454,7 +454,7 @@ const WIRING = [
               <g transform="translate(230 420)">
                 <rect width="150" height="90" rx="10" fill="var(--asphalt)" stroke="var(--fog-dim)" stroke-dasharray="5 5"></rect>
                 <text x="75" y="40" text-anchor="middle" class="w-t">Teltonika existente</text>
-                <text x="75" y="58" text-anchor="middle" class="w-s">Solo lectura, nunca órdenes</text>
+                <text x="75" y="58" text-anchor="middle" class="w-s">Lectura si el modelo lo permite; nunca órdenes</text>
               </g>
               <path d="M305 420 V300" stroke="var(--fog-dim)" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#arrow)"></path>
               <defs>

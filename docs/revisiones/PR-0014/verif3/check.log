@@ -1,0 +1,21 @@
+
+> @truckbi-guardian/investor-site@0.1.0 check /home/claude/verif3-0014/apps/investor-site
+> astro check
+
+18:45:57 [types] Generated 224ms
+18:45:57 [check] Getting diagnostics for Astro files in /home/claude/verif3-0014/apps/investor-site...
+[96msrc/components/JourneyScene.tsx[0m:[93m41[0m:[93m33[0m - [93mwarning[0m[90m ts(6385): [0m'MutableRefObject' is deprecated.
+
+[7m41[0m const FxContext = createContext<MutableRefObject<ShotFx>>({ current: FX_START });
+[7m  [0m [93m                                ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/components/JourneyScene.tsx[0m:[93m9[0m:[93m3[0m - [93mwarning[0m[90m ts(6385): [0m'MutableRefObject' is deprecated.
+
+[7m9[0m   type MutableRefObject,
+[7m [0m [93m  ~~~~~~~~~~~~~~~~~~~~~[0m
+
+Result (28 files): 
+- 0 errors
+- 0 warnings
+- 2 hints
+
+EXIT 0
