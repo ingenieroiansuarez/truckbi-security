@@ -1,0 +1,227 @@
+/*
+  Concepto: carretera de noche. Fondo de asfalto, texto color niebla y un solo acento: el amarillo
+  de la línea central de las vías colombianas. El verde azulado marca lo que está protegido
+  (evidencia, estado sano) y los rojos se reservan para estados de seguridad, nunca para decorar.
+  Tipografía: una sola familia (Archivo) jugando con su eje de ancho: expandida para titulares,
+  normal para lectura y condensada para datos, como la señalización vial.
+  Diseño de un solo tema oscuro, elegido a propósito.
+*/
+:root {
+  color-scheme: dark;
+
+  --asphalt: #101823;
+  --asphalt-raised: #172231;
+  --asphalt-high: #1f2c3d;
+  --asphalt-line: #2a394c;
+  --fog: #e4e9ee;
+  --fog-dim: #9aa8b8;
+  --marking: #f2c230;
+  --marking-ink: #1a1406;
+  --secure: #48c2b3;
+  --state-normal: #48c2b3;
+  --state-suspicious: #e9a23b;
+  --state-alert: #ef5b4c;
+  --state-incident: #e23d63;
+  --state-recovery: #7aa7f5;
+
+  --font: "Archivo", "Helvetica Neue", Arial, system-ui, sans-serif;
+
+  --step--1: 0.8rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.563rem;
+  --step-3: 1.953rem;
+  --step-4: 2.441rem;
+  --step-5: 3.052rem;
+
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  --measure: 66ch;
+  --wide: 74rem;
+  --radius-s: 6px;
+  --radius-m: 12px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 4.5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--asphalt);
+  color: var(--fog);
+  font-family: var(--font);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  font-stretch: 100%;
+  font-variant-numeric: tabular-nums;
+  overflow-x: hidden;
+}
+
+img,
+svg,
+canvas {
+  max-width: 100%;
+}
+
+a {
+  color: var(--marking);
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--marking);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+h1,
+h2,
+h3 {
+  font-stretch: 125%;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+h2 {
+  font-size: clamp(var(--step-4), 4.2vw, var(--step-5));
+}
+
+h3 {
+  font-size: var(--step-1);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+  max-width: var(--measure);
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--wide) + 32px);
+  margin-inline: auto;
+  padding-left: var(--gutter-l);
+  padding-right: var(--gutter-r);
+}
+
+.section {
+  padding-block: clamp(4rem, 9vw, 7.5rem);
+  border-top: 1px solid var(--asphalt-line);
+}
+
+.section-head {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: clamp(2rem, 5vw, 3.5rem);
+}
+
+.lede {
+  font-size: var(--step-1);
+  line-height: 1.5;
+  color: var(--fog-dim);
+  max-width: 60ch;
+}
+
+.data {
+  font-stretch: 75%;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.muted {
+  color: var(--fog-dim);
+}
+
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.6rem 1.1rem;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--asphalt-line);
+  background: var(--asphalt-raised);
+  color: var(--fog);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.btn:hover {
+  border-color: var(--fog-dim);
+}
+
+.btn-primary {
+  background: var(--marking);
+  border-color: var(--marking);
+  color: var(--marking-ink);
+}
+
+.btn-primary:hover {
+  background: #ffd24d;
+  border-color: #ffd24d;
+}
+
+.state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-stretch: 75%;
+  font-weight: 700;
+  font-size: var(--step--1);
+  border: 1px solid currentColor;
+}
+
+.state-pill::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
