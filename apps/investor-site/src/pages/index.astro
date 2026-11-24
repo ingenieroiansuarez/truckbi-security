@@ -134,6 +134,8 @@ const WIRING = [
           {CHAPTERS.map(([id, name]) => <li><a href={`#${id}`} data-nav={id}>{name}</a></li>)}
         </ul>
       </nav>
+      <!-- En la barra fija: la escena anima detrás de toda la página y la pausa tiene que estar siempre a la vista (ADV-0014-92). -->
+      <button type="button" class="btn hero-pause" id="hero-pause" aria-pressed="false">Pausar animación</button>
     </div>
   </header>
 
@@ -148,7 +150,6 @@ const WIRING = [
         <div class="hero-cta">
           <a class="btn btn-primary" href="#pruebelo">Probar las reglas</a>
           <a class="btn" href="#presupuesto-hardware">Ver el presupuesto</a>
-          <button type="button" class="btn hero-pause" id="hero-pause" aria-pressed="false">Pausar animación</button>
         </div>
         <p class="hero-status data">
           <span class="state-pill" style="color: var(--secure)">MVP 1 en curso</span>
@@ -934,7 +935,7 @@ const WIRING = [
     .topbar nav a:hover { color: var(--fog); background: var(--tint-2); }
     .topbar nav a[aria-current="true"] { color: var(--fog); }
     .topbar nav a[aria-current="true"]::after { transform: scaleX(1); }
-    @media (max-width: 720px) { .topbar-in { flex-wrap: wrap; gap: 0; padding-block: .4rem; } .topbar nav { margin-left: 0; width: 100%; } }
+    @media (max-width: 720px) { .topbar-in { flex-wrap: wrap; gap: 0; padding-block: .4rem; } .topbar nav { margin-left: 0; width: 100%; order: 2; } .hero-pause { margin-left: auto; } }
 
     .hero { position: relative; min-height: calc(100svh - 3.75rem); display: grid; align-items: center; }
     .hero-canvas { position: fixed; inset: 0; z-index: 0; background: radial-gradient(120% 80% at 70% 30%, var(--night-halo) 0%, var(--asphalt) 62%); }
@@ -947,7 +948,7 @@ const WIRING = [
     :global(body) > :global(header), main, :global(body) > :global(footer) { position: relative; z-index: 1; }
     .hero-in { position: relative; display: grid; gap: 1.4rem; padding-block: clamp(4rem, 12vh, 8rem); pointer-events: none; }
     .hero-in a, .hero-in button { pointer-events: auto; }
-    .hero-pause { font: inherit; cursor: pointer; }
+    .hero-pause { font: inherit; font-size: var(--step--1); cursor: pointer; flex: none; padding-inline: .9rem; }
     @media (prefers-reduced-motion: reduce) { .hero-pause { display: none; } }
     .hero h1 { font-size: clamp(2.4rem, 5vw, 4.6rem); max-width: 13ch; line-height: .95; letter-spacing: -0.035em; overflow-wrap: break-word; min-width: 0; }
     .hero h1 .w { display: inline-block; overflow: clip; overflow-clip-margin: .12em; vertical-align: top; padding-bottom: .06em; }
@@ -1132,6 +1133,9 @@ const WIRING = [
 
     /* ---------- Rediseño: vidrio sobre la escena ---------- */
     .section { border-top: 0; }
+    /* El texto de cada capítulo va sobre vidrio oscuro: sin él, la escena clara (rayos X, gabinete) bajaba el
+       contraste de la lede hasta 2,36:1 en móvil (ADV-0014-90). */
+    .section-head { width: fit-content; max-width: 100%; padding: clamp(1rem, 2.4vw, 1.6rem) clamp(1rem, 2.8vw, 1.9rem); background: var(--night-86); border-radius: var(--radius-l); box-shadow: var(--glass-edge), var(--shadow-panel); }
     .section-head h2 { text-shadow: 0 2px 30px var(--shade-80); }
     .section-head .lede { text-shadow: 0 1px 18px var(--shade-90); }
     /* Los paneles: vidrio ahumado con el borde de arriba iluminado y una luz que sigue al puntero. */
@@ -1211,23 +1215,25 @@ const WIRING = [
       .phase-progress span[data-status="active"] { animation: blink 1.6s ease-in-out infinite; }
     }
 
+    /* Formas largas a propósito: el shorthand `animation` no admite timeline y Chrome descarta la regla si el
+       minificador las junta (ADV-0014-88). */
     @supports (animation-timeline: view()) {
       @media (prefers-reduced-motion: no-preference) and (min-width: 40rem) {
         /* Titulares de capítulo: se dibujan con un barrido atado al scroll. */
-        .section-head h2 { animation: head-wipe linear both; animation-timeline: view(); animation-range: entry 10% cover 35%; }
+        .section-head h2 { animation-name: head-wipe; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); animation-range: entry 10% cover 35%; }
         @keyframes head-wipe { from { clip-path: inset(0 100% 0 0); transform: translateX(-0.3em); } to { clip-path: inset(0 -1em 0 0); transform: none; } }
-        .section-head .lede { animation: lede-in linear both; animation-timeline: view(); animation-range: entry 15% cover 35%; }
-        @keyframes lede-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
-        /* Paneles: llegan desde atrás, con perspectiva. */
+        .section-head .lede { animation-name: lede-in; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); animation-range: entry 15% cover 35%; }
+        @keyframes lede-in { from { clip-path: inset(0 0 100% 0); transform: translateY(16px); } to { clip-path: inset(0 0 -0.5em 0); transform: none; } }
+        /* Paneles: llegan desde atrás, con perspectiva. Sin opacidad: a mitad de la entrada el texto ya cumple 4,5:1. */
         .pillars article, .benefits li, .bom-group, .phase, .figures > div, .timeline li, .scale li, .hw-grid li, .milestones li, .modules li, .buy-lines li {
-          animation: panel-in linear both; animation-timeline: view(); animation-range: entry 0% entry 75%;
+          animation-name: panel-in; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); animation-range: entry 0% entry 75%;
         }
-        @keyframes panel-in { from { opacity: 0; translate: 0 44px; scale: .96; } to { opacity: 1; translate: 0 0; scale: 1; } }
+        @keyframes panel-in { from { translate: 0 44px; scale: .96; } to { translate: 0 0; scale: 1; } }
         /* Capítulo fijado: la arquitectura se queda quieta mientras sus cuatro piezas se encienden en orden. */
         @media (min-width: 1000px) {
           .arch-chapter { min-height: 230vh; view-timeline: --arch block; }
           .arch-pin { position: sticky; top: 5.5rem; }
-          .arch-node, .arch-link, .arch-none { animation: arch-on linear both; animation-timeline: --arch; }
+          .arch-node, .arch-link, .arch-none { animation-name: arch-on; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: --arch; }
           .arch > :nth-child(1) { animation-range: contain 0% contain 12%; }
           .arch > :nth-child(2) { animation-range: contain 12% contain 22%; }
           .arch > :nth-child(3) { animation-range: contain 22% contain 36%; }
@@ -1236,7 +1242,8 @@ const WIRING = [
           .arch > :nth-child(6) { animation-range: contain 60% contain 70%; }
           .arch > :nth-child(7) { animation-range: contain 70% contain 84%; }
           .arch-none { animation-range: contain 84% contain 98%; }
-          @keyframes arch-on { from { opacity: .12; transform: translateY(14px) scale(.98); filter: saturate(0); } to { opacity: 1; transform: none; filter: none; } }
+          /* Sin bajar la opacidad: el texto se lee en cualquier punto del scroll (contraste ≥ 4,5:1 aun apagado). */
+          @keyframes arch-on { from { transform: translateY(14px) scale(.98); filter: saturate(0) brightness(.8); } to { transform: none; filter: none; } }
         }
       }
     }

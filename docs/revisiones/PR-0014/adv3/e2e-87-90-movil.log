@@ -1,0 +1,53 @@
+
+Running 2 tests using 1 worker
+
+antes {"buffer":618,"css":412,"dpr":2.625,"ratio":1.5}
+después {"buffer":206,"css":412,"dpr":2.625,"ratio":0.5}
+  ✘  1 [movil] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre (59.1s)
+{"drawsAfterPointer":0,"drawsAfterScroll":56}
+  ✘  2 [movil] › tests/adv3/adv3-0014.spec.ts:75:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada (5.2s)
+
+
+  1) [movil] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+
+    Error: la escena quedó por debajo de la resolución inicial
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 1.4849999999999999
+    Received:    0.5
+
+      38 |     const after = await canvasScale(page);
+      39 |     console.log("después", JSON.stringify(after));
+    > 40 |     expect(after.ratio, "la escena quedó por debajo de la resolución inicial").toBeGreaterThanOrEqual(before.ratio * 0.99);
+         |                                                                                ^
+      41 |   });
+      42 | });
+      43 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:40:80
+
+    Error Context: test-results/adv3-0014-ADV-0014-87-Adap-9a38f-n-de-la-escena-para-siempre-movil/error-context.md
+
+  2) [movil] › tests/adv3/adv3-0014.spec.ts:75:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada 
+
+    Error: el puntero debería producir al menos un cuadro para que el test discrimine
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+       98 |     console.log(JSON.stringify({ drawsAfterPointer, drawsAfterScroll }));
+       99 |     // Si el puntero no provoca ningún cuadro, las dos capturas del test de ADV-72 son iguales con o sin el arreglo.
+    > 100 |     expect(drawsAfterPointer, "el puntero debería producir al menos un cuadro para que el test discrimine").toBeGreaterThan(0);
+          |                                                                                                             ^
+      101 |   });
+      102 | });
+      103 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:100:109
+
+    Error Context: test-results/adv3-0014-ADV-0014-90-el-t-f58a3--de-capturas-no-prueba-nada-movil/error-context.md
+
+  2 failed
+    [movil] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+    [movil] › tests/adv3/adv3-0014.spec.ts:75:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada 

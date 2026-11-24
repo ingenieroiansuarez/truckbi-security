@@ -14,7 +14,7 @@ En el próximo rediseño no se repite este arquetipo salvo que ian lo pida.
 
 ## Tokens
 
-Todos en `src/styles/global.css` (`:root`). Fuera de `:root` no hay colores literales.
+Todos en `src/styles/global.css` (`:root`). En el CSS, fuera de `:root` no hay colores literales. Los colores de los materiales WebGL son constantes de cada escena (`JourneyScene.tsx`, `Assembly3D.tsx`) y siguen los mismos valores.
 
 - **Fondo:** `--asphalt` #10131c, `--asphalt-raised` #171b28, `--asphalt-high` #20253a, línea `--asphalt-line` #2c3248.
 - **Texto:** `--fog` #eef0f8, `--fog-dim` #a6acc4.
@@ -30,7 +30,10 @@ Una sola familia, Archivo, con su eje de ancho: 125 % para titulares, 100 % para
 
 - La cámara se mueve con el scroll y se suaviza por frame. El puntero añade un parallax leve.
 - Entrada del hero: palabras del titular escalonadas, luego la escena.
-- Con `animation-timeline: view()` (dentro de `@supports` y desde 40rem): titulares con barrido, ledes y paneles que entran. La arquitectura es un capítulo fijado.
+- Con `animation-timeline: view()` (dentro de `@supports` y desde 40rem): titulares con barrido, ledes y paneles que entran. La arquitectura es un capítulo fijado. Se escriben en formas largas (`animation-name`, `animation-timeline`…): el shorthand `animation` no admite timeline y, si el minificador las junta, Chrome descarta la regla entera (ADV-0014-88). Un E2E lo comprueba sobre el build.
+- Las entradas atadas al scroll no bajan la opacidad del texto (paneles con traslación y escala, ledes con máscara): a mitad de la entrada el texto ya cumple 4,5:1 y axe lo comprueba.
+- El texto de cada capítulo va sobre vidrio oscuro (`.section-head`), porque la escena clara bajaba el contraste (ADV-0014-90). Un E2E mide el contraste por píxel.
+- El botón de pausa está en la barra fija, siempre a la vista (ADV-0014-92).
 - Microinteracciones: luz que sigue al puntero en los paneles, inclinación de tarjetas y botón principal magnético, solo con puntero fino.
 - **Movimiento reducido:** la cámara no viaja ni sigue al puntero, no hay entradas, todo se ve completo. El botón de pausa detiene la escena, el flujo SVG y los parpadeos.
 - **Rendimiento:** `AdaptiveQuality` baja el `dpr` si la escena cae de 30 fps; `frameloop="demand"` cuando no hay movimiento; sin antialias.

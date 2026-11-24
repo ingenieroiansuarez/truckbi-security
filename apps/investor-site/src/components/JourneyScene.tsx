@@ -13,6 +13,7 @@ import { WebGLGuard, usePrefersReducedMotion } from "./webgl";
 import {
   SHOTS,
   chapterProgress,
+  monotonicAnchors,
   shotAt,
   type ShotFx,
 } from "../lib/journey";
@@ -590,11 +591,12 @@ function Dust() {
 /** Posiciones de scroll en las que cada toma queda completa. */
 function measureAnchors(): number[] {
   const vh = window.innerHeight;
-  return SHOTS.map((s, i) => {
-    if (i === 0) return 0;
-    const el = document.getElementById(s.id);
-    return el ? el.getBoundingClientRect().top + window.scrollY - vh * 0.35 : 0;
-  }).map((v, i, all) => (i === 0 ? 0 : Math.max(v, all[i - 1]! + 1)));
+  return monotonicAnchors(
+    SHOTS.map((s) => {
+      const el = document.getElementById(s.id);
+      return el ? el.getBoundingClientRect().top + window.scrollY - vh * 0.35 : 0;
+    }),
+  );
 }
 
 function CameraRig({ travel }: { travel: boolean }) {
@@ -607,6 +609,7 @@ function CameraRig({ travel }: { travel: boolean }) {
   const look = useRef(new THREE.Vector3(...SHOTS[0]!.target));
   const elapsed = useRef(0);
   const lastShot = useRef("");
+  const lastCam = useRef("");
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
@@ -672,6 +675,13 @@ function CameraRig({ travel }: { travel: boolean }) {
     look.current.y += (shot.target[1] - look.current.y) * k;
     look.current.z += (shot.target[2] - look.current.z) * k;
     camera.lookAt(look.current);
+    // La posición de la cámara también queda a la vista, redondeada, para que un E2E compruebe que no se mueve
+    // (movimiento reducido y pausa, ADV-0014-89). Solo se escribe cuando cambia.
+    const cam = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}`;
+    if (cam !== lastCam.current) {
+      lastCam.current = cam;
+      document.querySelector<HTMLElement>(".hero-canvas")?.setAttribute("data-cam", cam);
+    }
   });
   return null;
 }
@@ -711,12 +721,16 @@ export default function JourneyScene() {
 /**
  * Calidad adaptable: si el equipo no sostiene 30 cuadros por segundo, baja la resolución del lienzo
  * hasta un mínimo. Así un portátil modesto o un teléfono no se traban mientras se lee la página.
+ * Solo mide con la escena en movimiento (cuadro a cuadro). Con pausa o movimiento reducido se dibuja a pedido y el
+ * tiempo entre cuadros es tiempo de lectura, no lentitud (ADV-0014-87); por eso no se monta y se descartan los
+ * saltos de más de 100 ms.
  */
 function AdaptiveQuality() {
   const setDpr = useThree((s) => s.setDpr);
   const dpr = useRef(Math.min(window.devicePixelRatio, 1.5));
   const acc = useRef({ t: 0, n: 0 });
   useFrame((_, delta) => {
+    if (delta > 0.1) return;
     const a = acc.current;
     a.t += delta;
     a.n += 1;
@@ -734,6 +748,7 @@ function AdaptiveQuality() {
 
 function SceneContent({ travel }: { travel: boolean }) {
   const glow = useGlowTexture();
+  const moving = useContext(MotionContext);
   return (
     <>
       <color attach="background" args={[NIGHT]} />
@@ -750,7 +765,7 @@ function SceneContent({ travel }: { travel: boolean }) {
       <Gates />
       <Dust />
       <CameraRig travel={travel} />
-      <AdaptiveQuality />
+      {moving && <AdaptiveQuality />}
     </>
   );
 }

@@ -16,7 +16,7 @@ No es parte del sistema Guardian: no importa código de `packages/` ni corre en 
 | Tests unitarios | **Vitest 5.1** + cobertura v8 | Umbral de 100 % en líneas, ramas, funciones y sentencias sobre `src/lib` y `src/data`. Instantáneas del texto publicado. |
 | Diseño | `DESIGN.md` | Concepto, tokens, motion y direcciones usadas. Las referencias estudiadas están en `.design/referencias.md`. |
 | Mutación (G08) | **Stryker 10.1** | Sobre `src/lib` y `src/data`, umbral de 80 %. Resultado al 24 de noviembre de 2026, sobre el commit del rediseño: ver el informe de PR-0014. El único mutante vivo de `journey.ts` es equivalente (`last < 0` frente a `last <= 0` con una sola ancla). |
-| E2E | **Playwright 1.63** + **axe-core** | Contra el build real (`astro build && astro preview`) en escritorio y en móvil (Pixel 7). axe con WCAG 2.2 AA después de hidratar todas las islas. Además: la CSP real de `vercel.json` (`tests/e2e/support/headers-server.mjs`), sin WebGL y con movimiento reducido. |
+| E2E | **Playwright 1.63** + **axe-core** | Contra el build real (`astro build && astro preview`) en escritorio y en móvil (Pixel 7). axe con WCAG 2.2 AA después de hidratar todas las islas. Como axe no puede medir el contraste sobre el lienzo 3D, un E2E aparte lo mide por píxel en cada capítulo (ADV-0014-90 y -91). Además: la CSP real de `vercel.json` (`tests/e2e/support/headers-server.mjs`), sin WebGL y con movimiento reducido. |
 | CI | Job `investor-site` en `.github/workflows/ci.yml` | Tipos, unitarios, Stryker, build y E2E en cada PR. |
 | Hosting | **Vercel**, sitio estático en su CDN | Cabeceras de seguridad en `vercel.json`: CSP, HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`. Activos con caché inmutable. |
 

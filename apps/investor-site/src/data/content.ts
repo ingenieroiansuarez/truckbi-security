@@ -210,7 +210,7 @@ export const BENEFITS: readonly Benefit[] = [
   {
     who: "La aseguradora o el cliente de la carga",
     gain: "Evidencia que se puede auditar",
-    detail: "El registro local está encadenado (con firma del dispositivo desde el Sprint 7) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
+    detail: "El registro local está encadenado (una clave del dispositivo para que no se pueda reescribir está prevista, con diseño pendiente) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
   },
 ];
 

@@ -72,12 +72,24 @@ export function chapterProgress(anchors: readonly number[], y: number): { index:
   return { index: i, t: (y - anchors[i]!) / (anchors[i + 1]! - anchors[i]!) };
 }
 
+/**
+ * Anclas medidas en la página, forzadas a crecer: cada una queda al menos 1 px después de la anterior ya
+ * ajustada, aunque varias secciones vengan fuera de orden o colapsadas (ADV-0014-94). La primera es 0.
+ */
+export function monotonicAnchors(raw: readonly number[]): number[] {
+  const out: number[] = [];
+  for (const v of raw) out.push(out.length === 0 ? 0 : Math.max(v, out[out.length - 1]! + 1));
+  return out;
+}
+
 function mixVec(a: Vec3, b: Vec3, t: number): Vec3 {
   return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 }
 
-/** La toma mezclada entre `shots[index]` y la siguiente, con la curva suave aplicada a `t`. */
+/** La toma mezclada entre `shots[index]` y la siguiente, con la curva suave aplicada a `t`. `shots` no puede estar vacío. */
 export function shotAt(shots: readonly Shot[], index: number, t: number): Shot {
+  // Sin tomas no hay cámara que mover: es un error del guion, no un caso que se pueda mostrar (ADV-0014-95).
+  if (shots.length === 0) throw new RangeError("shotAt necesita al menos una toma");
   const a = shots[Math.min(Math.max(index, 0), shots.length - 1)]!;
   const b = shots[Math.min(Math.max(index + 1, 0), shots.length - 1)]!;
   const k = smoothstep(t);

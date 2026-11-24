@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SHOTS, chapterProgress, clamp01, lerp, shotAt, smoothstep, type Shot } from "../../src/lib/journey";
+import { SHOTS, chapterProgress, clamp01, lerp, monotonicAnchors, shotAt, smoothstep, type Shot } from "../../src/lib/journey";
 import { SECTIONS } from "../e2e/support/sections";
 
 describe("clamp01", () => {
@@ -92,6 +92,10 @@ describe("shotAt", () => {
   it("en la última toma no hay siguiente: se queda quieta", () => {
     expect(shotAt([A, B], 1, 0.7)).toEqual(B);
   });
+  it("sin tomas lanza un error claro (ADV-0014-95)", () => {
+    expect(() => shotAt([], 0, 0)).toThrow(RangeError);
+    expect(() => shotAt([], 0, 0)).toThrow("al menos una toma");
+  });
   it("índices fuera de rango se recortan", () => {
     expect(shotAt([A, B], -3, 0)).toEqual(A);
     expect(shotAt([A, B], 9, 0)).toEqual(B);
@@ -144,5 +148,17 @@ describe("SHOTS", () => {
       ["roadmap", [42, 9.5, 13], [18, 1.2, 0]],
       ["avance", [13, 5.2, -20], [-1.5, 1.8, 0]],
     ]);
+  });
+});
+
+describe("monotonicAnchors (ADV-0014-94)", () => {
+  it("la primera es 0 y las demás crecen respecto de la anterior ya ajustada", () => {
+    expect(monotonicAnchors([0, 500, 100, 50, 900])).toEqual([0, 500, 501, 502, 900]);
+    expect(monotonicAnchors([300, 100, 400])).toEqual([0, 100, 400]);
+    expect(monotonicAnchors([0, 0, 0])).toEqual([0, 1, 2]);
+    expect(monotonicAnchors([])).toEqual([]);
+  });
+  it("con anclas ya crecientes no cambia nada salvo la primera", () => {
+    expect(monotonicAnchors([7, 10, 20, 35])).toEqual([0, 10, 20, 35]);
   });
 });

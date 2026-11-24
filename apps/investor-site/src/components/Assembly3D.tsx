@@ -147,7 +147,7 @@ export default function Assembly3D() {
             role="img"
             aria-label="Vista 3D del gabinete Guardian; arrastre para girar"
           >
-            <color attach="background" args={["#12151f"]} />
+            <color attach="background" args={["#10131c"]} />
             <hemisphereLight args={["#9aa6d6", "#0b0e15", 0.9]} />
             <directionalLight position={[6, 10, 6]} intensity={1.6} castShadow />
             <pointLight position={[-6, 3, -4]} intensity={30} color="#a7b0f4" distance={20} />
@@ -205,8 +205,8 @@ export default function Assembly3D() {
       <style>{`
         .asm { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
         @media (min-width: 900px) { .asm { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; } }
-        .asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: #12151f; touch-action: pan-y; }
-        .asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: rgb(16 19 28 / 0.82); font-size: var(--step--1); }
+        .asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: var(--asphalt); touch-action: pan-y; }
+        .asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: var(--night-86); font-size: var(--step--1); }
         .asm-slider input { flex: 1; min-width: 0; accent-color: var(--marking); min-height: 32px; }
         .asm-pause { font: inherit; font-size: var(--step--1); min-height: 32px; padding: .3rem .7rem; border-radius: var(--radius-s); border: 1px solid var(--asphalt-line); background: var(--asphalt-raised); color: var(--fog); cursor: pointer; white-space: nowrap; }
         .asm-pause[aria-pressed="true"] { border-color: var(--marking); }
