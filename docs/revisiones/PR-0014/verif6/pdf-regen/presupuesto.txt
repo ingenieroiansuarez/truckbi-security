@@ -1,0 +1,274 @@
+TruckBI Guardian
+
+Presupuesto
+Hardware del MVP pieza por pieza y el costo de los tres MVP con sus supuestos y
+fuentes.
+Documento para inversionistas, 24 de noviembre de 2026. Estado: Sprint 4 del MVP 1 en
+curso. Las cifras de costo son estimaciones con supuestos explícitos; ninguna cifra afirma
+desempeño en campo, que se mide en el piloto.
+
+
+
+
+Hardware del MVP
+Lo que hay que comprar para tener un equipo funcionando en banco y otro instalado en el
+primer camión. Precios de lista públicos en dólares, puestos en Colombia con 15 % a 35 % de
+envío y aranceles, sin IVA.
+ Compra                          Nota                                                                                USD
+ Kit de banco                    Un solo kit para desarrollar y probar en HIL; no incluye repuesto.      US$560 a US$1.106
+                                 En la Fase 2 se pasa a tres, uno por uso
+ Unidad para el primer           Kit de banco sin la caja de banco, más DC-DC automotriz,                US$773 a US$1.821
+ camión                          batería de respaldo con BMS, gabinete sellado y arnés
+ Teléfonos Android y cuenta      Supuesto: dos teléfonos de gama media                                    US$325 a US$725
+ de Google Play
+ Equipo de laboratorio           Supuesto: fuente programable, osciloscopio, relés y caja RF           US$2.000 a US$6.000
+ básico
+ Total para lanzar el MVP                                                                             US$3.658 a US$9.652
+
+Una unidad, pieza por pieza
+ Componente                                                 Precio de lista, USD     Base
+ Raspberry Pi 5, 8 GB                                          US$175 a US$231 Precio consultado [12] [13]
+ Enfriamiento activo y RTC con batería                           US$10 a US$20 Supuesto
+ SSD USB de 256 GB                                               US$30 a US$60 Supuesto
+ Camera Module 3 Wide NoIR e iluminación IR                      US$50 a US$95 Consultado en parte, el resto es
+                                                                               supuesto [14] [15]
+ Placa ESP32-S3                                                  US$15 a US$25 Supuesto
+ Lector NFC clase PN532                                          US$10 a US$40 Supuesto
+
+
+
+
+TruckBI Guardian · Presupuesto                                                                                         1 de 7
+ Componente                                                                    Precio de lista, USD     Base
+ Elemento seguro (ATECC608) o TPM 2.0                                                US$5 a US$30 Supuesto
+ Módem LTE con GNSS (SIM7600G-H)                                                 US$112 a US$118 Precio consultado [16] [17]
+ Sensores de puerta, tamper y botón de pánico                                       US$20 a US$50 Supuesto
+ Protección de E/S, conectores y cableado                                          US$40 a US$100 Supuesto
+ Caja abierta de banco                                                              US$20 a US$50 Supuesto
+ Kit de banco puesto en Colombia                                              US$560 a US$1.106
+ DC-DC automotriz con protección contra                                            US$15 a US$100 Consultado en parte, el resto es
+ transitorios                                                                                     supuesto [18]
+ Batería de respaldo certificada, cargador y BMS                                 US$130 a US$330 Supuesto
+ Gabinete sellado, arnés y fusibles (reemplaza la                                  US$60 a US$150 Supuesto
+ caja de banco)
+ Unidad automotriz puesta en Colombia                                         US$773 a US$1.821
+
+El objetivo de costo por unidad es USD 350 a 700, sin instalación ni certificación. La
+estimación de hoy lo supera: es el riesgo R11, todavía abierto. La BOM real se cotiza en el
+Sprint H0.
+Lista de materiales candidata
+Cómputo y datos
+ Computador de                       Raspberry Pi 5, 8 GB           Corre el núcleo de decisión. No es de grado automotriz: si falla la prueba
+ borde                                                              térmica o de energía, se evalúa un computador industrial ARM64.
+ Almacenamiento                      SSD USB de 128 a 256           Guarda journal y evidencia. Se valida que respete fsync.
+                                     GB
+ Conectividad                        Módem LTE y GNSS, o            Depende del modelo de Teltonika instalado (U-02).
+                                     datos del Teltonika
+ Enfriamiento                        Activo                         Se valida con la prueba térmica de banco (F2-04).
+
+Sensores y cámara
+ Placa de                        ESP32-S3                                 Antirrebote, supervisión de líneas y protocolo autenticado con la Pi.
+ sensores
+ Sensores                        2 de puerta, 1 tamper de gabinete, 1     Supervisados con resistencia de fin de línea: un cable cortado no se
+ discretos                       botón de pánico                          confunde con una puerta cerrada.
+ Cámara                          Camera Module 3 Wide NoIR + IR           Solo clips de incidente, sin grabación continua ni biometría.
+ IMU (opcional)                  Acelerómetro y giróscopo                 Movimiento sin ignición.
+
+
+
+
+TruckBI Guardian · Presupuesto                                                                                                                    2 de 7
+Identidad y llaves
+ Lector NFC                 Clase PN532 o lector compatible con DESFire EV3 /   Lee credenciales de reto-respuesta. MIFARE Classic y solo
+                            NTAG 424 DNA                                        UID no se aceptan.
+ Elemento                   ATECC608 o TPM 2.0                                  Llaves de evidencia e identidad del dispositivo fuera del
+ seguro                                                                         disco.
+ Reloj                      RTC con batería                                     Hora confiable aunque no haya señal.
+
+Energía y protección eléctrica
+ Fuente de banco                    5,1 V / 5 A certificada                       Solo en banco. En el camión la reemplaza el DC-DC
+                                                                                  automotriz.
+ Protección de E/S                  Optoacopladores o acondicionamiento           Ninguna señal del vehículo llega directa a un GPIO de 3,3
+                                    protegido                                     V.
+ Alimentación en                    DC-DC automotriz, fusibles, BMS y batería     Protección contra load dump y transitorios (ISO 7637-2,
+ camión                             certificada                                   ISO 16750-2).
+
+
+
+
+TruckBI Guardian · Presupuesto                                                                                                              3 de 7
+Presupuesto global
+Estimación paramétrica de ejecutar los tres MVP contratando a una empresa de ingeniería
+mecatrónica en Colombia, con el mismo alcance y la misma exigencia de pruebas. No es una
+cotización: es un rango para dimensionar la inversión.
+
+$1.548 M a $3.858 M
+Proyecto completo, 15 a 18 meses. Incluye 15 a 20 % de contingencia ($202 M a $643 M).
+Antes de IVA. M son millones de pesos.
+MVP 1: MVP de software en simulación, 5 a 6 meses
+ Concepto                             Base                                                        Bajo         Alto
+ Gerencia de proyecto                 0.5 tiempo completo                                        $44 M       $109 M
+ Arquitectura y liderazgo técnico     1 tiempo completo                                         $138 M       $292 M
+ Ingeniería de software sénior        2 tiempo completo                                         $190 M       $438 M
+ Ingeniería frontend                  1 tiempo completo                                          $69 M       $175 M
+ Desarrollo móvil Android             1 tiempo completo                                          $69 M       $175 M
+ QA y automatización de pruebas       1 tiempo completo                                          $59 M       $146 M
+ Ingeniería de seguridad              0.3 tiempo completo                                        $30 M        $74 M
+ Revisión externa de seguridad (F1-   Pentest de borde, sincronización y nube simulada; firma    $21 M        $63 M
+ 13)                                  especialista [19] [20]
+ CI, runners y nube de pruebas        Supuesto, durante toda la fase supuesto                     $4 M        $10 M
+ Teléfonos Android de prueba y        Supuesto: dos gamas de teléfono para las apps del         $1,1 M       $2,5 M
+ cuenta de Google Play                operador y del conductor supuesto
+ Total de la fase                                                                               $626 M     $1.485 M
+
+MVP 2: Del software al hardware, en banco, 4 a 5 meses
+ Concepto                             Base                                                         Bajo        Alto
+ Gerencia de proyecto                 0.5 tiempo completo                                          $36 M      $91 M
+ Arquitectura y liderazgo técnico     0.5 tiempo completo                                          $55 M     $122 M
+ Ingeniería de software sénior        1 tiempo completo                                            $76 M     $182 M
+ Ingeniería electrónica               1 tiempo completo                                            $40 M     $109 M
+ Ingeniería de firmware               1 tiempo completo                                            $47 M     $122 M
+ QA y automatización de pruebas       1 tiempo completo                                            $47 M     $122 M
+ Ingeniería de seguridad              0.2 tiempo completo                                          $16 M      $41 M
+
+
+
+
+TruckBI Guardian · Presupuesto                                                                                  4 de 7
+ Concepto                                   Base                                                           Bajo     Alto
+ Tres kits de banco, uno por uso:           BOM candidata con precios de lista, puesta en Colombia;      $5,9 M    $12 M
+ desarrollo, HIL dedicado y repuesto        varias piezas son supuesto (ver el detalle por pieza) [12]
+                                            [16] [14]
+ Equipos de laboratorio y banco HIL         Supuesto: fuente programable, osciloscopio, relés, caja        $7 M    $21 M
+                                            RF supuesto
+ Pruebas térmicas y precumplimiento         2 a 3 días de laboratorio externo [21] [22]                   $11 M    $32 M
+ EMC
+ Revisión eléctrica por persona             Supuesto; requisito para salir de banco supuesto               $6 M    $15 M
+ calificada (F2-07)
+
+ Total de la fase                                                                                        $346 M   $868 M
+
+MVP 3: Piloto en 2 a 5 camiones, 6 a 7 meses
+ Concepto                        Base                                                                      Bajo     Alto
+ Gerencia de proyecto            0.5 tiempo completo                                                      $53 M   $128 M
+ Arquitectura y liderazgo        0.5 tiempo completo                                                      $83 M   $170 M
+ técnico
+ Ingeniería de software          1 tiempo completo                                                       $114 M   $255 M
+ sénior
+ Ingeniería electrónica          0.5 tiempo completo                                                      $30 M    $77 M
+ QA y automatización de          0.5 tiempo completo                                                      $36 M    $85 M
+ pruebas
+ Técnico instalador              0.5 tiempo completo                                                      $13 M    $30 M
+ automotriz
+ Equipos automotrices para       Unidad para camión: kit de banco sin la caja de banco, más DC-DC         $14 M    $32 M
+ 5 camiones                      automotriz, batería de respaldo con BMS, gabinete sellado y arnés;
+                                 varias piezas son supuesto (ver el detalle por pieza) [12] [16] [18]
+ Instalación y                   Supuesto: materiales y horas de taller supuesto                         $7,5 M    $18 M
+ desinstalación (5
+ camiones)
+ Asesoría legal: datos           Supuesto; Ley 1581 de 2012, consentimientos supuesto                     $12 M    $35 M
+ personales y grabación (U-
+ 06)
+ Datos celulares del piloto      Supuesto: 5 SIM durante 6 meses supuesto                                $1,8 M   $3,6 M
+ Nube del piloto y               Supuesto; si no se usa la nube de TruckBI supuesto                        $3 M     $9 M
+ almacenamiento de
+ evidencia
+ Desplazamientos y viáticos      Supuesto: visitas a camión y simulacros supuesto                          $8 M    $20 M
+ de campo
+ Total de la fase                                                                                        $374 M   $862 M
+
+
+
+TruckBI Guardian · Presupuesto                                                                                        5 de 7
+Tarifas por perfil
+ Perfil                          Salario de mercado                                      Tarifa mensual baja    Alta   Fuente
+ Gerencia de                     $9 M a $15 M. Supuesto: misma banda que el                           $18 M    $36 M supuesto
+ proyecto                        software sénior
+ Arquitectura y                  $14 M a $20 M. Por encima del sénior. La tarifa alta                 $28 M    $49 M [2] [8]
+ liderazgo técnico               queda por encima de la referencia nearshore de
+                                 arquitecto (USD 55 a 60 por hora)
+ Ingeniería de                   $9,6 M a $15 M. Entre la mediana y el sénior de                      $19 M    $36 M [3] [2] [4]
+ software sénior                 Levels.fyi
+ Ingeniería frontend             $7 M a $12 M. Semisénior a sénior                                    $14 M    $29 M [3] [4]
+ Desarrollo móvil                $7 M a $12 M. Supuesto: misma banda que frontend                     $14 M    $29 M [3] [4]
+ Android
+ QA y automatización             $6 M a $10 M. Supuesto: por debajo del desarrollo                    $12 M    $24 M supuesto
+ de pruebas                      sénior
+ Ingeniería de                   $10 M a $17 M. Especialista; techo igual al sénior de                $20 M    $41 M [2]
+ seguridad                       Levels.fyi
+ Ingeniería                      $5 M a $9 M. Sénior de diseño; el promedio de todos                 $9,9 M    $22 M [7]
+ electrónica                     los niveles es COP 2,2 a 2,6 M
+ Ingeniería de                   $6 M a $10 M. Mediana LATAM de embebidos ≈                           $12 M    $24 M [5] [6]
+ firmware                        COP 8,6 M al mes
+ Técnico instalador              $2,2 M a $3,5 M. Supuesto: 1,3 a 2 salarios mínimos                 $4,3 M $8,5 M [1]
+ automotriz
+
+Supuestos
+    Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de
+    margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre
+    de 2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90
+    por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que
+    publica Sourcefit (USD 40 a 70).
+    Escenario bajo: menos meses, salario bajo y margen bajo. Escenario alto: más meses, salario alto y
+    margen alto.
+    El MVP 1 incluye una persona de desarrollo Android para las apps del operador y del conductor. Su banda
+    salarial es un supuesto: la misma de frontend.
+    Duración pensada para un equipo contratado de este tamaño: 5 a 6 meses de software, 4 a 5 de banco y 6
+    a 7 de piloto con 5 camiones durante 60 a 90 días.
+    Hardware con precios de lista públicos de la BOM candidata (Raspberry Pi 5, cámara, módem LTE con
+    GNSS), más 15 a 35 % de envío y aranceles. Los componentes sin precio consultado están marcados
+    como supuesto. La BOM real se cotiza en el Sprint H0 (U-04).
+    Compras en el exterior en dólares, a 3.500 COP por USD (TRM del 24 de noviembre de 2026: 3.505,92).
+No incluye
+    IVA del 19 % sobre servicios.
+
+
+TruckBI Guardian · Presupuesto                                                                                                 6 de 7
+    La integración con TruckBI, que depende de auditar su repositorio y su API.
+    Certificación automotriz y escala más allá de 5 camiones.
+    La operación del monitoreo 24/7 durante el piloto.
+Fuentes
+ 1. Salario mínimo 2026: COP 1.750.905; costo para el empleador ≈ 1,58 veces. https://blog.alegra.com/colombia/costo-de-contratar-
+    un-empleado-con-salario-minimo/
+ 2. Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,3 M al mes. https://www.levels.fyi/es/t/software-
+    engineer/levels/senior/locations/colombia
+ 3. 4Geeks, mediana de ingeniero de software en Colombia: ≈ COP 9,6 M al mes. https://4geeks.com/es/blog/cuanto-gana-un-
+    programador/cuanto-gana-un-programador-en-colombia
+ 4. Indeed Colombia, ingeniero de software, todos los niveles: COP 5,05 M al mes en promedio.
+    https://co.indeed.com/career/ingeniero-de-software/salaries
+ 5. Levels.fyi, software de sistemas embebidos en LATAM: mediana USD 29.376 al año. https://www.levels.fyi/es/t/software-
+    engineer/title/embedded-systems/locations/latam
+ 6. beBee, ingeniero de sistemas embebidos en Colombia: COP 29,1 a 46,3 M al año. https://bebee.com/co/jobs/role/ingeniero-de-
+    sistemas-embebidos
+ 7. Computrabajo, ingeniero electrónico en Colombia: COP 2,2 a 2,6 M al mes en promedio.
+    https://co.computrabajo.com/salarios/ingeniero-electronico
+ 8. DX Cloudive 2026: sénior USD 45 a 50 por hora; líder o arquitecto USD 55 a 60. https://dxclouditive.com/es/blog/tarifas-
+    desarrolladores-nearshore-2026
+ 9. Sourcefit 2026: nearshore sénior USD 40 a 70 por hora. https://sourcefit.com/blog/nearshore-vs-offshore-en-el-desarrollo-de-
+    software-cual-realmente-te-ahorra-mas-dinero-en-2026/
+10. Kore BPO 2026: sénior en Colombia USD 50 a 90 por hora. https://korebpo.com/latin-america-staffing-pricing/
+11. Dólar en Colombia el 24 de noviembre de 2026: COP 3.505,92. https://www.dolar-colombia.com/
+12. CanaKit, Raspberry Pi 5 de 8 GB: USD 175. https://www.canakit.com/raspberry-pi-5-8gb.html
+13. Didácticas Electrónicas (Medellín), Raspberry Pi 5 de 8 GB: COP 809.200. https://www.didacticaselectronicas.com/shop/rpi5-8gb-
+    tarjeta-raspberry-pi-5-8gb-33167
+14. Adafruit, Camera Module 3 Wide NoIR: USD 38,50. https://www.adafruit.com/product/5660
+15. Platinum Micro, Camera Module 3 Wide NoIR: USD 68,99. https://platinummicro.com/products/raspberry-pi-camera-module-3-
+    wide-noir-sc0875
+16. Waveshare, SIM7600G-H 4G HAT con GNSS: USD 111,99. https://www.waveshare.com/sim7600g-h-4g-hat.htm
+17. RobotShop, SIM7600G-H 4G HAT (B): USD 117,67. https://www.robotshop.com/products/sim7600g-h-4g-hat-b-raspberry-pi-lte-
+    cat-4-4g-3g2g-support-gnss-global
+18. Amazon, convertidores sellados 12/24 V a 5 V de consumo: USD 8 a 14. Solo da el piso; un DC-DC automotriz con protección
+    contra transitorios cuesta más (techo supuesto). https://www.amazon.com/clp/B09DGDQ48H
+19. DragonJAR (Colombia): pentest típico de USD 2.000 a 20.000 según alcance. https://www.dragonjar.org/costo-de-
+    pentesting.xhtml
+20. TI Rescue (Colombia): pentest desde COP 5 M más IVA. https://tirescue.com/servicio-de-pentesting/
+21. Integratr 2026: precumplimiento EMC de EUR 1.250 a 2.500 por día de cámara, 2 a 3 días. https://integratr.tech/blog/pre-
+    compliance-testing/
+22. Com-Power: 2 a 3 días de laboratorio y documentación, USD 3.000 a 8.000. https://www.com-power.com/blog/top-benefits-pre-
+    compliance-emc-testing
+
+
+
+
+TruckBI Guardian · Presupuesto                                                                                                7 de 7
+
