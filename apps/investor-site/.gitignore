@@ -7,3 +7,7 @@ playwright-report/
 .vercel/
 .stryker-tmp/
 reports/
+.hallmark/
+.design/antes/
+.design/despues/
+.design/refs/

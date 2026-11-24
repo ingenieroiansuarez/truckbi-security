@@ -22,6 +22,7 @@ import {
   monthlyBurn,
   mvpPurchaseUsd,
   phaseTotals,
+  priceBasisLabel,
   profileRate,
   projectTotals,
   sumItems,
@@ -282,5 +283,19 @@ describe("datos publicados del modelo", () => {
   // Cada cifra, nota y fuente que ve un inversionista cambia solo a propósito y queda visible en el PR.
   it("coinciden con la instantánea revisada", () => {
     expect({ SOURCES, PROFILES, PHASES, BENCH_KIT, AUTOMOTIVE_ADDONS, PRESTACIONAL, FIRM_MARGIN, IMPORT_FACTOR, MVP_PURCHASE, TEST_PHONES, LAB_EQUIPMENT }).toMatchSnapshot();
+  });
+});
+
+describe("priceBasisLabel (V-0014-02)", () => {
+  it("sin fuente es supuesto, con fuente completa es consultado y con fuente parcial lo dice", () => {
+    const base = { id: "pi5", name: "x", low: 1, high: 2 } as const;
+    expect(priceBasisLabel({ ...base, sources: [] })).toBe("Supuesto");
+    expect(priceBasisLabel({ ...base, sources: ["pi5-canakit"] })).toBe("Precio consultado");
+    expect(priceBasisLabel({ ...base, sources: ["pi5-canakit"], partial: true })).toBe("Consultado en parte, el resto es supuesto");
+  });
+  it("el DC-DC y la cámara con iluminación IR no se muestran como precio consultado", () => {
+    const all = [...BENCH_KIT, ...AUTOMOTIVE_ADDONS];
+    expect(priceBasisLabel(all.find((i) => i.id === "dcdc")!)).toBe("Consultado en parte, el resto es supuesto");
+    expect(priceBasisLabel(all.find((i) => i.id === "camera")!)).toBe("Consultado en parte, el resto es supuesto");
   });
 });

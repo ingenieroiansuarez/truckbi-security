@@ -29,7 +29,7 @@ export const LAYERS: readonly Layer[] = [
     name: "Batería de respaldo y BMS",
     detail: "Pensada para mantener el equipo con el camión apagado; la autonomía se mide en banco (F2-06)",
     size: [3.2, 0.55, 1.6],
-    color: "#b9862a",
+    color: "#c49a6c",
   },
   {
     name: "Fuente DC-DC automotriz",
@@ -42,16 +42,16 @@ export const LAYERS: readonly Layer[] = [
     detail: "Optoacopladores, antirrebote y supervisión de líneas",
     size: [3.4, 0.14, 2.2],
     color: "#1f6b62",
-    emissive: "#48c2b3",
+    emissive: "#9ed0b1",
   },
   {
     name: "Raspberry Pi 5 + RTC + elemento seguro",
     detail: "El núcleo de decisión; las llaves irán en el elemento seguro, no en el disco",
     size: [2.6, 0.18, 1.8],
     color: "#2f7a52",
-    emissive: "#48c2b3",
+    emissive: "#9ed0b1",
   },
-  { name: "SSD de datos", detail: "Journal y clips cifrados", size: [1.6, 0.16, 0.9], color: "#202a36" },
+  { name: "SSD de datos", detail: "Journal y clips (cifrado previsto en el Sprint 7)", size: [1.6, 0.16, 0.9], color: "#202a36" },
   {
     name: "Módem LTE y GNSS",
     detail: "O datos del Teltonika, según su modelo",
@@ -108,7 +108,7 @@ function Stack({ explode, focus, instant }: { explode: number; focus: number | n
                 color={l.color}
                 metalness={0.45}
                 roughness={0.45}
-                emissive={active ? "#f2c230" : (l.emissive ?? "#000000")}
+                emissive={active ? "#a7b0f4" : (l.emissive ?? "#000000")}
                 emissiveIntensity={active ? 0.55 : l.emissive ? 0.12 : 0}
                 transparent={i === LAYERS.length - 1}
                 opacity={i === LAYERS.length - 1 ? 0.85 : 1}
@@ -147,10 +147,10 @@ export default function Assembly3D() {
             role="img"
             aria-label="Vista 3D del gabinete Guardian; arrastre para girar"
           >
-            <color attach="background" args={["#131d29"]} />
-            <hemisphereLight args={["#8fb2d8", "#0b121b", 0.9]} />
+            <color attach="background" args={["#12151f"]} />
+            <hemisphereLight args={["#9aa6d6", "#0b0e15", 0.9]} />
             <directionalLight position={[6, 10, 6]} intensity={1.6} castShadow />
-            <pointLight position={[-6, 3, -4]} intensity={30} color="#f2c230" distance={20} />
+            <pointLight position={[-6, 3, -4]} intensity={30} color="#a7b0f4" distance={20} />
             <Stack explode={explode} focus={focus} instant={reduced} />
             <OrbitControls
               enablePan={false}
@@ -205,8 +205,8 @@ export default function Assembly3D() {
       <style>{`
         .asm { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
         @media (min-width: 900px) { .asm { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; } }
-        .asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: #131d29; touch-action: pan-y; }
-        .asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: rgb(16 24 35 / 0.82); font-size: var(--step--1); }
+        .asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: #12151f; touch-action: pan-y; }
+        .asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: rgb(16 19 28 / 0.82); font-size: var(--step--1); }
         .asm-slider input { flex: 1; min-width: 0; accent-color: var(--marking); min-height: 32px; }
         .asm-pause { font: inherit; font-size: var(--step--1); min-height: 32px; padding: .3rem .7rem; border-radius: var(--radius-s); border: 1px solid var(--asphalt-line); background: var(--asphalt-raised); color: var(--fog); cursor: pointer; white-space: nowrap; }
         .asm-pause[aria-pressed="true"] { border-color: var(--marking); }

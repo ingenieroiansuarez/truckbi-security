@@ -8,6 +8,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       "id": "dcdc",
       "low": 15,
       "name": "DC-DC automotriz con protección contra transitorios",
+      "partial": true,
       "sources": [
         "dcdc-amazon",
       ],
@@ -50,6 +51,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       "id": "camera",
       "low": 50,
       "name": "Camera Module 3 Wide NoIR e iluminación IR",
+      "partial": true,
       "sources": [
         "cam3-adafruit",
         "cam3-platinum",
@@ -404,7 +406,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       "sources": [],
     },
     {
-      "basis": "Por encima del sénior; contrastado con la tarifa nearshore de arquitecto",
+      "basis": "Por encima del sénior. La tarifa alta queda por encima de la referencia nearshore de arquitecto (USD 55 a 60 por hora)",
       "id": "arch",
       "name": "Arquitectura y liderazgo técnico",
       "salary": {

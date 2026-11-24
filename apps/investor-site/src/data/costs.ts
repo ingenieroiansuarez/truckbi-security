@@ -102,7 +102,7 @@ export const PROFILES: readonly Profile[] = [
     id: "arch",
     name: "Arquitectura y liderazgo técnico",
     salary: { low: 14, high: 20 },
-    basis: "Por encima del sénior; contrastado con la tarifa nearshore de arquitecto",
+    basis: "Por encima del sénior. La tarifa alta queda por encima de la referencia nearshore de arquitecto (USD 55 a 60 por hora)",
     sources: ["levels-sw", "nearshore-dx"],
   },
   {
@@ -201,6 +201,14 @@ export interface HardwareItem {
   readonly low: number;
   readonly high: number;
   readonly sources: readonly SourceId[];
+  /** true cuando las fuentes cubren solo una parte del precio (el piso o una de las piezas) y el resto es supuesto. */
+  readonly partial?: true;
+}
+
+/** Cómo se muestra el origen del precio de una pieza. */
+export function priceBasisLabel(item: HardwareItem): string {
+  if (item.sources.length === 0) return "Supuesto";
+  return item.partial ? "Consultado en parte, el resto es supuesto" : "Precio consultado";
 }
 
 /** Kit de banco de la BOM candidata (docs/hardware/HARDWARE.md §2). Sin fuente = supuesto del autor. */
@@ -208,7 +216,7 @@ export const BENCH_KIT: readonly HardwareItem[] = [
   { id: "pi5", name: "Raspberry Pi 5, 8 GB", low: 175, high: 231, sources: ["pi5-canakit", "pi5-colombia"] },
   { id: "cooling-rtc", name: "Enfriamiento activo y RTC con batería", low: 10, high: 20, sources: [] },
   { id: "ssd", name: "SSD USB de 256 GB", low: 30, high: 60, sources: [] },
-  { id: "camera", name: "Camera Module 3 Wide NoIR e iluminación IR", low: 50, high: 95, sources: ["cam3-adafruit", "cam3-platinum"] },
+  { id: "camera", name: "Camera Module 3 Wide NoIR e iluminación IR", low: 50, high: 95, sources: ["cam3-adafruit", "cam3-platinum"], partial: true },
   { id: "esp32", name: "Placa ESP32-S3", low: 15, high: 25, sources: [] },
   { id: "nfc", name: "Lector NFC clase PN532", low: 10, high: 40, sources: [] },
   { id: "secure-element", name: "Elemento seguro (ATECC608) o TPM 2.0", low: 5, high: 30, sources: [] },
@@ -219,7 +227,7 @@ export const BENCH_KIT: readonly HardwareItem[] = [
 
 /** Lo que añade una unidad para camión sobre el kit de banco. */
 export const AUTOMOTIVE_ADDONS: readonly HardwareItem[] = [
-  { id: "dcdc", name: "DC-DC automotriz con protección contra transitorios", low: 15, high: 100, sources: ["dcdc-amazon"] },
+  { id: "dcdc", name: "DC-DC automotriz con protección contra transitorios", low: 15, high: 100, sources: ["dcdc-amazon"], partial: true },
   { id: "enclosure", name: "Gabinete sellado, arnés y fusibles", low: 60, high: 150, sources: [] },
 ];
 

@@ -21,6 +21,7 @@ exports[`textos de la demostración > coinciden con la instantánea revisada 1`]
   "driver_authenticated | Identidad del conductor con NFC + PIN (reto-respuesta) | Conductor autenticado. El vehículo ya no está desatendido.",
   "driver_requests_close | R-010: el conductor nunca cierra un incidente | No hay incidente abierto.",
   "driver_requests_close | R-010: el conductor nunca cierra un incidente | Se registra la solicitud de recuperación y se envía al operador. El incidente sigue abierto.",
+  "driver_requests_close | R-010: el conductor nunca cierra un incidente | Se registra la solicitud de recuperación. Sin enlace celular queda guardada en el camión y sale cuando vuelva la señal. El incidente sigue abierto.",
   "gnss_lost | Un evento de señal cambia solo la conectividad (INV-02, ADR-0016) | Conectividad DEGRADED. La seguridad sigue en ALERT: perder señal no es un robo.",
   "gnss_lost | Un evento de señal cambia solo la conectividad (INV-02, ADR-0016) | Conectividad DEGRADED. La seguridad sigue en INCIDENT: perder señal no es un robo.",
   "gnss_lost | Un evento de señal cambia solo la conectividad (INV-02, ADR-0016) | Conectividad DEGRADED. La seguridad sigue en NORMAL: perder señal no es un robo.",

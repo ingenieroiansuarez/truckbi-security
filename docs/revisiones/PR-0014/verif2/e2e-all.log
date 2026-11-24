@@ -1,0 +1,398 @@
+
+Running 80 tests using 2 workers
+
+  ✓   1 [escritorio] › tests/e2e-v2/no-webgl.spec.ts:7:1 › la lista de capas y el resto del sitio siguen funcionando (1.3s)
+  ✓   2 [escritorio] › tests/e2e-v2/robustness.spec.ts:10:3 › cabeceras reales de vercel.json › la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes (5.0s)
+  ✓   4 [escritorio] › tests/e2e-v2/robustness.spec.ts:53:3 › con movimiento › el giro del gabinete se puede pausar (3.4s)
+  ✓   3 [escritorio] › tests/e2e-v2/robustness.spec.ts:37:3 › movimiento reducido › el gabinete 3D no gira solo y no ofrece botón de pausa (11.2s)
+  ✓   5 [escritorio] › tests/e2e-v2/robustness.spec.ts:64:3 › portada › V-0014-05: la escena de portada se puede pausar (15.1s)
+  ✓   6 [escritorio] › tests/e2e-v2/robustness.spec.ts:82:3 › portada con movimiento reducido › V-0014-05: la escena queda quieta y no ofrece pausa (12.2s)
+  ✓   7 [escritorio] › tests/e2e-v2/site.spec.ts:17:1 › muestra las diez secciones pedidas, en orden (2.3s)
+  ✓   8 [escritorio] › tests/e2e-v2/site.spec.ts:36:1 › no hay scroll horizontal ni errores de JavaScript con todas las islas montadas (1.1s)
+  ✓   9 [escritorio] › tests/e2e-v2/site.spec.ts:49:1 › INV-02 en la demostración: perder toda la señal no alerta (5.3s)
+  ✓  11 [escritorio] › tests/e2e-v2/site.spec.ts:73:1 › los adaptadores cambian de simulado a físico (1.3s)
+  ✓  12 [escritorio] › tests/e2e-v2/site.spec.ts:80:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida (7.2s)
+  ✓  10 [escritorio] › tests/e2e-v2/site.spec.ts:58:1 › pánico: el conductor no cierra y sin señal el operador tampoco (14.2s)
+  ✓  14 [escritorio] › tests/e2e-v2/site.spec.ts:104:1 › los puntos de instalación se eligen desde la lista (528ms)
+  ✓  15 [escritorio] › tests/e2e-v2/site.spec.ts:110:1 › ningún texto visible promete actuar sobre el vehículo (397ms)
+  ✓  13 [escritorio] › tests/e2e-v2/site.spec.ts:96:1 › corte de energía con el camión desatendido abre una alerta (2.2s)
+  ✓  17 [escritorio] › tests/e2e-v2/site.spec.ts:124:1 › V-0014-01: confirmar el cierre con evidencia nueva deja la seguridad en NORMAL (11.8s)
+  ✓  18 [escritorio] › tests/e2e-v2/site.spec.ts:133:1 › comparación por categoría, con Guardian en la última columna (680ms)
+  ✓  19 [escritorio] › tests/e2e-v2/site.spec.ts:140:1 › hardware: una ilustración por pieza y el presupuesto de compra del MVP (522ms)
+  ✓  20 [escritorio] › tests/e2e-v2/site.spec.ts:152:1 › el MVP 1 incluye las dos apps Android y la del conductor no cierra incidentes (406ms)
+  ✓  16 [escritorio] › tests/e2e-v2/site.spec.ts:117:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) (14.8s)
+hero reducido +1000 ms: píxeles distintos en 0,4 s = 0
+girando, píxeles distintos en 0,5 s: 4017
+hero reducido +3000 ms: píxeles distintos en 0,4 s = 0
+pausado, tras +500 ms: píxeles distintos en 0,5 s = 147, iguales=false
+hero reducido +5000 ms: píxeles distintos en 0,4 s = 0
+  ✓  21 [escritorio] › tests/e2e-v2/v1-verif-0014-hero.spec.ts:17:3 › reducido › hero con movimiento reducido: diferencia entre cuadros (35.3s)
+  ✓  23 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:20:1 › V-ADV-57: la tasa acepta decimales colombianos y rechaza '999.9' con mensaje (980ms)
+pausado, tras +1500 ms: píxeles distintos en 0,5 s = 4, iguales=false
+  ✓  24 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:37:1 › V-ADV-58: en USD el rubro de kits muestra su valor en dólares con tasa 5.000 (5.5s)
+pausado, tras +3000 ms: píxeles distintos en 0,5 s = 2, iguales=false
+  ✓  25 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:49:1 › V-ADV-04/52: demo, corte desatendido y pánico sin señal (10.1s)
+  ✓  26 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:61:1 › V-ADV-03: cerrar una sospecha no la pasa a recuperación (UI) (8.1s)
+  ✘  22 [escritorio] › tests/e2e-v2/v1-verif-0014-pause.spec.ts:15:1 › pausa: diferencia entre cuadros a lo largo del tiempo (1.0m)
+  ✓  28 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:81:1 › V-ADV-65: aria-pressed no sigue al foco en la lista de capas (1.1s)
+  ✓  27 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:71:1 › V-0014-01 en la UI: confirmar el cierre con evidencia nueva salta de Recuperación a Sospecha (9.3s)
+  ✓  30 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:118:3 › movimiento reducido › V-ADV-61: Assembly3D no gira (12.7s)
+  ✘  29 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:96:1 › V-ADV-61: el botón Pausar giro detiene de verdad el giro (22.2s)
+  ✓  31 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:129:3 › movimiento reducido › V-0014-xx: la escena del inicio queda quieta con movimiento reducido (10.5s)
+  ✓  32 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:142:1 › V-0014-xx: la escena animada del inicio ofrece un control para pausarla (WCAG 2.2.2) (10.8s)
+CSP: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
+axe: []
+  ✓  33 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:154:1 › V-ADV-62: axe WCAG 2.2 AA con todo hidratado, sin violaciones serias (30.7s)
+  ✓  34 [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:162:1 › V-ADV-64: CSP real sin violaciones tras usar todas las islas (41.9s)
+hero en movimiento: 44247 px distintos en 0,5 s
+  ✘  35 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (52.3s)
+  ✘  36 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:42:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (1.0m)
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 38751
+  ✘  37 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:67:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (28.1s)
+texto del SSD: "6 SSD de datos Journal y clips cifrados"
+  ✘  39 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:98:1 › ADV-0014-07: texto visible del gabinete sobre el SSD (7.7s)
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Precio consultado
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Precio consultado
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+fila de unidades F3: "Equipos automotrices para 5 camiones Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza) (USD 3.232 a 7.216) [12] [16] [18] $11 M $25 M"
+  ✓  40 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:108:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan (11.3s)
+  ✓  41 [movil] › tests/e2e-v2/no-webgl.spec.ts:7:1 › la lista de capas y el resto del sitio siguen funcionando (1.7s)
+hero reducido: px distintos = 0, 0, 0
+  ✓  38 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:85:3 › V-0014-05 con movimiento reducido › la escena no cambia ni un píxel y el botón no está (54.2s)
+  ✓  42 [movil] › tests/e2e-v2/robustness.spec.ts:10:3 › cabeceras reales de vercel.json › la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes (38.8s)
+  ✓  43 [movil] › tests/e2e-v2/robustness.spec.ts:37:3 › movimiento reducido › el gabinete 3D no gira solo y no ofrece botón de pausa (17.8s)
+  ✓  44 [movil] › tests/e2e-v2/robustness.spec.ts:53:3 › con movimiento › el giro del gabinete se puede pausar (5.3s)
+  ✓  46 [movil] › tests/e2e-v2/robustness.spec.ts:82:3 › portada con movimiento reducido › V-0014-05: la escena queda quieta y no ofrece pausa (15.9s)
+  ✓  47 [movil] › tests/e2e-v2/site.spec.ts:17:1 › muestra las diez secciones pedidas, en orden (794ms)
+  ✓  45 [movil] › tests/e2e-v2/robustness.spec.ts:64:3 › portada › V-0014-05: la escena de portada se puede pausar (21.5s)
+  ✓  49 [movil] › tests/e2e-v2/site.spec.ts:49:1 › INV-02 en la demostración: perder toda la señal no alerta (7.2s)
+  ✓  48 [movil] › tests/e2e-v2/site.spec.ts:36:1 › no hay scroll horizontal ni errores de JavaScript con todas las islas montadas (24.6s)
+  ✓  50 [movil] › tests/e2e-v2/site.spec.ts:58:1 › pánico: el conductor no cierra y sin señal el operador tampoco (16.4s)
+  ✓  51 [movil] › tests/e2e-v2/site.spec.ts:73:1 › los adaptadores cambian de simulado a físico (5.3s)
+  ✓  52 [movil] › tests/e2e-v2/site.spec.ts:80:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida (4.7s)
+  ✓  53 [movil] › tests/e2e-v2/site.spec.ts:96:1 › corte de energía con el camión desatendido abre una alerta (3.1s)
+  ✓  55 [movil] › tests/e2e-v2/site.spec.ts:110:1 › ningún texto visible promete actuar sobre el vehículo (408ms)
+  ✓  54 [movil] › tests/e2e-v2/site.spec.ts:104:1 › los puntos de instalación se eligen desde la lista (2.4s)
+  ✓  57 [movil] › tests/e2e-v2/site.spec.ts:124:1 › V-0014-01: confirmar el cierre con evidencia nueva deja la seguridad en NORMAL (10.1s)
+  ✓  58 [movil] › tests/e2e-v2/site.spec.ts:133:1 › comparación por categoría, con Guardian en la última columna (618ms)
+  ✓  59 [movil] › tests/e2e-v2/site.spec.ts:140:1 › hardware: una ilustración por pieza y el presupuesto de compra del MVP (439ms)
+  ✓  60 [movil] › tests/e2e-v2/site.spec.ts:152:1 › el MVP 1 incluye las dos apps Android y la del conductor no cierra incidentes (461ms)
+  ✓  56 [movil] › tests/e2e-v2/site.spec.ts:117:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) (17.4s)
+hero reducido +1000 ms: píxeles distintos en 0,4 s = 0
+girando, píxeles distintos en 0,5 s: 8208
+hero reducido +3000 ms: píxeles distintos en 0,4 s = 0
+pausado, tras +500 ms: píxeles distintos en 0,5 s = 200, iguales=false
+hero reducido +5000 ms: píxeles distintos en 0,4 s = 0
+  ✓  61 [movil] › tests/e2e-v2/v1-verif-0014-hero.spec.ts:17:3 › reducido › hero con movimiento reducido: diferencia entre cuadros (37.2s)
+pausado, tras +1500 ms: píxeles distintos en 0,5 s = 14, iguales=false
+  ✓  63 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:20:1 › V-ADV-57: la tasa acepta decimales colombianos y rechaza '999.9' con mensaje (5.7s)
+  ✓  64 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:37:1 › V-ADV-58: en USD el rubro de kits muestra su valor en dólares con tasa 5.000 (6.3s)
+pausado, tras +3000 ms: píxeles distintos en 0,5 s = 0, iguales=false
+  ✓  65 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:49:1 › V-ADV-04/52: demo, corte desatendido y pánico sin señal (9.3s)
+  ✓  66 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:61:1 › V-ADV-03: cerrar una sospecha no la pasa a recuperación (UI) (5.4s)
+  ✘  62 [movil] › tests/e2e-v2/v1-verif-0014-pause.spec.ts:15:1 › pausa: diferencia entre cuadros a lo largo del tiempo (1.0m)
+  ✓  68 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:81:1 › V-ADV-65: aria-pressed no sigue al foco en la lista de capas (2.6s)
+  ✓  67 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:71:1 › V-0014-01 en la UI: confirmar el cierre con evidencia nueva salta de Recuperación a Sospecha (8.7s)
+  ✓  70 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:118:3 › movimiento reducido › V-ADV-61: Assembly3D no gira (14.2s)
+  ✘  69 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:96:1 › V-ADV-61: el botón Pausar giro detiene de verdad el giro (22.6s)
+  ✓  71 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:129:3 › movimiento reducido › V-0014-xx: la escena del inicio queda quieta con movimiento reducido (11.3s)
+  ✓  72 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:142:1 › V-0014-xx: la escena animada del inicio ofrece un control para pausarla (WCAG 2.2.2) (10.7s)
+CSP: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
+axe: []
+  ✓  73 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:154:1 › V-ADV-62: axe WCAG 2.2 AA con todo hidratado, sin violaciones serias (27.7s)
+  ✓  74 [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:162:1 › V-ADV-64: CSP real sin violaciones tras usar todas las islas (33.6s)
+hero en movimiento: 60452 px distintos en 0,5 s
+  ✘  75 [movil] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (37.2s)
+hero pausado: px distintos = 0, 0, 0
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 70393
+  ✘  77 [movil] › tests/e2e-v2/verif2-0014.spec.ts:67:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (21.3s)
+hero reanudado: 25285 px
+  ✓  76 [movil] › tests/e2e-v2/verif2-0014.spec.ts:42:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (60.0s)
+texto del SSD: "6 SSD de datos Journal y clips cifrados"
+  ✘  79 [movil] › tests/e2e-v2/verif2-0014.spec.ts:98:1 › ADV-0014-07: texto visible del gabinete sobre el SSD (6.9s)
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Precio consultado
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Precio consultado
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+hero reducido: px distintos = 0, 0, 0
+  ✓  78 [movil] › tests/e2e-v2/verif2-0014.spec.ts:85:3 › V-0014-05 con movimiento reducido › la escena no cambia ni un píxel y el botón no está (42.5s)
+fila de unidades F3: "Equipos automotrices para 5 camiones Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza) (USD 3.232 a 7.216) [12] [16] [18] $11 M $25 M"
+  ✓  80 [movil] › tests/e2e-v2/verif2-0014.spec.ts:108:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan (29.4s)
+
+
+  1) [escritorio] › tests/e2e-v2/v1-verif-0014-pause.spec.ts:15:1 › pausa: diferencia entre cuadros a lo largo del tiempo 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.screenshot: Element is not attached to the DOM
+    Call log:
+      - taking element screenshot
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+
+
+      30 |     prev = await canvas.screenshot();
+      31 |     await page.waitForTimeout(500);
+    > 32 |     cur = await canvas.screenshot();
+         |                        ^
+      33 |     console.log(`pausado, tras +${t} ms: píxeles distintos en 0,5 s = ${await diff(page, prev, cur)}, iguales=${prev.equals(cur)}`);
+      34 |   }
+      35 | });
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/v1-verif-0014-pause.spec.ts:32:24
+
+    Error Context: test-results/v1-verif-0014-pause-pausa--0513d-adros-a-lo-largo-del-tiempo-escritorio/error-context.md
+
+  2) [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:96:1 › V-ADV-61: el botón Pausar giro detiene de verdad el giro 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      111 |   await page.waitForTimeout(1500);
+      112 |   const b = await canvas.screenshot();
+    > 113 |   expect(a.equals(b)).toBe(true);
+          |                       ^
+      114 | });
+      115 |
+      116 | test.describe("movimiento reducido", () => {
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/v1-verif-0014.spec.ts:113:23
+
+    Error Context: test-results/v1-verif-0014-V-ADV-61-el--b95ab-o-detiene-de-verdad-el-giro-escritorio/error-context.md
+
+  3) [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('#pruebelo').getByTestId('log')
+    Expected substring: "queda registrada"
+    Received string:    "R-008: segunda acción del operadorSeguridad en NORMAL. El incidente queda cerrado y auditado.R-002: la puerta solo alerta si el vehículo está desatendidoApertura legítima. Sin alerta.R-007: cierre por operador con canal remoto firmadoSeguridad en RECOVERY. La evidencia queda archivada con el incidente. Falta la confirmación del operador.R-001: el pánico abre un incidente de inmediatoINCIDENT en modo silencioso. La cabina no muestra nada y el aviso sale por el enlace celular hacia el operador.Identidad del conductor con NFC + PIN (reto-respuesta)Conductor autenticado. El vehículo ya no está desatendido."
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toContainText" locator('#pruebelo').getByTestId('log') with timeout 5000ms
+      - waiting for locator('#pruebelo').getByTestId('log')
+        10 × locator resolved to <ol data-testid="log">…</ol>
+           - unexpected value "R-008: segunda acción del operadorSeguridad en NORMAL. El incidente queda cerrado y auditado.R-002: la puerta solo alerta si el vehículo está desatendidoApertura legítima. Sin alerta.R-007: cierre por operador con canal remoto firmadoSeguridad en RECOVERY. La evidencia queda archivada con el incidente. Falta la confirmación del operador.R-001: el pánico abre un incidente de inmediatoINCIDENT en modo silencioso. La cabina no muestra nada y el aviso sale por el enlace celular hacia el operador.Identidad del conductor con NFC + PIN (reto-respuesta)Conductor autenticado. El vehículo ya no está desatendido."
+
+
+      34 |       await sim.getByRole("button", { name: "Confirmar cierre", exact: true }).click();
+      35 |       await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "NORMAL");
+    > 36 |       await expect(sim.getByTestId("log")).toContainText("queda registrada");
+         |                                            ^
+      37 |     }
+      38 |   });
+      39 | });
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:36:44
+
+    Error Context: test-results/verif2-0014-V-0014-01-toda-9310c-inan-en-NORMAL-al-confirmar-escritorio/error-context.md
+
+  4) [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:42:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.screenshot: Test timeout of 60000ms exceeded.
+    Call log:
+      - taking element screenshot
+      - waiting for fonts to load...
+      - fonts loaded
+      - attempting scroll into view action
+        - waiting for element to be stable
+
+
+      17 | async function frames(page: Page, sel: string, gap = 500) {
+      18 |   const c = page.locator(sel);
+    > 19 |   const a = await c.screenshot(); await page.waitForTimeout(gap); const b = await c.screenshot();
+         |                                                                                     ^
+      20 |   return { n: await diff(page, a, b), equal: a.equals(b) };
+      21 | }
+      22 |
+        at frames (/home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:19:85)
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:56:82
+
+    Error Context: test-results/verif2-0014-V-0014-05-con--f88fd-ido-en-píxeles-y-se-reanuda-escritorio/error-context.md
+
+  5) [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:67:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 38751
+
+      77 |     const f = await frames(page, sel);
+      78 |     console.log(`pausa previa a la hidratación: botón=${await btn.getAttribute("aria-pressed")} texto="${await btn.textContent()}"; px distintos en 0,5 s = ${f.n}`);
+    > 79 |     expect(f.n).toBe(0);
+         |                 ^
+      80 |   });
+      81 | });
+      82 |
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:79:17
+
+    Error Context: test-results/verif2-0014-V-0014-05-con--4eea5-e-cargar-también-la-detiene-escritorio/error-context.md
+
+  6) [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:98:1 › ADV-0014-07: texto visible del gabinete sobre el SSD 
+
+    Error: expect(locator).not.toContainText(expected) failed
+
+    Locator: locator('#ensamblaje').locator('.asm-list button').filter({ hasText: 'SSD de datos' })
+    Expected substring: not "cifrados"
+    Received string: "6SSD de datosJournal y clips cifrados"
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "not toContainText" locator('#ensamblaje').locator('.asm-list button').filter({ hasText: 'SSD de datos' }) with timeout 5000ms
+      - waiting for locator('#ensamblaje').locator('.asm-list button').filter({ hasText: 'SSD de datos' })
+        10 × locator resolved to <button type="button" aria-pressed="false" data-highlight="false">…</button>
+           - unexpected value "6SSD de datosJournal y clips cifrados"
+
+
+      103 |   const ssd = asm.locator(".asm-list button", { hasText: "SSD de datos" });
+      104 |   console.log(`texto del SSD: "${(await ssd.innerText()).replace(/\s+/g, " ")}"`);
+    > 105 |   await expect(ssd).not.toContainText("cifrados");
+          |                         ^
+      106 | });
+      107 |
+      108 | test("V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan", async ({ page }) => {
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:105:25
+
+    Error Context: test-results/verif2-0014-ADV-0014-07-te-e6b47-e-del-gabinete-sobre-el-SSD-escritorio/error-context.md
+
+  7) [movil] › tests/e2e-v2/v1-verif-0014-pause.spec.ts:15:1 › pausa: diferencia entre cuadros a lo largo del tiempo 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: page.waitForTimeout: Test timeout of 60000ms exceeded.
+
+      29 |     await page.waitForTimeout(t);
+      30 |     prev = await canvas.screenshot();
+    > 31 |     await page.waitForTimeout(500);
+         |                ^
+      32 |     cur = await canvas.screenshot();
+      33 |     console.log(`pausado, tras +${t} ms: píxeles distintos en 0,5 s = ${await diff(page, prev, cur)}, iguales=${prev.equals(cur)}`);
+      34 |   }
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/v1-verif-0014-pause.spec.ts:31:16
+
+    Error Context: test-results/v1-verif-0014-pause-pausa--0513d-adros-a-lo-largo-del-tiempo-movil/error-context.md
+
+  8) [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:96:1 › V-ADV-61: el botón Pausar giro detiene de verdad el giro 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      111 |   await page.waitForTimeout(1500);
+      112 |   const b = await canvas.screenshot();
+    > 113 |   expect(a.equals(b)).toBe(true);
+          |                       ^
+      114 | });
+      115 |
+      116 | test.describe("movimiento reducido", () => {
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/v1-verif-0014.spec.ts:113:23
+
+    Error Context: test-results/v1-verif-0014-V-ADV-61-el--b95ab-o-detiene-de-verdad-el-giro-movil/error-context.md
+
+  9) [movil] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('#pruebelo').getByTestId('log')
+    Expected substring: "queda registrada"
+    Received string:    "R-008: segunda acción del operadorSeguridad en NORMAL. El incidente queda cerrado y auditado.R-002: la puerta solo alerta si el vehículo está desatendidoApertura legítima. Sin alerta.R-007: cierre por operador con canal remoto firmadoSeguridad en RECOVERY. La evidencia queda archivada con el incidente. Falta la confirmación del operador.R-001: el pánico abre un incidente de inmediatoINCIDENT en modo silencioso. La cabina no muestra nada y el aviso sale por el enlace celular hacia el operador.Identidad del conductor con NFC + PIN (reto-respuesta)Conductor autenticado. El vehículo ya no está desatendido."
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toContainText" locator('#pruebelo').getByTestId('log') with timeout 5000ms
+      - waiting for locator('#pruebelo').getByTestId('log')
+        11 × locator resolved to <ol data-testid="log">…</ol>
+           - unexpected value "R-008: segunda acción del operadorSeguridad en NORMAL. El incidente queda cerrado y auditado.R-002: la puerta solo alerta si el vehículo está desatendidoApertura legítima. Sin alerta.R-007: cierre por operador con canal remoto firmadoSeguridad en RECOVERY. La evidencia queda archivada con el incidente. Falta la confirmación del operador.R-001: el pánico abre un incidente de inmediatoINCIDENT en modo silencioso. La cabina no muestra nada y el aviso sale por el enlace celular hacia el operador.Identidad del conductor con NFC + PIN (reto-respuesta)Conductor autenticado. El vehículo ya no está desatendido."
+
+
+      34 |       await sim.getByRole("button", { name: "Confirmar cierre", exact: true }).click();
+      35 |       await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "NORMAL");
+    > 36 |       await expect(sim.getByTestId("log")).toContainText("queda registrada");
+         |                                            ^
+      37 |     }
+      38 |   });
+      39 | });
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:36:44
+
+    Error Context: test-results/verif2-0014-V-0014-01-toda-9310c-inan-en-NORMAL-al-confirmar-movil/error-context.md
+
+  10) [movil] › tests/e2e-v2/verif2-0014.spec.ts:67:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 70393
+
+      77 |     const f = await frames(page, sel);
+      78 |     console.log(`pausa previa a la hidratación: botón=${await btn.getAttribute("aria-pressed")} texto="${await btn.textContent()}"; px distintos en 0,5 s = ${f.n}`);
+    > 79 |     expect(f.n).toBe(0);
+         |                 ^
+      80 |   });
+      81 | });
+      82 |
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:79:17
+
+    Error Context: test-results/verif2-0014-V-0014-05-con--4eea5-e-cargar-también-la-detiene-movil/error-context.md
+
+  11) [movil] › tests/e2e-v2/verif2-0014.spec.ts:98:1 › ADV-0014-07: texto visible del gabinete sobre el SSD 
+
+    Error: expect(locator).not.toContainText(expected) failed
+
+    Locator: locator('#ensamblaje').locator('.asm-list button').filter({ hasText: 'SSD de datos' })
+    Expected substring: not "cifrados"
+    Received string: "6SSD de datosJournal y clips cifrados"
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "not toContainText" locator('#ensamblaje').locator('.asm-list button').filter({ hasText: 'SSD de datos' }) with timeout 5000ms
+      - waiting for locator('#ensamblaje').locator('.asm-list button').filter({ hasText: 'SSD de datos' })
+        10 × locator resolved to <button type="button" aria-pressed="false" data-highlight="false">…</button>
+           - unexpected value "6SSD de datosJournal y clips cifrados"
+
+
+      103 |   const ssd = asm.locator(".asm-list button", { hasText: "SSD de datos" });
+      104 |   console.log(`texto del SSD: "${(await ssd.innerText()).replace(/\s+/g, " ")}"`);
+    > 105 |   await expect(ssd).not.toContainText("cifrados");
+          |                         ^
+      106 | });
+      107 |
+      108 | test("V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan", async ({ page }) => {
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:105:25
+
+    Error Context: test-results/verif2-0014-ADV-0014-07-te-e6b47-e-del-gabinete-sobre-el-SSD-movil/error-context.md
+
+  11 failed
+    [escritorio] › tests/e2e-v2/v1-verif-0014-pause.spec.ts:15:1 › pausa: diferencia entre cuadros a lo largo del tiempo 
+    [escritorio] › tests/e2e-v2/v1-verif-0014.spec.ts:96:1 › V-ADV-61: el botón Pausar giro detiene de verdad el giro 
+    [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar 
+    [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:42:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda 
+    [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:67:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+    [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:98:1 › ADV-0014-07: texto visible del gabinete sobre el SSD 
+    [movil] › tests/e2e-v2/v1-verif-0014-pause.spec.ts:15:1 › pausa: diferencia entre cuadros a lo largo del tiempo 
+    [movil] › tests/e2e-v2/v1-verif-0014.spec.ts:96:1 › V-ADV-61: el botón Pausar giro detiene de verdad el giro 
+    [movil] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar 
+    [movil] › tests/e2e-v2/verif2-0014.spec.ts:67:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+    [movil] › tests/e2e-v2/verif2-0014.spec.ts:98:1 › ADV-0014-07: texto visible del gabinete sobre el SSD 
+  69 passed (10.4m)

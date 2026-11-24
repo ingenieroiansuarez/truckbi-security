@@ -215,6 +215,19 @@ describe("pánico y cierre (R-001, R-007, R-008, R-010)", () => {
     expect(r.entry.outcome).toContain("sigue abierto");
   });
 
+  it("ADV-0014-81: sin enlace celular la solicitud del conductor no dice que llegó al operador", () => {
+    const r = step(run(["panic_pressed", "cellular_lost"]), "driver_requests_close");
+    expect(r.state.security).toBe("INCIDENT");
+    expect(r.entry.outcome).toContain("queda guardada");
+    expect(r.entry.outcome).not.toContain("se envía al operador");
+    expect(r.entry.outcome).toContain("sigue abierto");
+  });
+
+  it("con enlace celular la solicitud del conductor se envía al operador", () => {
+    const r = step(run(["panic_pressed"]), "driver_requests_close");
+    expect(r.entry.outcome).toContain("se envía al operador");
+  });
+
   it("la solicitud del conductor sin incidente lo indica", () => {
     expect(step(INITIAL_STATE, "driver_requests_close").entry.outcome).toBe("No hay incidente abierto.");
   });

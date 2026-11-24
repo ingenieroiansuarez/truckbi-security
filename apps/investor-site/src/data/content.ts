@@ -210,7 +210,7 @@ export const BENEFITS: readonly Benefit[] = [
   {
     who: "La aseguradora o el cliente de la carga",
     gain: "Evidencia que se puede auditar",
-    detail: "El registro local está encadenado y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
+    detail: "El registro local está encadenado (con firma del dispositivo desde el Sprint 7) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
   },
 ];
 
@@ -275,7 +275,7 @@ export const MVPS: readonly MvpStage[] = [
       "BOM comprada y banco armado",
       "El mismo software sobre Raspberry Pi 5 con sensores reales vía ESP32",
       "Energía, RTC, GNSS, LTE, NFC, elemento seguro y cámara reales",
-      "Inspección del camión y lectura del Teltonika, sin enviarle órdenes",
+      "Inspección del camión y lectura del Teltonika si el modelo lo permite, sin enviarle órdenes",
       "Actualización OTA firmada y prueba térmica",
     ],
   },

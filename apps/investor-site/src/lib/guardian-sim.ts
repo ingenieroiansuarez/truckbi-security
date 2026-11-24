@@ -202,7 +202,9 @@ export function step(state: SimState, action: SimAction): StepResult {
           outcome:
             state.incident === null
               ? "No hay incidente abierto."
-              : "Se registra la solicitud de recuperación y se envía al operador. El incidente sigue abierto.",
+              : state.cellular
+                ? "Se registra la solicitud de recuperación y se envía al operador. El incidente sigue abierto."
+                : "Se registra la solicitud de recuperación. Sin enlace celular queda guardada en el camión y sale cuando vuelva la señal. El incidente sigue abierto.",
         },
       };
 

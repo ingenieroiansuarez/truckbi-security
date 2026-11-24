@@ -147,6 +147,9 @@ test("hardware: una ilustración por pieza y el presupuesto de compra del MVP", 
   const table = page.locator("#presupuesto-hardware table");
   await expect(table.getByRole("row", { name: /Raspberry Pi 5/ })).toContainText("Precio consultado");
   await expect(table.getByRole("row", { name: /Placa ESP32-S3/ })).toContainText("Supuesto");
+  // V-0014-02: el DC-DC solo tiene el piso consultado.
+  await expect(table.getByRole("row", { name: /DC-DC automotriz/ })).toContainText("Consultado en parte, el resto es supuesto");
+  await expect(page.locator("#presupuesto-hardware")).not.toContainText("a escala");
 });
 
 test("el MVP 1 incluye las dos apps Android y la del conductor no cierra incidentes", async ({ page }) => {

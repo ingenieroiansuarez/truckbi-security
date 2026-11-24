@@ -1,24 +1,48 @@
+/*! Hallmark · v2.0.0 · redesign: full (content and wiring kept) · genre: atmospheric · theme: dusk (dealt 2/3, seed investor-local-first-truck-security-bd25·8a859040·2026-11-24·r0), material taken: slate night, smoked glass with a lit top edge, one periwinkle signal and one apricot · face kept: Archivo (the project's own, its width axis is the voice) · signature: the camera journey, one 3D night scene behind the whole page that the scroll directs · copy: verbatim */
+/*! critique: the old page was correct but still; every section was a flat slab of asphalt. The scene now carries the story and the panels are glass over it. */
+/*! waive F8 (one scroll pattern) · the client asked in so many words for heavy animation, interaction and 3D; every pattern is structural, never on body text, and all of it stops under reduced motion */
 /*
-  Concepto: carretera de noche. Fondo de asfalto, texto color niebla y un solo acento: el amarillo
-  de la línea central de las vías colombianas. El verde azulado marca lo que está protegido
-  (evidencia, estado sano) y los rojos se reservan para estados de seguridad, nunca para decorar.
-  Tipografía: una sola familia (Archivo) jugando con su eje de ancho: expandida para titulares,
-  normal para lectura y condensada para datos, como la señalización vial.
-  Diseño de un solo tema oscuro, elegido a propósito.
+  Concepto: el camión de noche, visto desde el futuro. Fondo pizarra nocturna, paneles de vidrio ahumado
+  con el borde superior iluminado y dos señales: periwinkle para lo que está protegido, activo o en foco, y
+  albaricoque para lo que está abierto o esperando. Los colores de estado del simulador son datos, no decoración.
+  Tipografía: una sola familia (Archivo) con su eje de ancho: expandida para titulares, normal para lectura
+  y condensada para datos.
 */
 :root {
   color-scheme: dark;
 
-  --asphalt: #101823;
-  --asphalt-raised: #172231;
-  --asphalt-high: #1f2c3d;
-  --asphalt-line: #2a394c;
-  --fog: #e4e9ee;
-  --fog-dim: #9aa8b8;
-  --marking: #f2c230;
-  --marking-ink: #1a1406;
-  --secure: #48c2b3;
-  --state-normal: #48c2b3;
+  --asphalt: #10131c;
+  --asphalt-raised: #171b28;
+  --asphalt-high: #20253a;
+  --asphalt-line: #2c3248;
+  --fog: #eef0f8;
+  --fog-dim: #a6acc4;
+  --marking: #a7b0f4;
+  --marking-ink: #151830;
+  --marking-hi: #c3c9fa;
+  --apricot: #f4c08e;
+  --glass: rgb(22 26 40 / 0.8);
+  --glass-solid: rgb(22 26 40 / 0.9);
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --shadow-panel: 0 40px 80px -36px rgb(4 6 12 / 0.75);
+  --radius-l: 18px;
+  --tint-1: rgb(255 255 255 / 0.03);
+  --tint-2: rgb(255 255 255 / 0.05);
+  --tint-3: rgb(255 255 255 / 0.06);
+  --tint-4: rgb(255 255 255 / 0.1);
+  --tint-5: rgb(255 255 255 / 0.35);
+  --night-veil: rgb(16 19 28 / 0.62);
+  --night-86: rgb(16 19 28 / 0.86);
+  --night-55: rgb(16 19 28 / 0.55);
+  --night-50: rgb(16 19 28 / 0.5);
+  --night-0: rgb(16 19 28 / 0);
+  --night-halo: #1d2236;
+  --night-foot: rgb(11 13 20 / 0.92);
+  --shade-80: rgb(10 12 20 / 0.8);
+  --shade-90: rgb(10 12 20 / 0.9);
+  --pointer-light: rgb(167 176 244 / 0.13);
+  --secure: #9ed0b1;
+  --state-normal: #9ed0b1;
   --state-suspicious: #e9a23b;
   --state-alert: #ef5b4c;
   --state-incident: #e23d63;
@@ -42,6 +66,9 @@
   --radius-m: 12px;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-short: 180ms;
+  --dur-long: 900ms;
 }
 
 *,
@@ -65,7 +92,11 @@ body {
   line-height: 1.6;
   font-stretch: 100%;
   font-variant-numeric: tabular-nums;
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+html {
+  overflow-x: clip;
 }
 
 img,
@@ -167,30 +198,43 @@ p {
   gap: 0.5rem;
   min-height: 44px;
   padding: 0.6rem 1.1rem;
-  border-radius: var(--radius-s);
+  border-radius: 999px;
   border: 1px solid var(--asphalt-line);
-  background: var(--asphalt-raised);
+  background: transparent;
   color: var(--fog);
   font: inherit;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  transition: background 160ms var(--ease-out), border-color 160ms var(--ease-out);
+  transition: background var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
 }
 
 .btn:hover {
   border-color: var(--fog-dim);
+  background: var(--tint-2);
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn-primary {
   background: var(--marking);
   border-color: var(--marking);
   color: var(--marking-ink);
+  box-shadow: inset 0 1px 0 var(--tint-5);
 }
 
 .btn-primary:hover {
-  background: #ffd24d;
-  border-color: #ffd24d;
+  background: var(--marking-hi);
+  border-color: var(--marking-hi);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--marking) 22%, transparent);
 }
 
 .state-pill {
