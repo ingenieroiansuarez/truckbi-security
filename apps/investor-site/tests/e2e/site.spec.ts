@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { SCROLL_TARGETS, SECTIONS } from "./support/sections";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -13,16 +14,20 @@ async function hydrated(page: Page, sectionId: string) {
   return section;
 }
 
-test("muestra las siete secciones pedidas", async ({ page }) => {
-  for (const id of ["proyecto", "pruebelo", "arquitectura", "hardware", "ensamblaje", "roadmap", "costos"]) {
+test("muestra las diez secciones pedidas, en orden", async ({ page }) => {
+  for (const id of SECTIONS) {
     await expect(page.locator(`section#${id} h2`)).toBeVisible();
   }
+  const order = await page.locator("main > section[id]").evaluateAll((els) => els.map((e) => e.id));
+  expect(order).toEqual([...SECTIONS]);
+  const nav = await page.locator("nav[aria-label=Secciones] a").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  expect(nav).toEqual(SECTIONS.map((id) => `#${id}`));
   await expect(page).toHaveTitle("TruckBI Guardian");
 });
 
 /** Recorre todas las secciones y espera a que no quede ninguna isla sin hidratar (incluidas las client:only). */
 async function hydrateAll(page: Page) {
-  for (const id of ["proyecto", "pruebelo", "arquitectura", "hardware", "ensamblaje", "roadmap", "costos"]) {
+  for (const id of SCROLL_TARGETS) {
     await page.locator(`#${id}`).scrollIntoViewIfNeeded();
   }
   await expect(page.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 20_000 });
@@ -66,7 +71,7 @@ test("pánico: el conductor no cierra y sin señal el operador tampoco", async (
 });
 
 test("los adaptadores cambian de simulado a físico", async ({ page }) => {
-  const arch = await hydrated(page, "arquitectura");
+  const arch = await hydrated(page, "software");
   await expect(arch.getByRole("cell", { name: "Fuente simulada por escenario" })).toBeVisible();
   await arch.getByRole("button", { name: "Fase 2 y 3: hardware real" }).click();
   await expect(arch.getByRole("cell", { name: "ESP32-S3 por serial autenticado" })).toBeVisible();
@@ -76,16 +81,16 @@ test("costos: total en COP, tasa que mueve las compras en dólares, vista en USD
   const costs = await hydrated(page, "costos");
   const total = costs.getByTestId("cost-total");
   const rate = costs.getByLabel("Tasa de cambio supuesta, COP por USD");
-  await expect(total).toContainText("$1.465 M");
-  await expect(total).toContainText("$3.637 M");
+  await expect(total).toContainText("$1.546 M");
+  await expect(total).toContainText("$3.850 M");
   await rate.fill("4000");
-  await expect(total).toContainText("$1.474 M");
+  await expect(total).toContainText("$1.555 M");
   await costs.getByRole("button", { name: "Dólares (USD)" }).click();
-  await expect(total).toContainText("US$369 mil");
+  await expect(total).toContainText("US$389 mil");
   await rate.fill("0");
   await expect(costs.getByText("Escriba una tasa entre 1.000 y 10.000")).toBeVisible();
-  await expect(total).toContainText("US$419 mil");
-  await expect(total).toContainText("US$1,04 millones");
+  await expect(total).toContainText("US$442 mil");
+  await expect(total).toContainText("US$1,10 millones");
 });
 
 test("corte de energía con el camión desatendido abre una alerta", async ({ page }) => {
@@ -97,7 +102,7 @@ test("corte de energía con el camión desatendido abre una alerta", async ({ pa
 });
 
 test("los puntos de instalación se eligen desde la lista", async ({ page }) => {
-  const section = page.locator("#ensamblaje");
+  const section = page.locator("#construccion");
   await section.getByRole("button", { name: /Botón de pánico discreto/ }).click();
   await expect(section.locator('.spot[data-spot="panic"]')).toHaveAttribute("data-active", "");
 });
@@ -114,4 +119,40 @@ test("accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado)
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+});
+
+test("V-0014-01: confirmar el cierre con evidencia nueva deja la seguridad en NORMAL", async ({ page }) => {
+  const sim = await hydrated(page, "pruebelo");
+  for (const name of ["Autenticar conductor", "Presionar pánico", "Cerrar incidente", "Cortar energía", "Confirmar cierre"]) {
+    await sim.getByRole("button", { name, exact: true }).click();
+  }
+  await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "NORMAL");
+  await expect(sim.getByTestId("log")).toContainText("R-008");
+});
+
+test("comparación por categoría, con Guardian en la última columna", async ({ page }) => {
+  const table = page.locator("#diferencia table");
+  await expect(table.locator("thead th").last()).toHaveText("Guardian");
+  await expect(table.getByRole("row", { name: /No actúa sobre el motor ni las puertas/ })).toContainText("Sí");
+  await expect(table.locator("caption")).toContainText("no contra marcas");
+});
+
+test("hardware: una ilustración por pieza y el presupuesto de compra del MVP", async ({ page }) => {
+  const hw = page.locator("#hardware");
+  await expect(hw.getByRole("img", { name: "Ilustración: Computador de borde" })).toBeVisible();
+  expect(await hw.locator(".hw-art").count()).toBeGreaterThanOrEqual(12);
+  const buy = page.getByTestId("mvp-purchase");
+  await expect(buy).toContainText("Total para lanzar el MVP");
+  await expect(buy).toContainText("US$3.531 a US$9.274");
+  const table = page.locator("#presupuesto-hardware table");
+  await expect(table.getByRole("row", { name: /Raspberry Pi 5/ })).toContainText("Precio consultado");
+  await expect(table.getByRole("row", { name: /Placa ESP32-S3/ })).toContainText("Supuesto");
+});
+
+test("el MVP 1 incluye las dos apps Android y la del conductor no cierra incidentes", async ({ page }) => {
+  const mvp = page.locator("#mvp");
+  await expect(mvp.getByRole("heading", { name: "MVP 1: Software, interfaces y apps" })).toBeVisible();
+  await expect(mvp).toContainText("App Android del operador");
+  await expect(mvp).toContainText("App Android del conductor: identidad y pánico, sin poder cerrar incidentes");
+  await expect(page.locator("#avance")).toContainText("PR #13");
 });

@@ -245,6 +245,8 @@ jobs:
           persist-credentials: false
       - name: pnpm fijado por packageManager (corepack, sin acciones de terceros)
         run: corepack enable --install-directory "$RUNNER_TEMP/bin" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Node 22.23.4 o superior (lo exige Astro 7)
+        run: node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); if (a<22||(a===22&&(b<23||(b===23&&c<4)))) { console.error("Node "+process.version+" es menor que 22.23.4"); process.exit(1); }'
       - run: pnpm install --frozen-lockfile
       - name: Tipos (astro check)
         run: pnpm check

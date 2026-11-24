@@ -1,5 +1,12 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { WebGLGuard, usePrefersReducedMotion } from "./webgl";
 import * as THREE from "three";
 
@@ -38,7 +45,11 @@ function Road({ moving }: { moving: boolean }) {
     if (posts.current) {
       for (let i = 0; i < POSTS; i++) {
         const side = i % 2 === 0 ? 1 : -1;
-        dummy.position.set(-60 + Math.floor(i / 2) * 8 + z0 * (8 / spacing), 0.5, side * 7.2);
+        dummy.position.set(
+          -60 + Math.floor(i / 2) * 8 + z0 * (8 / spacing),
+          0.5,
+          side * 7.2,
+        );
         dummy.updateMatrix();
         posts.current.setMatrixAt(i, dummy.matrix);
       }
@@ -59,22 +70,40 @@ function Road({ moving }: { moving: boolean }) {
       {[-6.6, 6.6].map((z) => (
         <mesh key={z} rotation-x={-Math.PI / 2} position={[0, 0.012, z]}>
           <planeGeometry args={[200, 0.16]} />
-          <meshStandardMaterial color="#c9d2dc" emissive="#6c7784" emissiveIntensity={0.25} />
+          <meshStandardMaterial
+            color="#c9d2dc"
+            emissive="#6c7784"
+            emissiveIntensity={0.25}
+          />
         </mesh>
       ))}
       <instancedMesh ref={dashes} args={[undefined, undefined, DASHES]}>
         <boxGeometry args={[3, 0.01, 0.2]} />
-        <meshStandardMaterial color={MARKING} emissive={MARKING} emissiveIntensity={0.55} />
+        <meshStandardMaterial
+          color={MARKING}
+          emissive={MARKING}
+          emissiveIntensity={0.55}
+        />
       </instancedMesh>
       <instancedMesh ref={posts} args={[undefined, undefined, POSTS]}>
         <boxGeometry args={[0.12, 1, 0.12]} />
-        <meshStandardMaterial color="#d6dde5" emissive={MARKING} emissiveIntensity={0.15} />
+        <meshStandardMaterial
+          color="#d6dde5"
+          emissive={MARKING}
+          emissiveIntensity={0.15}
+        />
       </instancedMesh>
     </group>
   );
 }
 
-function Wheel({ position, spin }: { position: [number, number, number]; spin: boolean }) {
+function Wheel({
+  position,
+  spin,
+}: {
+  position: [number, number, number];
+  spin: boolean;
+}) {
   const ref = useRef<THREE.Group>(null);
   useFrame((_, d) => {
     if (spin && ref.current) ref.current.rotation.z -= d * 9;
@@ -93,10 +122,23 @@ function Wheel({ position, spin }: { position: [number, number, number]; spin: b
   );
 }
 
-function SensorNode({ position, phase }: { position: [number, number, number]; phase: number }) {
+/** false con movimiento reducido o cuando el visitante pausa la escena (WCAG 2.2.2). */
+const MotionContext = createContext(true);
+
+/** Evento que emite el botón "Pausar animación" de la portada (index.astro). */
+export const HERO_MOTION_EVENT = "guardian:hero-motion";
+
+function SensorNode({
+  position,
+  phase,
+}: {
+  position: [number, number, number];
+  phase: number;
+}) {
   const ref = useRef<THREE.Mesh>(null);
+  const moving = useContext(MotionContext);
   useFrame(({ clock }) => {
-    if (!ref.current) return;
+    if (!ref.current || !moving) return;
     const s = 1 + 0.35 * Math.max(0, Math.sin(clock.elapsedTime * 2.4 + phase));
     ref.current.scale.setScalar(s);
   });
@@ -108,10 +150,18 @@ function SensorNode({ position, phase }: { position: [number, number, number]; p
   );
 }
 
-function Pulse({ origin, delay }: { origin: [number, number, number]; delay: number }) {
+function Pulse({
+  origin,
+  delay,
+}: {
+  origin: [number, number, number];
+  delay: number;
+}) {
   const ref = useRef<THREE.Mesh>(null);
   const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const moving = useContext(MotionContext);
   useFrame(({ clock }) => {
+    if (!moving) return;
     const t = ((clock.elapsedTime + delay) % 3.6) / 3.6;
     if (ref.current) ref.current.scale.setScalar(0.4 + t * 9);
     if (mat.current) mat.current.opacity = 0.5 * (1 - t);
@@ -134,13 +184,22 @@ function Pulse({ origin, delay }: { origin: [number, number, number]; delay: num
 function Truck({ moving }: { moving: boolean }) {
   const group = useRef<THREE.Group>(null);
   useFrame(({ clock }) => {
-    if (group.current && moving) group.current.position.y = Math.sin(clock.elapsedTime * 11) * 0.012;
+    if (group.current && moving)
+      group.current.position.y = Math.sin(clock.elapsedTime * 11) * 0.012;
   });
 
-  const paint = <meshStandardMaterial color="#e6ebf0" metalness={0.15} roughness={0.38} />;
-  const trim = <meshStandardMaterial color="#2a3442" metalness={0.6} roughness={0.4} />;
-  const chrome = <meshStandardMaterial color="#c4ccd6" metalness={1} roughness={0.15} />;
-  const glass = <meshStandardMaterial color="#0e1824" metalness={0.9} roughness={0.08} />;
+  const paint = (
+    <meshStandardMaterial color="#e6ebf0" metalness={0.15} roughness={0.38} />
+  );
+  const trim = (
+    <meshStandardMaterial color="#2a3442" metalness={0.6} roughness={0.4} />
+  );
+  const chrome = (
+    <meshStandardMaterial color="#c4ccd6" metalness={1} roughness={0.15} />
+  );
+  const glass = (
+    <meshStandardMaterial color="#0e1824" metalness={0.9} roughness={0.08} />
+  );
 
   // Ejes: x hacia adelante (el camión mira hacia +x), y arriba, z lateral.
   return (
@@ -203,7 +262,11 @@ function Truck({ moving }: { moving: boolean }) {
       {/* Remolque */}
       <mesh position={[-5.2, 2.55, 0]} castShadow>
         <boxGeometry args={[12.5, 3.1, 2.5]} />
-        <meshStandardMaterial color="#3a4c63" metalness={0.15} roughness={0.6} />
+        <meshStandardMaterial
+          color="#3a4c63"
+          metalness={0.15}
+          roughness={0.6}
+        />
       </mesh>
       {Array.from({ length: 11 }, (_, i) => (
         <mesh key={i} position={[-10.9 + i * 1.15, 2.55, 1.26]}>
@@ -223,7 +286,9 @@ function Truck({ moving }: { moving: boolean }) {
       ))}
       {/* Ruedas */}
       {[5.0, 2.2, 0.95, -8.3, -9.55].flatMap((x) =>
-        [-1.05, 1.05].map((z) => <Wheel key={`${x}${z}`} position={[x, 0.55, z]} spin={moving} />),
+        [-1.05, 1.05].map((z) => (
+          <Wheel key={`${x}${z}`} position={[x, 0.55, z]} spin={moving} />
+        )),
       )}
       {/* Sensores Guardian: puertas de cabina, cámara, gabinete y puertas del remolque */}
       <SensorNode position={[3.35, 1.7, 1.25]} phase={0} />
@@ -259,7 +324,15 @@ function CameraRig({ moving }: { moving: boolean }) {
   // En pantallas anchas el camión se corre a la derecha para dejar el titular libre.
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
-    if (size.width >= 900) cam.setViewOffset(size.width, size.height, -size.width * 0.13, 0, size.width, size.height);
+    if (size.width >= 900)
+      cam.setViewOffset(
+        size.width,
+        size.height,
+        -size.width * 0.13,
+        0,
+        size.width,
+        size.height,
+      );
     else cam.clearViewOffset();
     cam.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
@@ -271,14 +344,22 @@ function CameraRig({ moving }: { moving: boolean }) {
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => window.removeEventListener("pointermove", onMove);
   }, []);
-  useFrame(({ camera, clock }) => {
-    const t = moving ? clock.elapsedTime * 0.07 : 0;
+  // El tiempo de la cámara solo avanza en movimiento: al pausar, la escena queda donde estaba.
+  const elapsed = useRef(0);
+  useFrame(({ camera }, delta) => {
+    if (moving) elapsed.current += delta;
+    const t = elapsed.current * 0.07;
     const angle = 0.95 + Math.sin(t) * 0.18 + pointer.current.x * 0.25;
     const radius = size.width >= 900 ? 27 : 30;
     const target = new THREE.Vector3(-1.5, 1.8, -2.8);
-    camera.position.x += (target.x + Math.cos(angle) * radius - camera.position.x) * 0.05;
-    camera.position.z += (target.z + Math.sin(angle) * radius - camera.position.z) * 0.05;
-    camera.position.y += (6 - pointer.current.y * 2 - camera.position.y) * 0.05;
+    // Suavizado independiente de los cuadros por segundo. Quieta (pausa o movimiento reducido), la cámara va
+    // directo a su lugar: no queda ningún desplazamiento lento que siga moviendo la escena.
+    const k = moving ? 1 - Math.exp(-3 * delta) : 1;
+    camera.position.x +=
+      (target.x + Math.cos(angle) * radius - camera.position.x) * k;
+    camera.position.z +=
+      (target.z + Math.sin(angle) * radius - camera.position.z) * k;
+    camera.position.y += (6 - pointer.current.y * 2 - camera.position.y) * k;
     camera.lookAt(target);
   });
   return null;
@@ -286,32 +367,46 @@ function CameraRig({ moving }: { moving: boolean }) {
 
 export default function HeroScene() {
   const reduced = usePrefersReducedMotion();
-  const moving = !reduced;
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const onToggle = (e: Event) =>
+      setPaused((e as CustomEvent<{ paused: boolean }>).detail.paused);
+    window.addEventListener(HERO_MOTION_EVENT, onToggle);
+    return () => window.removeEventListener(HERO_MOTION_EVENT, onToggle);
+  }, []);
+  const moving = !reduced && !paused;
   return (
-    <WebGLGuard fallback={null}>
-      <Canvas
-        shadows
-        dpr={[1, 1.75]}
-        camera={{ position: [10, 5.2, 14], fov: 34 }}
-        gl={{ antialias: true, powerPreference: "high-performance" }}
-        aria-hidden="true"
-      >
-        <color attach="background" args={[ASPHALT]} />
-        <fog attach="fog" args={[ASPHALT, 22, 62]} />
-        <hemisphereLight args={["#8aa3c2", "#1a2430", 1.4]} />
-        <ambientLight intensity={0.35} />
-        <directionalLight
-          position={[-8, 14, 10]}
-          intensity={2.2}
-          color="#c4d4ea"
-          castShadow
-          shadow-mapSize={[1024, 1024]}
-        />
-        <pointLight position={[-14, 6, -10]} intensity={40} color={MARKING} distance={30} />
-        <Road moving={moving} />
-        <Truck moving={moving} />
-        <CameraRig moving={moving} />
-      </Canvas>
-    </WebGLGuard>
+    <MotionContext.Provider value={moving}>
+      <WebGLGuard fallback={null}>
+        <Canvas
+          shadows
+          dpr={[1, 1.75]}
+          camera={{ position: [10, 5.2, 14], fov: 34 }}
+          gl={{ antialias: true, powerPreference: "high-performance" }}
+          aria-hidden="true"
+        >
+          <color attach="background" args={[ASPHALT]} />
+          <fog attach="fog" args={[ASPHALT, 22, 62]} />
+          <hemisphereLight args={["#8aa3c2", "#1a2430", 1.4]} />
+          <ambientLight intensity={0.35} />
+          <directionalLight
+            position={[-8, 14, 10]}
+            intensity={2.2}
+            color="#c4d4ea"
+            castShadow
+            shadow-mapSize={[1024, 1024]}
+          />
+          <pointLight
+            position={[-14, 6, -10]}
+            intensity={40}
+            color={MARKING}
+            distance={30}
+          />
+          <Road moving={moving} />
+          <Truck moving={moving} />
+          <CameraRig moving={moving} />
+        </Canvas>
+      </WebGLGuard>
+    </MotionContext.Provider>
   );
 }

@@ -253,22 +253,15 @@ export function step(state: SimState, action: SimAction): StepResult {
           entry: { action, rule: "R-008: confirmación de cierre", outcome: "La confirmación no llega sin enlace celular." },
         };
       }
-      if (state.evidence.length > 0) {
-        return {
-          state: { ...state, security: "SUSPICIOUS", incident: null },
-          entry: {
-            action,
-            rule: "R-008 y R-003: cierre con evidencia nueva vigente",
-            outcome: "El incidente queda cerrado y auditado, pero la evidencia que llegó después del cierre sigue vigente: SUSPICIOUS.",
-          },
-        };
-      }
       return {
         state: { ...state, security: "NORMAL", incident: null },
         entry: {
           action,
           rule: "R-008: segunda acción del operador",
-          outcome: "Seguridad en NORMAL. El incidente queda cerrado y auditado.",
+          outcome:
+            state.evidence.length > 0
+              ? "Seguridad en NORMAL. El incidente queda cerrado y auditado; la evidencia que llegó después del cierre queda registrada."
+              : "Seguridad en NORMAL. El incidente queda cerrado y auditado.",
         },
       };
     }

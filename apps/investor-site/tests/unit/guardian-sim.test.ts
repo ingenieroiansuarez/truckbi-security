@@ -235,13 +235,15 @@ describe("pánico y cierre (R-001, R-007, R-008, R-010)", () => {
     expect(done.state.incident).toBeNull();
   });
 
-  it("la evidencia que llega en RECOVERY no se borra al confirmar: queda SUSPICIOUS", () => {
+  it("V-0014-01: confirmar con evidencia nueva lleva a NORMAL (R-008) y la evidencia no se borra", () => {
     const rec = run(["driver_authenticated", "panic_pressed", "operator_close"]);
     const r = step(rec, "power_main_lost");
     expect(r.state.security).toBe("RECOVERY");
     expect(r.entry.outcome).toContain("evidencia nueva");
     const done = step(r.state, "operator_confirm");
-    expect(done.state.security).toBe("SUSPICIOUS");
+    expect(done.state.security).toBe("NORMAL");
+    expect(done.entry.rule).toContain("R-008");
+    expect(done.entry.outcome).toContain("queda registrada");
     expect(done.state.evidence).toEqual(["power_main_lost"]);
     expect(done.state.incident).toBeNull();
   });
@@ -277,7 +279,32 @@ describe("pánico y cierre (R-001, R-007, R-008, R-010)", () => {
   });
 });
 
+/** Copia de SECURITY_TRANSITIONS en packages/domain/src/guardian_domain/rules.py: los únicos cambios de seguridad permitidos. */
+const ALLOWED_TRANSITIONS = new Set([
+  "NORMAL>SUSPICIOUS",
+  "NORMAL>ALERT",
+  "NORMAL>INCIDENT",
+  "SUSPICIOUS>NORMAL",
+  "SUSPICIOUS>ALERT",
+  "SUSPICIOUS>INCIDENT",
+  "ALERT>INCIDENT",
+  "ALERT>RECOVERY",
+  "INCIDENT>RECOVERY",
+  "RECOVERY>NORMAL",
+  "RECOVERY>ALERT",
+  "RECOVERY>INCIDENT",
+]);
+
 describe("propiedades sobre todos los estados alcanzables (5 pasos)", () => {
+  it("V-0014-01: todo cambio de seguridad alcanzable está en la tabla de reglas del dominio", () => {
+    for (const s of REACHABLE) {
+      for (const a of ALL_ACTIONS) {
+        const t = step(s, a).state;
+        if (t.security !== s.security) expect(ALLOWED_TRANSITIONS.has(`${s.security}>${t.security}`), `${s.security}>${t.security} con ${a}`).toBe(true);
+      }
+    }
+  });
+
   it("solo el pánico produce INCIDENT", () => {
     for (const s of REACHABLE) {
       for (const a of ALL_ACTIONS) {

@@ -5,6 +5,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
   "AUTOMOTIVE_ADDONS": [
     {
       "high": 100,
+      "id": "dcdc",
       "low": 15,
       "name": "DC-DC automotriz con protección contra transitorios",
       "sources": [
@@ -13,6 +14,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     },
     {
       "high": 150,
+      "id": "enclosure",
       "low": 60,
       "name": "Gabinete sellado, arnés y fusibles",
       "sources": [],
@@ -21,6 +23,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
   "BENCH_KIT": [
     {
       "high": 231,
+      "id": "pi5",
       "low": 175,
       "name": "Raspberry Pi 5, 8 GB",
       "sources": [
@@ -30,18 +33,21 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     },
     {
       "high": 20,
+      "id": "cooling-rtc",
       "low": 10,
       "name": "Enfriamiento activo y RTC con batería",
       "sources": [],
     },
     {
       "high": 60,
+      "id": "ssd",
       "low": 30,
       "name": "SSD USB de 256 GB",
       "sources": [],
     },
     {
       "high": 95,
+      "id": "camera",
       "low": 50,
       "name": "Camera Module 3 Wide NoIR e iluminación IR",
       "sources": [
@@ -51,24 +57,28 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     },
     {
       "high": 25,
+      "id": "esp32",
       "low": 15,
       "name": "Placa ESP32-S3",
       "sources": [],
     },
     {
       "high": 40,
+      "id": "nfc",
       "low": 10,
       "name": "Lector NFC clase PN532",
       "sources": [],
     },
     {
       "high": 30,
+      "id": "secure-element",
       "low": 5,
       "name": "Elemento seguro (ATECC608) o TPM 2.0",
       "sources": [],
     },
     {
       "high": 118,
+      "id": "modem",
       "low": 112,
       "name": "Módem LTE con GNSS (SIM7600G-H)",
       "sources": [
@@ -78,12 +88,14 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     },
     {
       "high": 50,
+      "id": "sensors",
       "low": 20,
       "name": "Sensores de puerta, tamper y botón de pánico",
       "sources": [],
     },
     {
       "high": 150,
+      "id": "io-protection",
       "low": 60,
       "name": "Protección de E/S, conectores, cableado y gabinete",
       "sources": [],
@@ -97,6 +109,52 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     "high": 1.35,
     "low": 1.15,
   },
+  "LAB_EQUIPMENT": {
+    "high": 6000,
+    "low": 2000,
+  },
+  "MVP_PURCHASE": [
+    {
+      "id": "bench",
+      "name": "Kit de banco",
+      "note": "Desarrollo, pruebas HIL y repuesto de piezas",
+      "qty": 1,
+      "unit": {
+        "high": 1105.65,
+        "low": 560.05,
+      },
+    },
+    {
+      "id": "truck",
+      "name": "Unidad para el primer camión",
+      "note": "Kit de banco más DC-DC automotriz, gabinete sellado y arnés",
+      "qty": 1,
+      "unit": {
+        "high": 1443.15,
+        "low": 646.3,
+      },
+    },
+    {
+      "id": "phones",
+      "name": "Teléfonos Android y cuenta de Google Play",
+      "note": "Supuesto: dos teléfonos de gama media",
+      "qty": 1,
+      "unit": {
+        "high": 725,
+        "low": 325,
+      },
+    },
+    {
+      "id": "lab",
+      "name": "Equipo de laboratorio básico",
+      "note": "Supuesto: fuente programable, osciloscopio, relés y caja RF",
+      "qty": 1,
+      "unit": {
+        "high": 6000,
+        "low": 2000,
+      },
+    },
+  ],
   "PHASES": [
     {
       "extras": [
@@ -117,6 +175,14 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
           "low": 4,
           "name": "CI, runners y nube de pruebas",
           "note": "Supuesto, durante toda la fase",
+          "sources": [],
+        },
+        {
+          "currency": "USD",
+          "high": 725,
+          "low": 325,
+          "name": "Teléfonos Android de prueba y cuenta de Google Play",
+          "note": "Supuesto: dos gamas de teléfono para las apps del operador y del conductor",
           "sources": [],
         },
       ],
@@ -145,6 +211,10 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
         },
         {
           "fte": 1,
+          "profile": "mobile",
+        },
+        {
+          "fte": 1,
           "profile": "qa",
         },
         {
@@ -160,7 +230,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
           "high": 3316.9500000000003,
           "low": 1680.1499999999999,
           "name": "Tres kits de banco (desarrollo, HIL y repuesto)",
-          "note": "BOM candidata con precios de lista, puesta en Colombia",
+          "note": "BOM candidata con precios de lista, puesta en Colombia; varias piezas son supuesto (ver el detalle por pieza)",
           "sources": [
             "pi5-canakit",
             "sim7600-waveshare",
@@ -239,7 +309,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
           "high": 7215.75,
           "low": 3231.5,
           "name": "Equipos automotrices para 5 camiones",
-          "note": "Kit de banco más DC-DC automotriz, gabinete sellado y arnés",
+          "note": "Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
           "sources": [
             "pi5-canakit",
             "sim7600-waveshare",
@@ -374,6 +444,19 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       ],
     },
     {
+      "basis": "Supuesto: misma banda que frontend",
+      "id": "mobile",
+      "name": "Desarrollo móvil Android",
+      "salary": {
+        "high": 12,
+        "low": 7,
+      },
+      "sources": [
+        "geeks-sw",
+        "indeed-sw",
+      ],
+    },
+    {
       "basis": "Supuesto: por debajo del desarrollo sénior",
       "id": "qa",
       "name": "QA y automatización de pruebas",
@@ -441,7 +524,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     },
     {
       "id": "levels-sw",
-      "label": "Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,0 M al mes",
+      "label": "Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,3 M al mes",
       "url": "https://www.levels.fyi/es/t/software-engineer/levels/senior/locations/colombia",
     },
     {
@@ -521,7 +604,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     },
     {
       "id": "dcdc-amazon",
-      "label": "Amazon, convertidores 12/24 V a 5 V sellados: USD 8 a 14",
+      "label": "Amazon, convertidores sellados 12/24 V a 5 V de consumo: USD 8 a 14. Solo da el piso; un DC-DC automotriz con protección contra transitorios cuesta más (techo supuesto)",
       "url": "https://www.amazon.com/clp/B09DGDQ48H",
     },
     {
@@ -545,5 +628,9 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       "url": "https://www.com-power.com/blog/top-benefits-pre-compliance-emc-testing",
     },
   ],
+  "TEST_PHONES": {
+    "high": 725,
+    "low": 325,
+  },
 }
 `;

@@ -1,0 +1,172 @@
+---
+/**
+ * Ilustración técnica de cada componente de la BOM, dibujada a mano en SVG (sin fotos de terceros).
+ * Es un esquema de reconocimiento, no un plano: proporciones aproximadas y sin marcas comerciales.
+ */
+import type { HardwareId } from "../data/costs";
+
+interface Props {
+  id: HardwareId;
+  /** Texto alternativo. Vacío = decorativa (la describe el texto de al lado). */
+  label: string;
+  /** Ancho fijo en unidades de usuario, para dibujarla dentro de otro SVG. */
+  size?: number;
+}
+
+const { id, label, size } = Astro.props;
+const a11y = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": "true" as const };
+const dims = size ? { width: size, height: (size * 110) / 160, class: "hw-art-fixed" } : { class: "hw-art" };
+const line = "var(--fog-dim)";
+const accent = "var(--secure)";
+const mark = "var(--marking)";
+const board = "var(--asphalt-high)";
+---
+
+<svg viewBox="0 0 160 110" {...dims} {...a11y}>
+  {id === "pi5" && (
+    <g fill="none" stroke-width="1.6" stroke-linejoin="round">
+      <rect x="18" y="18" width="124" height="78" rx="6" fill={board} stroke={line}></rect>
+      {Array.from({ length: 20 }, (_, i) => <rect x={30 + i * 5} y="22" width="2.6" height="5" fill={mark} stroke="none"></rect>)}
+      <rect x="52" y="44" width="30" height="30" rx="2" stroke={accent}></rect>
+      <rect x="58" y="50" width="18" height="18" fill={accent} stroke="none" opacity=".35"></rect>
+      <rect x="92" y="46" width="18" height="12" rx="1" stroke={line}></rect>
+      <rect x="120" y="36" width="24" height="18" rx="1" stroke={line}></rect>
+      <rect x="120" y="60" width="24" height="18" rx="1" stroke={line}></rect>
+      <rect x="26" y="84" width="14" height="10" rx="1" stroke={line}></rect>
+      <rect x="46" y="86" width="10" height="8" rx="1" stroke={line}></rect>
+      <rect x="62" y="86" width="10" height="8" rx="1" stroke={line}></rect>
+      <circle cx="24" cy="24" r="2.4" stroke={line}></circle>
+      <circle cx="136" cy="90" r="2.4" stroke={line}></circle>
+    </g>
+  )}
+  {id === "cooling-rtc" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="20" y="22" width="66" height="66" rx="8" fill={board} stroke={line}></rect>
+      <circle cx="53" cy="55" r="24" stroke={line}></circle>
+      {[0, 72, 144, 216, 288].map((a) => <path d="M53 55 q10 -16 2 -24" stroke={accent} transform={`rotate(${a} 53 55)`}></path>)}
+      <circle cx="53" cy="55" r="5" fill={accent} stroke="none"></circle>
+      <circle cx="118" cy="55" r="20" fill={board} stroke={line}></circle>
+      <circle cx="118" cy="55" r="13" stroke={mark}></circle>
+      <text x="118" y="59" text-anchor="middle" class="hw-t" fill={mark}>+</text>
+      <path d="M118 75 v12 h-12" stroke={line}></path>
+    </g>
+  )}
+  {id === "ssd" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="34" y="20" width="84" height="70" rx="8" fill={board} stroke={line}></rect>
+      <rect x="46" y="32" width="60" height="30" rx="3" stroke={accent}></rect>
+      <path d="M52 72 h48" stroke={line}></path>
+      <rect x="118" y="46" width="14" height="18" rx="2" stroke={line}></rect>
+      <path d="M132 55 h16" stroke={mark} stroke-width="3"></path>
+      <circle cx="104" cy="80" r="2.6" fill={accent} stroke="none"></circle>
+    </g>
+  )}
+  {id === "camera" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="40" y="22" width="56" height="56" rx="4" fill={board} stroke={line}></rect>
+      <circle cx="68" cy="50" r="18" stroke={line}></circle>
+      <circle cx="68" cy="50" r="10" fill={accent} stroke="none" opacity=".4"></circle>
+      <circle cx="68" cy="50" r="4" fill={accent} stroke="none"></circle>
+      <path d="M58 78 v10 h20 v-10" stroke={line}></path>
+      <path d="M60 88 v14 M64 88 v14 M68 88 v14 M72 88 v14 M76 88 v14" stroke={mark} stroke-width="1"></path>
+      {[0, 1, 2].map((i) => <circle cx={118 + i * 12} cy="50" r="5" stroke={line}></circle>)}
+      <path d="M110 66 q20 8 38 0" stroke={line} stroke-dasharray="3 4"></path>
+    </g>
+  )}
+  {id === "esp32" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="22" y="28" width="116" height="54" rx="4" fill={board} stroke={line}></rect>
+      {Array.from({ length: 15 }, (_, i) => <circle cx={30 + i * 7.2} cy="33" r="1.6" fill={mark} stroke="none"></circle>)}
+      {Array.from({ length: 15 }, (_, i) => <circle cx={30 + i * 7.2} cy="77" r="1.6" fill={mark} stroke="none"></circle>)}
+      <rect x="62" y="42" width="40" height="26" rx="2" stroke={accent}></rect>
+      <path d="M102 46 h14 v4 h-8 v4 h8 v4 h-8 v4 h8" stroke={line}></path>
+      <rect x="22" y="47" width="10" height="16" rx="1" stroke={line}></rect>
+    </g>
+  )}
+  {id === "nfc" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="26" y="20" width="76" height="72" rx="6" fill={board} stroke={line}></rect>
+      <rect x="36" y="30" width="56" height="52" rx="5" stroke={accent}></rect>
+      <rect x="44" y="38" width="40" height="36" rx="4" stroke={accent} opacity=".6"></rect>
+      <rect x="52" y="46" width="24" height="20" rx="3" stroke={accent} opacity=".35"></rect>
+      <rect x="112" y="34" width="34" height="50" rx="4" fill={board} stroke={line} transform="rotate(12 129 59)"></rect>
+      <path d="M104 46 q6 10 0 20 M110 40 q10 16 0 32" stroke={mark}></path>
+    </g>
+  )}
+  {id === "secure-element" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="54" y="30" width="52" height="50" rx="3" fill={board} stroke={accent}></rect>
+      {[0, 1, 2, 3].map((i) => <path d={`M54 ${38 + i * 11} h-12 M106 ${38 + i * 11} h12`} stroke={line}></path>)}
+      <path d="M80 44 a8 8 0 0 1 8 8 v4 h-16 v-4 a8 8 0 0 1 8 -8 z" stroke={mark}></path>
+      <rect x="70" y="56" width="20" height="14" rx="2" fill={mark} stroke="none" opacity=".85"></rect>
+      <circle cx="60" cy="36" r="1.8" fill={line} stroke="none"></circle>
+    </g>
+  )}
+  {id === "modem" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="24" y="40" width="96" height="50" rx="4" fill={board} stroke={line}></rect>
+      <rect x="38" y="50" width="38" height="30" rx="2" stroke={accent}></rect>
+      <rect x="84" y="52" width="26" height="18" rx="2" stroke={line}></rect>
+      <path d="M90 58 h14 M90 64 h10" stroke={line}></path>
+      <path d="M120 54 h10 v-38" stroke={line}></path>
+      <rect x="126" y="10" width="8" height="16" rx="3" fill={line} stroke="none"></rect>
+      <path d="M140 18 q6 6 0 12 M146 12 q12 12 0 24" stroke={mark}></path>
+      <circle cx="44" cy="30" r="8" stroke={line}></circle>
+      <path d="M44 22 v16 M36 30 h16" stroke={line} stroke-width="1"></path>
+    </g>
+  )}
+  {id === "sensors" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="14" y="26" width="40" height="14" rx="3" fill={board} stroke={line}></rect>
+      <rect x="14" y="46" width="40" height="10" rx="3" fill={board} stroke={line}></rect>
+      <path d="M34 40 v6" stroke={accent} stroke-dasharray="2 2"></path>
+      <path d="M54 33 h10 M54 51 h10" stroke={line}></path>
+      <circle cx="112" cy="44" r="22" fill={board} stroke={line}></circle>
+      <circle cx="112" cy="44" r="13" fill={mark} stroke="none" opacity=".85"></circle>
+      <rect x="18" y="72" width="44" height="24" rx="3" fill={board} stroke={line}></rect>
+      <path d="M26 72 v-6 h28 v6" stroke={accent}></path>
+      <path d="M62 84 h18 l4 -6 l4 12 l4 -12 l4 12 l4 -6 h18" stroke={accent}></path>
+      <text x="96" y="104" text-anchor="middle" class="hw-s" fill="var(--fog-dim)">fin de línea</text>
+    </g>
+  )}
+  {id === "io-protection" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="54" y="30" width="52" height="50" rx="3" fill={board} stroke={line}></rect>
+      <path d="M66 46 l8 6 l-8 6 z" fill={mark} stroke="none"></path>
+      <path d="M76 44 v16" stroke={mark}></path>
+      <path d="M82 50 l6 -4 M82 56 l6 -4" stroke={mark}></path>
+      <circle cx="96" cy="55" r="5" stroke={accent}></circle>
+      <path d="M54 52 h-30 M106 52 h30" stroke={line}></path>
+      <text x="30" y="44" class="hw-s" fill="var(--fog-dim)">12/24 V</text>
+      <text x="112" y="44" class="hw-s" fill="var(--fog-dim)">3,3 V</text>
+      <path d="M80 80 v12 M70 92 h20" stroke={line}></path>
+    </g>
+  )}
+  {id === "dcdc" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="40" y="26" width="80" height="58" rx="5" fill={board} stroke={line}></rect>
+      {Array.from({ length: 7 }, (_, i) => <path d={`M${50 + i * 10} 26 v-8`} stroke={line}></path>)}
+      <path d="M58 64 q8 -16 16 0 t16 0" stroke={accent}></path>
+      <path d="M40 46 h-26 M40 60 h-26" stroke={mark} stroke-width="2.4"></path>
+      <path d="M120 46 h26 M120 60 h26" stroke={accent} stroke-width="2.4"></path>
+      <text x="18" y="78" class="hw-s" fill="var(--fog-dim)">camión</text>
+      <text x="126" y="78" class="hw-s" fill="var(--fog-dim)">5 V</text>
+    </g>
+  )}
+  {id === "enclosure" && (
+    <g fill="none" stroke-width="1.6">
+      <path d="M30 34 l20 -14 h80 l-20 14 z" fill="var(--asphalt-raised)" stroke={line}></path>
+      <rect x="30" y="34" width="80" height="56" rx="2" fill={board} stroke={line}></rect>
+      <path d="M110 34 l20 -14 v56 l-20 14" fill="var(--asphalt-raised)" stroke={line}></path>
+      <rect x="40" y="46" width="22" height="14" rx="2" stroke={mark}></rect>
+      <path d="M70 90 v12 M78 90 v12 M86 90 v12" stroke={accent}></path>
+      <rect x="66" y="100" width="24" height="6" rx="2" fill={accent} stroke="none" opacity=".6"></rect>
+    </g>
+  )}
+</svg>
+
+<style>
+  .hw-art { display: block; width: 100%; height: auto; }
+  .hw-t { font: 700 18px var(--font); }
+  .hw-s { font: 500 9px var(--font); }
+</style>

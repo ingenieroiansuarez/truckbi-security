@@ -3,6 +3,8 @@
  * Actualizar aquí cuando cambie el roadmap o la BOM; el sitio no inventa datos del camión.
  */
 
+import type { HardwareId } from "./costs";
+
 export type SprintStatus = "done" | "active" | "pending";
 
 export interface Sprint {
@@ -43,6 +45,7 @@ export const PHASES: readonly Phase[] = [
       { id: "5", name: "Simulador web", status: "pending" },
       { id: "6", name: "Identidad, pánico, tamper y auditoría", status: "pending" },
       { id: "7", name: "Evidencia: clips de video cifrados", status: "pending" },
+      { id: "7B", name: "Apps Android del operador y del conductor", status: "pending" },
       { id: "8", name: "21 escenarios y campaña de fallas", status: "pending" },
       { id: "9", name: "Empaquetado ARM64 y endurecimiento", status: "pending" },
       { id: "10", name: "Experimento de visión (no bloquea)", status: "pending" },
@@ -135,6 +138,8 @@ export const MODULES: readonly SoftwareModule[] = [
   { name: "Simulador web", what: "Operar y reproducir escenarios desde el navegador", tech: "React, TypeScript, Vite", sprint: "5", status: "pending" },
   { name: "Identidad y auditoría", what: "NFC + PIN con reto-respuesta, pánico discreto y registro encadenado por hash", tech: "argon2id, cadena de hashes", sprint: "6", status: "pending" },
   { name: "Evidencia cifrada", what: "Clips de incidente cifrados, recuperables solo por personal autorizado", tech: "AES-256-GCM, llaves envueltas", sprint: "7", status: "pending" },
+  { name: "App Android del operador", what: "Recibe incidentes, muestra la evidencia y los cierra en dos pasos firmados", tech: "Kotlin, Android", sprint: "7B", status: "pending" },
+  { name: "App Android del conductor", what: "Identidad y pánico. No puede cerrar ni ocultar un incidente", tech: "Kotlin, Android", sprint: "7B", status: "pending" },
   { name: "Imágenes ARM64", what: "El mismo software listo para el computador de borde", tech: "Docker multi-arquitectura", sprint: "9", status: "pending" },
 ];
 
@@ -143,24 +148,26 @@ export interface BomItem {
   readonly candidate: string;
   readonly why: string;
   readonly group: "computo" | "sensado" | "seguridad" | "energia";
+  /** Ilustración del componente (HardwareArt), si la hay. */
+  readonly art?: HardwareId;
 }
 
 /** Fuente: docs/hardware/HARDWARE.md §2. BOM candidata; se aprueba en el Sprint H0. */
 export const BOM: readonly BomItem[] = [
-  { group: "computo", name: "Computador de borde", candidate: "Raspberry Pi 5, 8 GB", why: "Corre el núcleo de decisión. No es de grado automotriz: si falla la prueba térmica o de energía, se evalúa un computador industrial ARM64." },
-  { group: "computo", name: "Almacenamiento", candidate: "SSD USB de 128 a 256 GB", why: "Guarda journal y evidencia. Se valida que respete fsync." },
-  { group: "computo", name: "Conectividad", candidate: "Módem LTE y GNSS, o datos del Teltonika", why: "Depende del modelo de Teltonika instalado (U-02)." },
-  { group: "sensado", name: "Placa de sensores", candidate: "ESP32-S3", why: "Antirrebote, supervisión de líneas y protocolo autenticado con la Pi." },
-  { group: "sensado", name: "Sensores discretos", candidate: "2 de puerta, 1 tamper de gabinete, 1 botón de pánico", why: "Supervisados con resistencia de fin de línea: un cable cortado no se confunde con una puerta cerrada." },
-  { group: "sensado", name: "Cámara", candidate: "Camera Module 3 Wide NoIR + IR", why: "Solo clips de incidente, sin grabación continua ni biometría." },
+  { group: "computo", name: "Computador de borde", art: "pi5", candidate: "Raspberry Pi 5, 8 GB", why: "Corre el núcleo de decisión. No es de grado automotriz: si falla la prueba térmica o de energía, se evalúa un computador industrial ARM64." },
+  { group: "computo", name: "Almacenamiento", art: "ssd", candidate: "SSD USB de 128 a 256 GB", why: "Guarda journal y evidencia. Se valida que respete fsync." },
+  { group: "computo", name: "Conectividad", art: "modem", candidate: "Módem LTE y GNSS, o datos del Teltonika", why: "Depende del modelo de Teltonika instalado (U-02)." },
+  { group: "sensado", name: "Placa de sensores", art: "esp32", candidate: "ESP32-S3", why: "Antirrebote, supervisión de líneas y protocolo autenticado con la Pi." },
+  { group: "sensado", name: "Sensores discretos", art: "sensors", candidate: "2 de puerta, 1 tamper de gabinete, 1 botón de pánico", why: "Supervisados con resistencia de fin de línea: un cable cortado no se confunde con una puerta cerrada." },
+  { group: "sensado", name: "Cámara", art: "camera", candidate: "Camera Module 3 Wide NoIR + IR", why: "Solo clips de incidente, sin grabación continua ni biometría." },
   { group: "sensado", name: "IMU (opcional)", candidate: "Acelerómetro y giróscopo", why: "Movimiento sin ignición." },
-  { group: "seguridad", name: "Lector NFC", candidate: "Clase PN532 o lector compatible con DESFire EV3 / NTAG 424 DNA", why: "Lee credenciales de reto-respuesta. MIFARE Classic y solo UID no se aceptan." },
-  { group: "seguridad", name: "Elemento seguro", candidate: "ATECC608 o TPM 2.0", why: "Llaves de evidencia e identidad del dispositivo fuera del disco." },
-  { group: "seguridad", name: "Reloj", candidate: "RTC con batería", why: "Hora confiable aunque no haya señal." },
-  { group: "computo", name: "Enfriamiento", candidate: "Activo", why: "Se valida con la prueba térmica de banco (F2-04)." },
+  { group: "seguridad", name: "Lector NFC", art: "nfc", candidate: "Clase PN532 o lector compatible con DESFire EV3 / NTAG 424 DNA", why: "Lee credenciales de reto-respuesta. MIFARE Classic y solo UID no se aceptan." },
+  { group: "seguridad", name: "Elemento seguro", art: "secure-element", candidate: "ATECC608 o TPM 2.0", why: "Llaves de evidencia e identidad del dispositivo fuera del disco." },
+  { group: "seguridad", name: "Reloj", art: "cooling-rtc", candidate: "RTC con batería", why: "Hora confiable aunque no haya señal." },
+  { group: "computo", name: "Enfriamiento", art: "cooling-rtc", candidate: "Activo", why: "Se valida con la prueba térmica de banco (F2-04)." },
   { group: "energia", name: "Fuente de banco", candidate: "5,1 V / 5 A certificada", why: "Solo en banco. En el camión la reemplaza el DC-DC automotriz." },
-  { group: "energia", name: "Protección de E/S", candidate: "Optoacopladores o acondicionamiento protegido", why: "Ninguna señal del vehículo llega directa a un GPIO de 3,3 V." },
-  { group: "energia", name: "Alimentación en camión", candidate: "DC-DC automotriz, fusibles, BMS y batería certificada", why: "Protección contra load dump y transitorios (ISO 7637-2, ISO 16750-2)." },
+  { group: "energia", name: "Protección de E/S", art: "io-protection", candidate: "Optoacopladores o acondicionamiento protegido", why: "Ninguna señal del vehículo llega directa a un GPIO de 3,3 V." },
+  { group: "energia", name: "Alimentación en camión", art: "dcdc", candidate: "DC-DC automotriz, fusibles, BMS y batería certificada", why: "Protección contra load dump y transitorios (ISO 7637-2, ISO 16750-2)." },
 ];
 
 export interface KeyFigure {
@@ -175,4 +182,141 @@ export const REPO_FIGURES: readonly KeyFigure[] = [
   { value: "100 %", label: "de líneas y ramas cubiertas en el núcleo", source: "Compuertas G06 y G07" },
   { value: "17", label: "decisiones de arquitectura registradas", source: "docs/arquitectura/adr" },
   { value: "21", label: "escenarios de amenaza y falla definidos", source: "docs/simulador/ESCENARIOS.md" },
+];
+
+export interface Benefit {
+  readonly who: string;
+  readonly gain: string;
+  readonly detail: string;
+}
+
+/** Beneficios por actor. Fuente: docs/producto/MVP_Y_FASES.md y las reglas de ADR-0010. Son metas de diseño, no resultados medidos. */
+export const BENEFITS: readonly Benefit[] = [
+  {
+    who: "La flota",
+    gain: "Saber qué pasó, en qué orden y con qué prueba",
+    detail: "Cada incidente llega con su línea de tiempo, la regla que lo disparó y el clip de video, aunque el camión haya estado horas sin señal.",
+  },
+  {
+    who: "El conductor",
+    gain: "Pedir ayuda sin que nadie pueda obligarlo a retirarla",
+    detail: "El pánico es discreto y el conductor no puede cerrar un incidente. Un agresor no gana nada forzándolo a apagar la alerta.",
+  },
+  {
+    who: "El operador de monitoreo",
+    gain: "Menos falsas alarmas por zonas sin cobertura",
+    detail: "Perder la señal se registra como conectividad, no como robo. El operador recibe incidentes con causa explicada, no ruido.",
+  },
+  {
+    who: "La aseguradora o el cliente de la carga",
+    gain: "Evidencia que se puede auditar",
+    detail: "El registro local está encadenado y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
+  },
+];
+
+export type Support = "yes" | "no" | "varies";
+
+export interface ComparisonRow {
+  readonly feature: string;
+  readonly tracker: Support;
+  readonly immobilizer: Support;
+  readonly dashcam: Support;
+  readonly guardian: Support;
+}
+
+/**
+ * Comparación por categoría de producto, no contra marcas: describe lo típico de cada categoría y puede no
+ * aplicar a un producto concreto. La columna de Guardian es el diseño (MVP_Y_FASES.md, ADR-0007 y ADR-0010).
+ */
+export const COMPARISON_COLUMNS = [
+  { id: "tracker", name: "Rastreador GPS típico" },
+  { id: "immobilizer", name: "Inmovilizador con corte remoto" },
+  { id: "dashcam", name: "Cámara de tablero" },
+  { id: "guardian", name: "Guardian" },
+] as const;
+
+export const COMPARISON: readonly ComparisonRow[] = [
+  { feature: "Decide dentro del camión, sin depender de la red", tracker: "no", immobilizer: "varies", dashcam: "no", guardian: "yes" },
+  { feature: "Guarda los eventos aunque se corte la energía", tracker: "varies", immobilizer: "varies", dashcam: "varies", guardian: "yes" },
+  { feature: "Une sensores, video y ubicación en un solo incidente", tracker: "no", immobilizer: "no", dashcam: "no", guardian: "yes" },
+  { feature: "Explica qué regla disparó cada alerta", tracker: "no", immobilizer: "no", dashcam: "no", guardian: "yes" },
+  { feature: "No trata la pérdida de señal como robo", tracker: "varies", immobilizer: "varies", dashcam: "yes", guardian: "yes" },
+  { feature: "No actúa sobre el motor ni las puertas", tracker: "yes", immobilizer: "no", dashcam: "yes", guardian: "yes" },
+  { feature: "El conductor no puede cerrar la alerta", tracker: "varies", immobilizer: "varies", dashcam: "no", guardian: "yes" },
+];
+
+export interface MvpStage {
+  readonly id: "MVP 1" | "MVP 2" | "MVP 3";
+  readonly phase: 1 | 2 | 3;
+  readonly name: string;
+  readonly deliverables: readonly string[];
+}
+
+/** Los tres MVP siguen las tres fases del roadmap. MVP 1 incluye las dos apps Android por decisión de ian (24 de noviembre de 2026). */
+export const MVPS: readonly MvpStage[] = [
+  {
+    id: "MVP 1",
+    phase: 1,
+    name: "Software, interfaces y apps",
+    deliverables: [
+      "Núcleo de borde: contratos, journal, reglas, outbox e identidad",
+      "Nube de prueba con ingesta idempotente y acciones firmadas",
+      "Simulador web para operar y reproducir escenarios",
+      "App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados",
+      "App Android del conductor: identidad y pánico, sin poder cerrar incidentes",
+      "21 escenarios de amenaza y falla, revisión externa de seguridad",
+    ],
+  },
+  {
+    id: "MVP 2",
+    phase: 2,
+    name: "Hardware en banco",
+    deliverables: [
+      "BOM comprada y banco armado",
+      "El mismo software sobre Raspberry Pi 5 con sensores reales vía ESP32",
+      "Energía, RTC, GNSS, LTE, NFC, elemento seguro y cámara reales",
+      "Inspección del camión y lectura del Teltonika, sin enviarle órdenes",
+      "Actualización OTA firmada y prueba térmica",
+    ],
+  },
+  {
+    id: "MVP 3",
+    phase: 3,
+    name: "Pruebas en camiones",
+    deliverables: [
+      "Revisión legal, consentimiento de conductores y protocolo con el operador",
+      "Camión 1 en modo sombra por al menos dos semanas",
+      "Ajuste de reglas y alertas activas",
+      "Piloto de 2 a 5 camiones durante 60 a 90 días",
+      "Informe del piloto y decisión de escalar",
+    ],
+  },
+];
+
+export interface ScaleStage {
+  readonly trucks: string;
+  readonly needs: string;
+}
+
+/** Fuente: docs/roadmap/ROADMAP.md, "Después del piloto". Referencia, no planificado. */
+export const SCALE_STAGES: readonly ScaleStage[] = [
+  { trucks: "5 a 50", needs: "Enrolamiento seguro de dispositivos, certificados, OTA canario y flujos de soporte" },
+  { trucks: "50 a 250", needs: "Ingesta durable en la nube, colas, almacenamiento de objetos, control de acceso por roles y consola de flota" },
+  { trucks: "250 a 1.000", needs: "Autoescalado, cuotas por cliente, objetivos de servicio, recuperación regional y guardias de respuesta" },
+];
+
+export interface Milestone {
+  readonly date: string;
+  readonly what: string;
+  readonly ref: string;
+}
+
+/** Fuente: historial de main en GitHub (fechas de fusión). */
+export const MILESTONES: readonly Milestone[] = [
+  { date: "2026-11-13", what: "Sprint 0: metodología, decisiones de arquitectura, contratos y CI de documentación", ref: "PR #1" },
+  { date: "2026-11-13", what: "Sprint 1: esqueleto del monorepo, contratos de eventos y reloj virtual", ref: "PR #2" },
+  { date: "2026-11-17", what: "Sprint 2: journal SQLite, inbox, replay y retención por prioridad", ref: "PR #3 a #9" },
+  { date: "2026-11-18", what: "Sprint 3: reducer de estados y motor de reglas, con 10 rondas de verificación", ref: "PR #10 a #12" },
+  { date: "En revisión", what: "Sprint 4: outbox, sincronización y nube de prueba", ref: "PR #13" },
+  { date: "En revisión", what: "Este sitio para inversionistas", ref: "PR #14" },
 ];

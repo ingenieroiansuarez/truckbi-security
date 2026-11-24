@@ -5,9 +5,34 @@ import SimDemo from "../components/SimDemo.tsx";
 import PortsSwap from "../components/PortsSwap.tsx";
 import Assembly3D from "../components/Assembly3D.tsx";
 import CostExplorer from "../components/CostExplorer.tsx";
-import { BOM, MODULES, PHASES, REPO_FIGURES } from "../data/content";
+import HardwareArt from "../components/HardwareArt.astro";
+import {
+  BENEFITS,
+  BOM,
+  COMPARISON,
+  COMPARISON_COLUMNS,
+  MILESTONES,
+  MODULES,
+  MVPS,
+  PHASES,
+  REPO_FIGURES,
+  SCALE_STAGES,
+} from "../data/content";
+import {
+  AUTOMOTIVE_ADDONS,
+  BENCH_KIT,
+  DEFAULT_COP_PER_USD,
+  IMPORT_FACTOR,
+  MVP_PURCHASE,
+  PHASES as COST_PHASES,
+  automotiveUnitUsd,
+  benchKitUsd,
+  mvpPurchaseUsd,
+  sumItems,
+} from "../data/costs";
 
 const STATUS_LABEL = { done: "Hecho", active: "En curso", pending: "Pendiente" } as const;
+const SUPPORT_LABEL = { yes: "Sí", no: "No", varies: "Depende del producto" } as const;
 const BOM_GROUPS = [
   { id: "computo", name: "Cómputo y datos" },
   { id: "sensado", name: "Sensores y cámara" },
@@ -15,12 +40,24 @@ const BOM_GROUPS = [
   { id: "energia", name: "Energía y protección eléctrica" },
 ] as const;
 
+const usd = (n: number) => `US$${Math.round(n).toLocaleString("es-CO")}`;
+const copM = (usdAmount: number) => `$${(usdAmount * DEFAULT_COP_PER_USD / 1_000_000).toLocaleString("es-CO", { maximumFractionDigits: 1 })} M`;
+const benchSum = sumItems(BENCH_KIT);
+const addonSum = sumItems(AUTOMOTIVE_ADDONS);
+const bench = benchKitUsd();
+const unit = automotiveUnitUsd();
+const purchase = mvpPurchaseUsd();
+const pct = (f: number) => `${Math.round((f - 1) * 100)} %`;
+
+const monthsHigh = COST_PHASES.reduce((a, p) => a + p.months[1], 0);
+const monthsLow = COST_PHASES.reduce((a, p) => a + p.months[0], 0);
+
 const FLOW = [
   { t: "Sensores", s: "Puertas, pánico, tamper, energía, GNSS, cámara" },
   { t: "Evento normalizado", s: "Mismo contrato en simulación y hardware" },
   { t: "Journal local", s: "SQLite WAL, sobrevive a cortes" },
   { t: "Reglas", s: "Reducer determinista y explicable" },
-  { t: "Incidente y evidencia", s: "Clip cifrado, traza de causalidad" },
+  { t: "Incidente y evidencia", s: "Clip de video y traza de causalidad" },
   { t: "Outbox", s: "Espera la red el tiempo que haga falta" },
   { t: "Nube y operador", s: "Diseñada para recibir una sola vez cada evento" },
 ];
@@ -44,11 +81,22 @@ const INSTALL = [
   { t: "Modo sombra", s: "Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas alarmas." },
   { t: "Alertas activas", s: "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos." },
 ];
+
+/** Esquema de conexiones: nodo, posición y enlace con el computador de borde. Conceptual; los pines se fijan en H5. */
+const WIRING = [
+  { id: "camera", name: "Cámara", link: "CSI", x: 40, y: 30 },
+  { id: "nfc", name: "Lector NFC", link: "SPI o I²C", x: 230, y: 30 },
+  { id: "secure-element", name: "Elemento seguro", link: "I²C", x: 420, y: 30 },
+  { id: "ssd", name: "SSD", link: "USB 3", x: 610, y: 150 },
+  { id: "modem", name: "Módem LTE y GNSS", link: "USB", x: 610, y: 290 },
+  { id: "esp32", name: "Placa ESP32-S3", link: "Serial autenticado", x: 40, y: 220 },
+  { id: "cooling-rtc", name: "RTC y ventilador", link: "Conector propio", x: 420, y: 400 },
+] as const;
 ---
 
 <Base
   title="TruckBI Guardian"
-  description="Detección de incidentes y custodia de evidencia para camiones de carga en Colombia: qué es, cómo funciona, hardware, roadmap y costos."
+  description="Detección de incidentes y custodia de evidencia para camiones de carga en Colombia: qué es, beneficios, cómo está construido, presupuesto, roadmap y avance."
 >
   <header class="topbar">
     <div class="wrap topbar-in">
@@ -58,13 +106,16 @@ const INSTALL = [
       </a>
       <nav class="scroll-x" aria-label="Secciones">
         <ul>
-          <li><a href="#proyecto">Proyecto</a></li>
-          <li><a href="#pruebelo">Pruébelo</a></li>
+          <li><a href="#que-es">Qué es</a></li>
+          <li><a href="#beneficios">Beneficios</a></li>
+          <li><a href="#diferencia">Diferencia</a></li>
           <li><a href="#arquitectura">Arquitectura</a></li>
-          <li><a href="#hardware">Hardware</a></li>
-          <li><a href="#ensamblaje">Ensamblaje</a></li>
+          <li><a href="#construccion">Construcción</a></li>
+          <li><a href="#presupuesto-hardware">Hardware del MVP</a></li>
+          <li><a href="#costos">Presupuesto global</a></li>
           <li><a href="#roadmap">Roadmap</a></li>
-          <li><a href="#costos">Costos</a></li>
+          <li><a href="#mvp">MVP</a></li>
+          <li><a href="#avance">Avance</a></li>
         </ul>
       </nav>
     </div>
@@ -78,28 +129,30 @@ const INSTALL = [
       <div class="wrap hero-in">
         <h1 id="hero-title">Lo que pasa en el camión queda registrado, haya señal o no.</h1>
         <p class="hero-lede">
-          TruckBI Guardian detecta incidentes en camiones de carga y guarda la evidencia cifrada dentro del vehículo.
+          TruckBI Guardian es un equipo para camiones de carga que detecta incidentes y guarda su evidencia dentro del vehículo.
           Decide en la cabina, sin depender de la nube, y avisa a un operador humano.
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="#pruebelo">Probar las reglas</a>
-          <a class="btn" href="#costos">Ver costos estimados</a>
+          <a class="btn" href="#presupuesto-hardware">Ver el presupuesto</a>
+          <button type="button" class="btn hero-pause" id="hero-pause" aria-pressed="false">Pausar animación</button>
         </div>
         <p class="hero-status data">
-          <span class="state-pill" style="color: var(--secure)">Fase 1 en curso</span>
-          Software en simulación, Sprint 4 de 12. Kenworth T880 y Peterbilt, Colombia.
+          <span class="state-pill" style="color: var(--secure)">MVP 1 en curso</span>
+          Software en simulación: Sprint 4, el quinto de 13 del MVP 1. Kenworth T880 y Peterbilt, Colombia.
         </p>
       </div>
     </section>
 
-    <section id="proyecto" class="section" aria-labelledby="proyecto-title">
+    <section id="que-es" class="section" aria-labelledby="que-es-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="proyecto-title">Una caja negra de seguridad para la carga pesada</h2>
+          <h2 id="que-es-title">Qué es: una caja negra de seguridad para la carga pesada</h2>
           <p class="lede">
             Un camión de carga pasa horas en carreteras con cobertura irregular. Cuando algo ocurre, la flota necesita
-            saber qué pasó, en qué orden y con qué prueba. Guardian convierte cada señal del vehículo en un registro que no
-            se pierde, decide con reglas que cualquiera puede auditar y entrega el incidente al operador en cuanto hay red.
+            saber qué pasó, en qué orden y con qué prueba. Guardian es un equipo que va en la cabina: convierte cada señal
+            del vehículo en un registro que no se pierde, decide con reglas que cualquiera puede auditar y entrega el
+            incidente a un operador en cuanto hay red.
           </p>
         </div>
 
@@ -130,6 +183,114 @@ const INSTALL = [
             <li>No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.</li>
           </ul>
         </div>
+      </div>
+    </section>
+
+    <section id="beneficios" class="section" aria-labelledby="beneficios-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="beneficios-title">Qué beneficios trae</h2>
+          <p class="lede">
+            Cada actor de la operación gana algo distinto. Son metas de diseño: el piloto en camiones es el que las mide.
+          </p>
+        </div>
+        <ul class="benefits">
+          {BENEFITS.map((b) => (
+            <li>
+              <span class="benefit-who">{b.who}</span>
+              <strong>{b.gain}</strong>
+              <p class="muted">{b.detail}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <section id="diferencia" class="section" aria-labelledby="diferencia-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="diferencia-title">Por qué somos diferentes</h2>
+          <p class="lede">
+            Las flotas ya usan rastreadores, inmovilizadores y cámaras. Guardian no los reemplaza: une sus señales en
+            incidentes con prueba, decide dentro del camión y se niega a actuar sobre el vehículo.
+          </p>
+        </div>
+        <div class="scroll-x" tabindex="0" role="region" aria-label="Tabla comparativa por categoría de producto">
+          <table class="compare">
+            <caption class="muted">
+              Comparación por categoría, no contra marcas: describe lo típico de cada categoría y puede no aplicar a un
+              producto concreto. La columna de Guardian es su diseño.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Capacidad</th>
+                {COMPARISON_COLUMNS.map((c) => <th scope="col" data-guardian={c.id === "guardian" ? "" : undefined}>{c.name}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {COMPARISON.map((r) => (
+                <tr>
+                  <th scope="row">{r.feature}</th>
+                  {COMPARISON_COLUMNS.map((c) => (
+                    <td data-support={r[c.id]} data-guardian={c.id === "guardian" ? "" : undefined}>{SUPPORT_LABEL[r[c.id]]}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div id="pruebelo" class="sub" aria-labelledby="pruebelo-title">
+          <div class="sub-head">
+            <h3 id="pruebelo-title">Pruebe las reglas usted mismo</h3>
+            <p class="muted">
+              Esta es una versión simplificada de las reglas v1 del sistema. Apague la señal, abra una puerta o presione el
+              pánico y vea qué decide Guardian y qué regla lo justifica. El sistema real agrega ventanas de tiempo,
+              plazos de recuperación, configuración firmada y varios incidentes a la vez.
+            </p>
+          </div>
+          <SimDemo client:visible />
+        </div>
+      </div>
+    </section>
+
+    <section id="arquitectura" class="section" aria-labelledby="arquitectura-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="arquitectura-title">Cómo está construido, a alto nivel</h2>
+          <p class="lede">Cuatro piezas, y una sola dirección: las señales salen del camión, ninguna orden vuelve a él.</p>
+        </div>
+
+        <div class="arch">
+          <div class="arch-node">
+            <span class="arch-k">El camión</span>
+            <strong>Sensores, cámara y Teltonika</strong>
+            <p>Producen señales. El Teltonika instalado se reutiliza solo para leer.</p>
+          </div>
+          <div class="arch-link" aria-hidden="true"><span>eventos</span></div>
+          <div class="arch-node arch-core">
+            <span class="arch-k">Guardian en cabina</span>
+            <strong>Decide y guarda</strong>
+            <p>Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red.</p>
+          </div>
+          <div class="arch-link" aria-hidden="true"><span>incidentes, cuando hay red</span></div>
+          <div class="arch-node">
+            <span class="arch-k">Nube</span>
+            <strong>Diseñada para recibir una sola vez</strong>
+            <p>Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API.</p>
+          </div>
+          <div class="arch-link" aria-hidden="true"><span>aviso</span></div>
+          <div class="arch-node">
+            <span class="arch-k">Operador humano</span>
+            <strong>Decide y escala</strong>
+            <p>Desde la app Android del operador. Solo él cierra un incidente, con una acción firmada. El sistema no despacha autoridades.</p>
+          </div>
+        </div>
+        <p class="arch-none">
+          <span class="arch-x" aria-hidden="true"></span>
+          Ninguna flecha vuelve al vehículo. Guardian no tiene salidas de actuación: el código no contiene un puerto para
+          enviarle órdenes al camión, y un test de arquitectura lo verifica en cada cambio.
+        </p>
 
         <figure class="flow">
           <figcaption>
@@ -160,73 +321,22 @@ const INSTALL = [
             </svg>
           </div>
         </figure>
-
-        <dl class="figures">
-          {REPO_FIGURES.map((f) => (
-            <div>
-              <dt class="figure-v">{f.value}</dt>
-              <dd>{f.label}<span class="muted">Fuente: {f.source}</span></dd>
-            </div>
-          ))}
-        </dl>
       </div>
     </section>
 
-    <section id="pruebelo" class="section" aria-labelledby="pruebelo-title">
+    <section id="construccion" class="section" aria-labelledby="construccion-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="pruebelo-title">Pruebe las reglas usted mismo</h2>
+          <h2 id="construccion-title">Cómo está construido, nivel por nivel</h2>
           <p class="lede">
-            Esta es una versión simplificada de las reglas v1 del sistema. Apague la señal, abra una puerta o presione el
-            pánico y vea qué decide Guardian y qué regla lo justifica. El sistema real agrega ventanas de tiempo,
-            plazos de recuperación, configuración firmada y varios incidentes a la vez.
+            Del software al tornillo: el núcleo y sus puertos, los módulos, las piezas que se compran, cómo se conectan,
+            cómo se arma el gabinete y dónde va cada cosa en el camión.
           </p>
         </div>
-        <SimDemo client:visible />
-      </div>
-    </section>
 
-    <section id="arquitectura" class="section" aria-labelledby="arquitectura-title">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 id="arquitectura-title">Arquitectura</h2>
-          <p class="lede">Primero la vista completa en cuatro piezas. Después, el software por dentro.</p>
-        </div>
-
-        <div class="arch">
-          <div class="arch-node">
-            <span class="arch-k">El camión</span>
-            <strong>Sensores, cámara y Teltonika</strong>
-            <p>Producen señales. El Teltonika instalado se reutiliza solo para leer.</p>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span>eventos</span></div>
-          <div class="arch-node arch-core">
-            <span class="arch-k">Guardian en cabina</span>
-            <strong>Decide, guarda y cifra</strong>
-            <p>Computador de borde con reglas deterministas, registro local y evidencia cifrada. Funciona sin red.</p>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span>incidentes, cuando hay red</span></div>
-          <div class="arch-node">
-            <span class="arch-k">Nube</span>
-            <strong>Diseñada para recibir una sola vez</strong>
-            <p>Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API.</p>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span>aviso</span></div>
-          <div class="arch-node">
-            <span class="arch-k">Operador humano</span>
-            <strong>Decide y escala</strong>
-            <p>Solo el operador cierra un incidente, con una acción firmada. El sistema no despacha autoridades.</p>
-          </div>
-        </div>
-        <p class="arch-none">
-          <span class="arch-x" aria-hidden="true"></span>
-          Ninguna flecha vuelve al vehículo. Guardian no tiene salidas de actuación: el código no contiene un puerto para
-          enviarle órdenes al camión, y un test de arquitectura lo verifica en cada cambio.
-        </p>
-
-        <div class="arch-sub">
-          <div class="arch-sub-head">
-            <h3>El software: el mismo núcleo en las tres fases</h3>
+        <div id="software" class="sub">
+          <div class="sub-head">
+            <h3>Nivel 1. El software: el mismo núcleo en las tres fases</h3>
             <p class="muted">
               El núcleo de decisión solo habla con puertos. En simulación cada puerto tiene un adaptador simulado; en el
               banco y en el camión, uno físico. Pasar de fase es cambiar adaptadores, no reescribir las reglas.
@@ -235,10 +345,10 @@ const INSTALL = [
           <PortsSwap client:visible />
         </div>
 
-        <div class="arch-sub">
-          <div class="arch-sub-head">
-            <h3>Módulos y su avance</h3>
-            <p class="muted">Python 3.12 en el borde, FastAPI para la API local y la nube de prueba, React y TypeScript para el simulador.</p>
+        <div class="sub">
+          <div class="sub-head">
+            <h3>Nivel 2. Módulos</h3>
+            <p class="muted">Python 3.12 en el borde, FastAPI para la API local y la nube de prueba, React y TypeScript para el simulador, Kotlin para las dos apps Android.</p>
           </div>
           <ul class="modules">
             {MODULES.map((m) => (
@@ -254,67 +364,105 @@ const INSTALL = [
           </ul>
         </div>
 
-        <div class="arch-sub method">
-          <div class="arch-sub-head">
-            <h3>Cómo se construye</h3>
-            <p class="muted">La metodología es parte del producto: un error aquí puede afectar a un conductor.</p>
+        <div id="hardware" class="sub">
+          <div class="sub-head">
+            <h3>Nivel 3. El hardware que se compra</h3>
+            <p class="muted">
+              Componentes comerciales, fáciles de conseguir y de reemplazar. Es una lista candidata: se aprueba con
+              cotizaciones reales en el Sprint H0 y se valida en banco antes de llegar a un camión. Las ilustraciones son
+              esquemas de reconocimiento, no fotos de un modelo concreto.
+            </p>
           </div>
-          <ul class="method-list">
-            <li><strong>Cada línea tiene test.</strong> 100 % de líneas y ramas en el núcleo, más mutation testing.</li>
-            <li><strong>El autor nunca se revisa a sí mismo.</strong> Revisores adversariales independientes intentan romper cada cambio y sus hallazgos quedan publicados en el repo.</li>
-            <li><strong>Seguridad y carga en cada sprint.</strong> Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con umbrales que no se pueden relajar.</li>
-            <li><strong>Todo por pull request.</strong> Cada decisión de arquitectura tiene su ADR y cada sprint su informe.</li>
-          </ul>
+          <div class="bom">
+            {BOM_GROUPS.map((g) => (
+              <section class="bom-group" aria-label={g.name}>
+                <h4>{g.name}</h4>
+                <ul class="hw-grid">
+                  {BOM.filter((b) => b.group === g.id).map((b) => (
+                    <li>
+                      <div class="hw-frame">
+                        {b.art ? <HardwareArt id={b.art} label={`Ilustración: ${b.name}`} /> : <span class="hw-none" aria-hidden="true">{b.name}</span>}
+                      </div>
+                      <span class="bom-name">{b.name}</span>
+                      <span class="bom-cand data">{b.candidate}</span>
+                      <span class="muted">{b.why}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
         </div>
-      </div>
-    </section>
 
-    <section id="hardware" class="section" aria-labelledby="hardware-title">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 id="hardware-title">Hardware propuesto</h2>
-          <p class="lede">
-            Componentes comerciales, fáciles de conseguir y de reemplazar. Es una lista candidata: se aprueba con
-            cotizaciones reales en el Sprint H0 y se valida en banco antes de llegar a un camión.
-          </p>
-        </div>
-        <div class="bom">
-          {BOM_GROUPS.map((g) => (
-            <section class="bom-group" aria-label={g.name}>
-              <h3>{g.name}</h3>
-              <ul>
-                {BOM.filter((b) => b.group === g.id).map((b) => (
-                  <li>
-                    <span class="bom-name">{b.name}</span>
-                    <span class="bom-cand data">{b.candidate}</span>
-                    <span class="muted">{b.why}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-        <p class="note">
-          Meta de costo por unidad a escala: USD 350 a 700, sin instalación ni certificación. Es un objetivo, todavía no
-          validado con cotizaciones (riesgo R11).
-        </p>
-      </div>
-    </section>
+        <figure class="sub wiring">
+          <figcaption class="sub-head">
+            <h3>Nivel 4. Cómo se conecta</h3>
+            <span class="muted">
+              Esquema conceptual. Los pines y el cableado definitivos no se fijan hasta revisar la placa y la inspección
+              del camión (H5). Ninguna señal del vehículo llega directa a un pin de 3,3 V.
+            </span>
+          </figcaption>
+          <div class="scroll-x" tabindex="0" role="region" aria-label="Esquema de conexiones del equipo">
+            <svg class="wiring-svg" viewBox="0 0 800 520" role="img" aria-label="Esquema: la Raspberry Pi 5 en el centro, conectada a cámara, lector NFC, elemento seguro, SSD, módem LTE y GNSS, placa ESP32-S3 con los sensores, RTC y la cadena de energía desde el camión; el Teltonika solo envía datos de lectura">
+              {WIRING.map((w) => (
+                <g>
+                  <line x1={w.x + 75} y1={w.y + 45} x2="400" y2="230" stroke="var(--asphalt-line)" stroke-width="2"></line>
+                </g>
+              ))}
+              <rect x="300" y="160" width="200" height="140" rx="12" fill="var(--asphalt-high)" stroke="var(--secure)" stroke-width="2"></rect>
+              <g transform="translate(330 168)"><HardwareArt id="pi5" label="" size={140} /></g>
+              <text x="400" y="292" text-anchor="middle" class="w-t">Raspberry Pi 5</text>
+              {WIRING.map((w) => (
+                <g transform={`translate(${w.x} ${w.y})`}>
+                  <rect width="150" height="90" rx="10" fill="var(--asphalt-raised)" stroke="var(--asphalt-line)"></rect>
+                  <g transform="translate(35 4)"><HardwareArt id={w.id} label="" size={80} /></g>
+                  <text x="75" y="70" text-anchor="middle" class="w-t">{w.name}</text>
+                  <text x="75" y="84" text-anchor="middle" class="w-s">{w.link}</text>
+                </g>
+              ))}
+              <path d="M115 310 V350" stroke="var(--asphalt-line)" stroke-width="2"></path>
+              <g transform="translate(40 350)">
+                <rect width="150" height="90" rx="10" fill="var(--asphalt-raised)" stroke="var(--asphalt-line)"></rect>
+                <g transform="translate(35 4)"><HardwareArt id="sensors" label="" size={80} /></g>
+                <text x="75" y="70" text-anchor="middle" class="w-t">Puertas, tamper, pánico</text>
+                <text x="75" y="84" text-anchor="middle" class="w-s">Vía protección de E/S</text>
+              </g>
+              <g transform="translate(610 420)">
+                <rect width="150" height="90" rx="10" fill="var(--asphalt-raised)" stroke="var(--marking)"></rect>
+                <g transform="translate(35 4)"><HardwareArt id="dcdc" label="" size={80} /></g>
+                <text x="75" y="70" text-anchor="middle" class="w-t">Energía del camión</text>
+                <text x="75" y="84" text-anchor="middle" class="w-s">Fusible, DC-DC, BMS</text>
+              </g>
+              <path d="M660 420 V345 H470 V300" stroke="var(--marking)" stroke-width="2.4" fill="none"></path>
+              <g transform="translate(230 420)">
+                <rect width="150" height="90" rx="10" fill="var(--asphalt)" stroke="var(--fog-dim)" stroke-dasharray="5 5"></rect>
+                <text x="75" y="40" text-anchor="middle" class="w-t">Teltonika existente</text>
+                <text x="75" y="58" text-anchor="middle" class="w-s">Solo lectura, nunca órdenes</text>
+              </g>
+              <path d="M305 420 V300" stroke="var(--fog-dim)" stroke-width="2" stroke-dasharray="5 5" marker-end="url(#arrow)"></path>
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M0 0 L10 5 L0 10 z" fill="var(--fog-dim)"></path>
+                </marker>
+              </defs>
+            </svg>
+          </div>
+        </figure>
 
-    <section id="ensamblaje" class="section" aria-labelledby="ensamblaje-title">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 id="ensamblaje-title">Ensamblaje e instalación</h2>
-          <p class="lede">
-            El gabinete se arma en capas, de la base a la tapa. Gire el modelo, separe las capas y toque cada pieza para
-            ubicarla. Es un esquema conceptual: la disposición física se fija después de la revisión eléctrica.
-          </p>
+        <div id="ensamblaje" class="sub">
+          <div class="sub-head">
+            <h3>Nivel 5. El gabinete, capa por capa</h3>
+            <p class="muted">
+              El gabinete se arma en capas, de la base a la tapa. Gire el modelo, separe las capas y toque cada pieza para
+              ubicarla. Es un esquema conceptual: la disposición física se fija después de la revisión eléctrica.
+            </p>
+          </div>
+          <Assembly3D client:only="react" />
         </div>
-        <Assembly3D client:only="react" />
 
         <div class="install">
           <div class="install-map">
-            <h3>Dónde va cada pieza en el camión</h3>
+            <h3>Nivel 6. Dónde va cada pieza en el camión</h3>
             <p class="muted">Ningún punto se fija antes de inspeccionar el Kenworth T880 en el Sprint H5.</p>
             <div class="truck-map">
               <svg viewBox="0 0 1000 330" role="img" aria-label="Silueta lateral de un tractocamión con remolque y los puntos de instalación propuestos">
@@ -368,56 +516,86 @@ const INSTALL = [
             </ol>
           </div>
         </div>
+
+        <div class="sub method">
+          <div class="sub-head">
+            <h3>Cómo se construye</h3>
+            <p class="muted">La metodología es parte del producto: un error aquí puede afectar a un conductor.</p>
+          </div>
+          <ul class="method-list">
+            <li><strong>Cada línea tiene test.</strong> 100 % de líneas y ramas en el núcleo, más mutation testing.</li>
+            <li><strong>El autor nunca se revisa a sí mismo.</strong> Revisores adversariales independientes intentan romper cada cambio y sus hallazgos quedan publicados en el repo.</li>
+            <li><strong>Seguridad y carga en cada sprint.</strong> Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con umbrales que no se pueden relajar.</li>
+            <li><strong>Todo por pull request.</strong> Cada decisión de arquitectura tiene su ADR y cada sprint su informe.</li>
+          </ul>
+        </div>
       </div>
     </section>
 
-    <section id="roadmap" class="section" aria-labelledby="roadmap-title">
+    <section id="presupuesto-hardware" class="section" aria-labelledby="presupuesto-hardware-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="roadmap-title">Roadmap: de la simulación al piloto</h2>
+          <h2 id="presupuesto-hardware-title">Presupuesto del hardware para un MVP funcional</h2>
           <p class="lede">
-            Tres fases. No se pasa a la siguiente sin cumplir todos los criterios de salida medibles de la actual. Cada
-            sprint dura de 1 a 2 semanas y el calendario se recalibra con la velocidad medida.
+            Lo que hay que comprar para tener un equipo funcionando en banco y otro instalado en el primer camión. Precios
+            de lista públicos en dólares, puestos en Colombia con {pct(IMPORT_FACTOR.low)} a {pct(IMPORT_FACTOR.high)} de
+            envío y aranceles, sin IVA. Los valores en pesos usan {DEFAULT_COP_PER_USD.toLocaleString("es-CO")} COP por USD.
           </p>
         </div>
-        <ol class="phases">
-          {PHASES.map((p) => {
-            const done = p.sprints.filter((s) => s.status === "done").length;
-            return (
-              <li class="phase" data-phase={p.number}>
-                <div class="phase-head">
-                  <span class="phase-n" aria-hidden="true">{p.number}</span>
-                  <div>
-                    <h3>Fase {p.number}: {p.name}</h3>
-                    <p class="muted">{p.where}</p>
-                  </div>
-                </div>
-                <p>{p.goal}</p>
-                <div class="phase-progress" role="img" aria-label={`${done} de ${p.sprints.length} sprints terminados`}>
-                  {p.sprints.map((s) => <span data-status={s.status} title={`${s.id}: ${s.name}`}></span>)}
-                </div>
-                <ol class="sprints">
-                  {p.sprints.map((s) => (
-                    <li data-status={s.status}>
-                      <span class="data sprint-id">{/^\d/.test(s.id) ? `S${s.id}` : s.id}</span>
-                      <span>{s.name}</span>
-                      {s.status !== "pending" && <span class="state-pill" style={`color: ${s.status === "done" ? "var(--secure)" : "var(--marking)"}`}>{STATUS_LABEL[s.status]}</span>}
-                    </li>
-                  ))}
-                </ol>
-                <div class="exit">
-                  <strong>Para salir de la fase</strong>
-                  <ul>
-                    {p.exit.map((e) => <li>{e}</li>)}
-                  </ul>
-                </div>
+
+        <div class="buy" data-testid="mvp-purchase">
+          <ul class="buy-lines">
+            {MVP_PURCHASE.map((l) => (
+              <li>
+                <span class="buy-name">{l.name}</span>
+                <span class="muted">{l.note}</span>
+                <span class="buy-amount data">{usd(l.unit.low * l.qty)} a {usd(l.unit.high * l.qty)}</span>
               </li>
-            );
-          })}
-        </ol>
+            ))}
+          </ul>
+          <div class="buy-total">
+            <span>Total para lanzar el MVP</span>
+            <strong class="data">{usd(purchase.low)} a {usd(purchase.high)}</strong>
+            <span class="muted">Unos {copM(purchase.low)} a {copM(purchase.high)} de pesos</span>
+          </div>
+        </div>
+
+        <div class="sub">
+          <div class="sub-head">
+            <h3>Una unidad, pieza por pieza</h3>
+            <p class="muted">Cada fila sin fuente es un supuesto del autor; las fuentes están en el presupuesto global.</p>
+          </div>
+          <div class="scroll-x" tabindex="0" role="region" aria-label="Tabla de precios por componente">
+            <table class="unit-table">
+              <thead>
+                <tr><th scope="col"><span class="sr-only">Ilustración</span></th><th scope="col">Componente</th><th scope="col">Precio de lista, USD</th><th scope="col">Base</th></tr>
+              </thead>
+              <tbody>
+                {BENCH_KIT.map((i) => (
+                  <tr>
+                    <td class="unit-art"><HardwareArt id={i.id} label="" /></td>
+                    <th scope="row">{i.name}</th>
+                    <td class="data">{usd(i.low)} a {usd(i.high)}</td>
+                    <td class="muted">{i.sources.length > 0 ? "Precio consultado" : "Supuesto"}</td>
+                  </tr>
+                ))}
+                <tr class="unit-sum"><th scope="row" colspan="2">Kit de banco, precio de lista</th><td class="data">{usd(benchSum.low)} a {usd(benchSum.high)}</td><td class="muted">Puesto en Colombia: {usd(bench.low)} a {usd(bench.high)}</td></tr>
+                {AUTOMOTIVE_ADDONS.map((i) => (
+                  <tr>
+                    <td class="unit-art"><HardwareArt id={i.id} label="" /></td>
+                    <th scope="row">{i.name}</th>
+                    <td class="data">{usd(i.low)} a {usd(i.high)}</td>
+                    <td class="muted">{i.sources.length > 0 ? "Precio consultado" : "Supuesto"}</td>
+                  </tr>
+                ))}
+                <tr class="unit-sum"><th scope="row" colspan="2">Agregados para el camión</th><td class="data">{usd(addonSum.low)} a {usd(addonSum.high)}</td><td class="muted">Unidad automotriz puesta en Colombia: {usd(unit.low)} a {usd(unit.high)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
         <p class="note">
-          Después del piloto, la escala a 50, 250 y 1.000 camiones se planea solo con los datos medidos en campo.
-          Cualquier proyecto de inhibición de arranque sería un proyecto aparte, con su propio caso de seguridad.
+          La meta de costo por unidad a escala es USD 350 a 700, sin instalación ni certificación. Es un objetivo, todavía
+          no validado con cotizaciones (riesgo R11). La BOM real se cotiza en el Sprint H0.
         </p>
       </div>
     </section>
@@ -425,9 +603,9 @@ const INSTALL = [
     <section id="costos" class="section" aria-labelledby="costos-title">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="costos-title">Cuánto costaría con una empresa de mecatrónica</h2>
+          <h2 id="costos-title">Presupuesto global, como lo cotizaría una empresa de mecatrónica</h2>
           <p class="lede">
-            Estimación paramétrica de ejecutar las tres fases contratando a una empresa de ingeniería mecatrónica en
+            Estimación paramétrica de ejecutar los tres MVP contratando a una empresa de ingeniería mecatrónica en
             Colombia, con el mismo alcance y la misma exigencia de pruebas. No es una cotización: es un rango para
             dimensionar la inversión.
           </p>
@@ -439,9 +617,13 @@ const INSTALL = [
             <li>
               Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de
               margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre de
-              2026). El techo coincide con las tarifas nearshore publicadas para sénior en Colombia, USD 40 a 70 por hora.
+              2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90 por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que publica Sourcefit (USD 40 a 70).
             </li>
             <li>Escenario bajo: menos meses, salario bajo y margen bajo. Escenario alto: más meses, salario alto y margen alto.</li>
+            <li>
+              El MVP 1 incluye una persona de desarrollo Android para las apps del operador y del conductor. Su banda
+              salarial es un supuesto: la misma de frontend.
+            </li>
             <li>
               Duración pensada para un equipo contratado de este tamaño: 5 a 6 meses de software, 4 a 5 de banco y 6 a 7 de
               piloto con 5 camiones durante 60 a 90 días.
@@ -463,6 +645,138 @@ const INSTALL = [
         </div>
       </div>
     </section>
+
+    <section id="roadmap" class="section" aria-labelledby="roadmap-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="roadmap-title">Roadmap del proyecto completo</h2>
+          <p class="lede">
+            Tres MVP en secuencia y, solo si el piloto lo justifica, tres etapas de escala. No se pasa al siguiente MVP
+            sin cumplir todos los criterios de salida medibles del actual.
+          </p>
+        </div>
+        <ol class="timeline" aria-label={`Duración estimada: ${monthsLow} a ${monthsHigh} meses con un equipo contratado`}>
+          {MVPS.map((m) => {
+            const cost = COST_PHASES[m.phase - 1];
+            const months = cost ? cost.months : [0, 0];
+            return (
+              <li style={`flex-grow: ${months[1]}`} data-phase={m.phase}>
+                <strong>{m.id}</strong>
+                <span>{m.name}</span>
+                <span class="muted data">{months[0]} a {months[1]} meses</span>
+              </li>
+            );
+          })}
+        </ol>
+        <p class="muted timeline-note">
+          {monthsLow} a {monthsHigh} meses en total, estimados para un equipo contratado. El ritmo real de los sprints se
+          recalibra con la velocidad medida.
+        </p>
+
+        <div class="sub">
+          <div class="sub-head">
+            <h3>Después del piloto</h3>
+            <p class="muted">Referencia, no planificado: se diseña solo con los datos medidos en campo.</p>
+          </div>
+          <ol class="scale">
+            {SCALE_STAGES.map((s) => (
+              <li>
+                <strong class="data">{s.trucks} camiones</strong>
+                <span class="muted">{s.needs}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p class="note">
+          Cualquier proyecto de inhibición de arranque sería un proyecto aparte, con su propio caso de seguridad (ADR-0007).
+          No hace parte de este roadmap.
+        </p>
+      </div>
+    </section>
+
+    <section id="mvp" class="section" aria-labelledby="mvp-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="mvp-title">Roadmap del MVP</h2>
+          <p class="lede">
+            MVP 1 es software, interfaces y apps, todo en simulación. MVP 2 lleva ese mismo software al hardware en un
+            banco de laboratorio. MVP 3 lo prueba en camiones reales. Cada sprint dura de 1 a 2 semanas.
+          </p>
+        </div>
+        <ol class="phases">
+          {MVPS.map((m) => {
+            const p = PHASES[m.phase - 1];
+            if (!p) return null;
+            const done = p.sprints.filter((s) => s.status === "done").length;
+            return (
+              <li class="phase" data-phase={p.number}>
+                <div class="phase-head">
+                  <span class="phase-n" aria-hidden="true">{p.number}</span>
+                  <div>
+                    <h3>{m.id}: {m.name}</h3>
+                    <p class="muted">{p.where}</p>
+                  </div>
+                </div>
+                <p>{p.goal}</p>
+                <div class="exit">
+                  <strong>Entregables</strong>
+                  <ul>
+                    {m.deliverables.map((d) => <li>{d}</li>)}
+                  </ul>
+                </div>
+                <div class="phase-progress" role="img" aria-label={`${done} de ${p.sprints.length} sprints terminados`}>
+                  {p.sprints.map((s) => <span data-status={s.status} title={`${s.id}: ${s.name}`}></span>)}
+                </div>
+                <ol class="sprints">
+                  {p.sprints.map((s) => (
+                    <li data-status={s.status}>
+                      <span class="data sprint-id">{/^\d/.test(s.id) ? `S${s.id}` : s.id}</span>
+                      <span>{s.name}</span>
+                      {s.status !== "pending" && <span class="state-pill" style={`color: ${s.status === "done" ? "var(--secure)" : "var(--marking)"}`}>{STATUS_LABEL[s.status]}</span>}
+                    </li>
+                  ))}
+                </ol>
+                <div class="exit">
+                  <strong>Para salir del {m.id}</strong>
+                  <ul>
+                    {p.exit.map((e) => <li>{e}</li>)}
+                  </ul>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
+
+    <section id="avance" class="section" aria-labelledby="avance-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="avance-title">Desarrollo actual</h2>
+          <p class="lede">
+            Cuatro sprints fusionados en una semana de trabajo, cada uno revisado por agentes adversariales y
+            verificadores independientes antes de entrar a la rama principal.
+          </p>
+        </div>
+        <dl class="figures">
+          {REPO_FIGURES.map((f) => (
+            <div>
+              <dt class="figure-v">{f.value}</dt>
+              <dd>{f.label}<span class="muted">Fuente: {f.source}</span></dd>
+            </div>
+          ))}
+        </dl>
+        <ol class="milestones">
+          {MILESTONES.map((m) => (
+            <li data-pending={m.date.startsWith("20") ? undefined : ""}>
+              <span class="data ms-date">{m.date}</span>
+              <span>{m.what}</span>
+              <span class="data muted">{m.ref}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
   </main>
 
   <footer class="section foot">
@@ -479,8 +793,8 @@ const INSTALL = [
         <strong>Cómo está hecho este sitio</strong>
         <p class="muted">
           Astro 7 genera HTML estático; React 19 hidrata solo las piezas interactivas; las escenas 3D usan Three.js con
-          React Three Fiber, sin modelos externos. TypeScript estricto, tests con Vitest y Playwright, y despliegue en la
-          red global de Vercel con cabeceras de seguridad.
+          React Three Fiber, sin modelos externos. Las ilustraciones del hardware son SVG propios. TypeScript estricto,
+          tests con Vitest y Playwright, y despliegue en la red global de Vercel con cabeceras de seguridad.
         </p>
       </div>
     </div>
@@ -503,6 +817,14 @@ const INSTALL = [
       });
       map.addEventListener("mouseleave", () => setActive(null));
     }
+    // Pausa de la escena de portada (WCAG 2.2.2). Con movimiento reducido la escena ya está quieta y el botón no se muestra.
+    const pause = document.getElementById("hero-pause");
+    pause?.addEventListener("click", () => {
+      const paused = pause.getAttribute("aria-pressed") !== "true";
+      pause.setAttribute("aria-pressed", String(paused));
+      pause.textContent = paused ? "Reanudar animación" : "Pausar animación";
+      window.dispatchEvent(new CustomEvent("guardian:hero-motion", { detail: { paused } }));
+    });
     // Movimiento reducido: congelar las animaciones SVG del flujo.
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       document.querySelectorAll<SVGSVGElement>(".flow-svg").forEach((svg) => svg.pauseAnimations());
@@ -525,7 +847,9 @@ const INSTALL = [
     .hero-canvas::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(16 24 35 / 0.9) 0%, rgb(16 24 35 / 0.55) 45%, rgb(16 24 35 / 0) 75%), linear-gradient(0deg, var(--asphalt) 0%, rgb(16 24 35 / 0) 35%); pointer-events: none; }
     @media (max-width: 720px) { .hero-canvas::after { background: linear-gradient(0deg, var(--asphalt) 0%, rgb(16 24 35 / 0.6) 60%, rgb(16 24 35 / 0.35) 100%); } }
     .hero-in { position: relative; display: grid; gap: 1.4rem; padding-block: clamp(6rem, 16vh, 10rem) clamp(3rem, 8vh, 5rem); pointer-events: none; }
-    .hero-in a { pointer-events: auto; }
+    .hero-in a, .hero-in button { pointer-events: auto; }
+    .hero-pause { font: inherit; cursor: pointer; }
+    @media (prefers-reduced-motion: reduce) { .hero-pause { display: none; } }
     .hero h1 { font-size: clamp(2.4rem, 5.6vw, 5rem); max-width: 13ch; line-height: .98; letter-spacing: -0.03em; }
     .hero-lede { font-size: var(--step-1); max-width: 44ch; color: var(--fog); line-height: 1.5; }
     .hero-cta { display: flex; flex-wrap: wrap; gap: .75rem; }
@@ -572,6 +896,69 @@ const INSTALL = [
     .arch-x { flex: none; width: 1.3rem; height: 1.3rem; margin-top: .15rem; position: relative; }
     .arch-x::before, .arch-x::after { content: ""; position: absolute; inset: 50% 0 auto; height: 2px; background: var(--state-alert); transform: rotate(45deg); }
     .arch-x::after { transform: rotate(-45deg); }
+    .sub { margin: clamp(3rem, 7vw, 4.5rem) 0 0; display: grid; gap: 1.25rem; min-width: 0; }
+    .sub-head { display: grid; gap: .5rem; max-width: 72ch; }
+    .sub-head h3 { font-size: var(--step-3); }
+
+    .benefits { list-style: none; margin: 0; padding: 0; display: grid; gap: 2rem 2.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+    .benefits li { display: grid; gap: .5rem; align-content: start; padding-top: 1rem; border-top: 3px solid var(--secure); }
+    .benefit-who { color: var(--marking); font-weight: 700; font-stretch: 75%; font-size: var(--step-1); }
+    .benefits strong { font-size: var(--step-1); line-height: 1.25; font-stretch: 112%; }
+
+    .compare { width: 100%; min-width: 720px; border-collapse: collapse; font-size: var(--step--1); }
+    .compare caption { text-align: left; padding-bottom: 1rem; caption-side: top; }
+    .compare th, .compare td { padding: .75rem .8rem; border-bottom: 1px solid var(--asphalt-line); text-align: left; vertical-align: top; }
+    .compare thead th { font-stretch: 87%; color: var(--fog-dim); font-weight: 650; }
+    .compare tbody th { font-weight: 550; color: var(--fog); }
+    .compare [data-guardian] { background: color-mix(in srgb, var(--secure) 10%, transparent); }
+    .compare thead [data-guardian] { color: var(--secure); }
+    .compare td[data-support="yes"] { color: var(--secure); font-weight: 650; }
+    .compare td[data-support="no"] { color: var(--fog-dim); }
+    .compare td[data-support="varies"] { color: var(--state-suspicious); }
+
+    .hw-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
+    .hw-grid li { display: grid; gap: .25rem; align-content: start; }
+    .hw-frame { aspect-ratio: 16 / 11; display: grid; place-items: center; padding: .6rem; margin-bottom: .4rem; border-radius: var(--radius-m); background: var(--asphalt-raised); border: 1px solid var(--asphalt-line); }
+    .hw-none { color: var(--fog-dim); font-size: var(--step--1); text-align: center; }
+    .bom-group h4 { font-size: var(--step-2); margin: 0 0 1rem; padding-bottom: .6rem; border-bottom: 3px solid var(--marking); }
+
+    .wiring-svg { width: 100%; min-width: 640px; height: auto; display: block; }
+    .w-t { fill: var(--fog); font: 650 12px var(--font); }
+    .w-s { fill: var(--fog-dim); font: 500 10.5px var(--font); }
+
+    .buy { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+    @media (min-width: 900px) { .buy { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: end; } }
+    .buy-lines { list-style: none; margin: 0; padding: 0; display: grid; }
+    .buy-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem 1rem; padding: .9rem 0; border-bottom: 1px solid var(--asphalt-line); }
+    .buy-lines .muted { grid-column: 1; font-size: var(--step--1); }
+    .buy-name { font-weight: 650; }
+    .buy-amount { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; }
+    .buy-total { display: grid; gap: .35rem; padding: 1.5rem; border-radius: var(--radius-m); background: var(--asphalt-raised); border: 1px solid var(--marking); }
+    .buy-total strong { font-size: var(--step-3); font-stretch: 112%; color: var(--marking); line-height: 1.1; }
+    .unit-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: var(--step--1); }
+    .unit-table th, .unit-table td { padding: .5rem .7rem; border-bottom: 1px solid var(--asphalt-line); text-align: left; vertical-align: middle; }
+    .unit-table thead th { color: var(--fog-dim); font-weight: 650; }
+    .unit-table tbody th { font-weight: 550; }
+    .unit-art { width: 5.5rem; }
+    .unit-art :global(svg) { width: 4.5rem; }
+    .unit-sum th, .unit-sum td { background: var(--asphalt-raised); font-weight: 700; }
+
+    .timeline { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; min-width: 0; }
+    .timeline li { flex-basis: 0; min-width: 0; display: grid; gap: .25rem; padding: 1rem; border-top: 6px solid var(--secure); background: var(--asphalt-raised); }
+    .timeline li[data-phase="1"] { border-top-color: var(--marking); }
+    .timeline li[data-phase="3"] { border-top-color: var(--state-recovery); }
+    .timeline span { font-size: var(--step--1); }
+    @media (max-width: 640px) { .timeline { flex-direction: column; } }
+    .timeline-note { margin-top: .75rem; font-size: var(--step--1); }
+    .scale { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem 2rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+    .scale li { display: grid; gap: .35rem; padding-left: 1rem; border-left: 2px dashed var(--fog-dim); }
+
+    .milestones { list-style: none; margin: 3rem 0 0; padding: 0; display: grid; }
+    .milestones li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; gap: 1rem; padding: .8rem 0; border-bottom: 1px solid var(--asphalt-line); align-items: baseline; }
+    .ms-date { color: var(--secure); }
+    .milestones li[data-pending] .ms-date { color: var(--marking); }
+    @media (max-width: 560px) { .milestones li { grid-template-columns: minmax(0, 1fr); gap: .2rem; } }
+
     .arch-sub { margin-top: clamp(3rem, 7vw, 4.5rem); display: grid; gap: 1.25rem; }
     .arch-sub-head { display: grid; gap: .5rem; }
     .arch-sub-head h3 { font-size: var(--step-3); }

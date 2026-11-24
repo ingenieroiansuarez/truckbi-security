@@ -1,6 +1,6 @@
 # Sitio para inversionistas de TruckBI Guardian
 
-Sitio informativo, 100 % estático, que explica el proyecto a inversionistas: qué es, cómo funciona, arquitectura, hardware propuesto, ensamblaje, roadmap y costo estimado de ejecutarlo con una empresa de mecatrónica.
+Sitio informativo, 100 % estático, que explica el proyecto a inversionistas en las diez secciones que pidió ian (24 de noviembre de 2026): qué es, beneficios, por qué es diferente, arquitectura a alto nivel, construcción nivel por nivel (software, módulos, hardware ilustrado, conexiones, gabinete e instalación), presupuesto del hardware del MVP, presupuesto global con una empresa de mecatrónica, roadmap completo, roadmap de los MVP 1 a 3 y desarrollo actual.
 
 No es parte del sistema Guardian: no importa código de `packages/` ni corre en el camión. Vive en el monorepo para que su contenido se revise por PR junto con la documentación de la que sale.
 
@@ -10,11 +10,11 @@ No es parte del sistema Guardian: no importa código de `packages/` ni corre en 
 |---|---|---|
 | Generador | **Astro 7.4** (`output: "static"`) | HTML estático por defecto y cero JavaScript donde no hace falta. Las piezas interactivas son islas que se hidratan solo al entrar en pantalla (`client:visible`). |
 | Interactividad | **React 19.1** vía `@astrojs/react` | Mismo lenguaje que el simulador web del Sprint 5 (ADR-0002). |
-| 3D | **Three.js 0.187** + **React Three Fiber 9.8** + **drei 10.7** | Escena del camión en el inicio y gabinete explosionado en Ensamblaje, hechos con primitivas: no se descarga ningún modelo externo. Respetan `prefers-reduced-motion`, el gabinete tiene botón de pausa y, sin WebGL, ambas caen a un respaldo (`WebGLGuard`). |
+| 3D | **Three.js 0.187** + **React Three Fiber 9.8** + **drei 10.7** | Escena del camión en el inicio y gabinete explosionado en Construcción, hechos con primitivas: no se descarga ningún modelo externo. Las ilustraciones del hardware son SVG propios (`HardwareArt.astro`). Respetan `prefers-reduced-motion`, la portada y el gabinete tienen botón de pausa y, sin WebGL, ambas caen a un respaldo (`WebGLGuard`). |
 | Lenguaje | **TypeScript 6** en modo `strictest` | `astro check` en 0 errores. |
 | Estilos | CSS propio con tokens en `src/styles/global.css` | Sin framework de CSS; una sola familia tipográfica (Archivo, eje de ancho variable) servida por Google Fonts. |
 | Tests unitarios | **Vitest 5.1** + cobertura v8 | Umbral de 100 % en líneas, ramas, funciones y sentencias sobre `src/lib` y `src/data`. Instantáneas del texto publicado. |
-| Mutación (G08) | **Stryker 10.1** | Sobre `src/lib` y `src/data`, umbral de 80 %. Resultado al 24 de noviembre de 2026: 98,63 %. |
+| Mutación (G08) | **Stryker 10.1** | Sobre `src/lib` y `src/data`, umbral de 80 %. Resultado al 24 de noviembre de 2026: 98,21 %. |
 | E2E | **Playwright 1.63** + **axe-core** | Contra el build real (`astro build && astro preview`) en escritorio y en móvil (Pixel 7). axe con WCAG 2.2 AA después de hidratar todas las islas. Además: la CSP real de `vercel.json` (`tests/e2e/support/headers-server.mjs`), sin WebGL y con movimiento reducido. |
 | CI | Job `investor-site` en `.github/workflows/ci.yml` | Tipos, unitarios, Stryker, build y E2E en cada PR. |
 | Hosting | **Vercel**, sitio estático en su CDN | Cabeceras de seguridad en `vercel.json`: CSP, HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`. Activos con caché inmutable. |
@@ -26,7 +26,7 @@ Las versiones están fijadas exactas en `package.json` y tenían al menos dos se
 - **Estático y sin servidor.** No hay formularios, cookies ni datos de usuario. Nada que atacar del lado del servidor.
 - **`noindex`.** El sitio no se indexa en buscadores: se comparte por enlace con inversionistas.
 - **Contenido como datos.** Roadmap, puertos, módulos, BOM y cifras están en `src/data/content.ts`, cada bloque con su fuente en `docs/`. Cambiar el roadmap es cambiar un archivo con tests.
-- **La demostración de reglas no es el reducer.** `src/lib/guardian-sim.ts` es una versión simplificada de ADR-0010, ADR-0016 y SPRINT-03-PLAN §4 (R-001, R-002, R-003, R-005, R-007, R-008, R-010), sin ventanas ni plazos. Sus tests recorren todos los estados alcanzables en 5 pasos y verifican que una acción de señal no cambia nada más que los enlaces, que solo el pánico produce `INCIDENT`, que solo el operador con enlace sale de `INCIDENT` y que `RECOVERY` siempre tiene un incidente.
+- **La demostración de reglas no es el reducer.** `src/lib/guardian-sim.ts` es una versión simplificada de ADR-0010, ADR-0016 y SPRINT-03-PLAN §4 (R-001, R-002, R-003, R-005, R-007, R-008, R-010), sin ventanas ni plazos. Sus tests recorren todos los estados alcanzables en 5 pasos y verifican que una acción de señal no cambia nada más que los enlaces, que solo el pánico produce `INCIDENT`, que solo el operador con enlace sale de `INCIDENT` y que `RECOVERY` siempre tiene un incidente. Además, que todo cambio de seguridad alcanzable esté en la tabla `SECURITY_TRANSITIONS` del dominio (V-0014-01): confirmar un cierre siempre lleva a `NORMAL` (R-008).
 
 ## Comandos
 
@@ -65,8 +65,9 @@ Tarifa mensual por perfil = **salario sénior de mercado × 1,52 (factor prestac
 |---|---|---|---|---|
 | Gerencia de proyecto | 9 a 15 | 17,8 | 36,5 | Supuesto: banda del software sénior |
 | Arquitectura y liderazgo técnico | 14 a 20 | 27,7 | 48,6 | Levels.fyi sénior, DX Cloudive |
-| Ingeniería de software sénior | 9,6 a 15 | 19,0 | 36,5 | 4Geeks (mediana 9,6), Levels.fyi (sénior 17,0), Indeed (promedio 5,05) |
+| Ingeniería de software sénior | 9,6 a 15 | 19,0 | 36,5 | 4Geeks (mediana 9,6), Levels.fyi (sénior 17,3), Indeed (promedio 5,05) |
 | Ingeniería frontend | 7 a 12 | 13,8 | 29,2 | 4Geeks, Indeed |
+| Desarrollo móvil Android | 7 a 12 | 13,8 | 29,2 | Supuesto: misma banda que frontend. Una persona en la Fase 1 para las apps del operador y del conductor (decisión de ian, 2026-11-24) |
 | QA y automatización | 6 a 10 | 11,9 | 24,3 | Supuesto |
 | Ingeniería de seguridad | 10 a 17 | 19,8 | 41,3 | Levels.fyi sénior como techo |
 | Ingeniería electrónica | 5 a 9 | 9,9 | 21,9 | Computrabajo (promedio de todos los niveles 2,2 a 2,6) |
@@ -78,7 +79,10 @@ Las tarifas de electrónica y firmware bajaron frente a la versión anterior (an
 ### Hardware y servicios externos
 
 - **Kit de banco**, precios de lista: Raspberry Pi 5 de 8 GB USD 175 (CanaKit) a 231 (COP 809.200 en Didácticas Electrónicas), Camera Module 3 Wide NoIR USD 38,50 a 68,99 (Adafruit, Platinum Micro), módem SIM7600G-H con GNSS USD 112 a 118 (Waveshare, RobotShop) y el resto de la BOM candidata como supuesto. Más 15 a 35 % de envío y aranceles: **USD 560 a 1.106 por kit** puesto en Colombia.
-- **Unidad para camión**: el kit más DC-DC automotriz (USD 15 a 100), gabinete sellado y arnés (USD 60 a 150).
+- **Unidad para camión**: el kit más DC-DC automotriz (USD 15 a 100; la fuente solo da el piso, con convertidores de consumo de USD 8 a 14), gabinete sellado y arnés (USD 60 a 150).
+- **Compra para lanzar el MVP** (sección "Hardware del MVP"): un kit de banco, una unidad para el primer camión, dos teléfonos Android con la cuenta de Google Play (USD 325 a 725, supuesto) y equipo de laboratorio básico (USD 2.000 a 6.000, supuesto): **USD 3.531 a 9.274**.
+- **Teléfonos de prueba en la Fase 1**: USD 325 a 725, supuesto.
+- **Pendiente (V-0014-04, plausible):** el precio colombiano de la Raspberry Pi ya incluye importación y quizá IVA, y aun así se multiplica por el factor de importación. Si es así, el techo del kit queda sobrestimado.
 - **Revisión externa de seguridad (F1-13)**: USD 6.000 a 18.000. DragonJAR publica proyectos típicos de USD 2.000 a 20.000 según alcance; este tiene borde, sincronización y nube.
 - **Precumplimiento EMC y térmico**: USD 3.000 a 9.000, es decir 2 a 3 días de laboratorio (Integratr: EUR 1.250 a 2.500 por día; Com-Power: USD 3.000 a 8.000).
 - Las compras en el exterior se guardan en USD y se convierten con la tasa que elija el visitante.
@@ -96,12 +100,12 @@ Las tarifas de electrónica y firmware bajaron frente a la versión anterior (an
 
 | | Bajo | Alto |
 |---|---|---|
-| Fase 1 | $556 M | $1.307 M |
+| Fase 1 | $626 M | $1.485 M |
 | Fase 2 | $346 M | $868 M |
 | Fase 3 | $372 M | $855 M |
-| Subtotal | $1.274 M | $3.031 M |
-| Contingencia | $191 M | $606 M |
-| **Total** | **$1.465 M (≈ USD 419 mil)** | **$3.637 M (≈ USD 1,04 millones)** |
+| Subtotal | $1.344 M | $3.209 M |
+| Contingencia | $202 M | $642 M |
+| **Total** | **$1.546 M (≈ USD 442 mil)** | **$3.850 M (≈ USD 1,10 millones)** |
 
 Cada cifra está redondeada por separado, así que la suma de las fases puede diferir en un millón del subtotal.
 

@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-
-const SECTIONS = ["proyecto", "pruebelo", "arquitectura", "hardware", "ensamblaje", "roadmap", "costos"];
+import { SCROLL_TARGETS } from "./support/sections";
 
 async function hydrateAll(page: Page) {
-  for (const id of SECTIONS) await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+  for (const id of SCROLL_TARGETS) await page.locator(`#${id}`).scrollIntoViewIfNeeded();
   await expect(page.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 20_000 });
 }
 
@@ -58,5 +57,37 @@ test.describe("con movimiento", () => {
     const pause = stage.getByRole("button", { name: "Pausar giro" });
     await pause.click();
     await expect(stage.getByRole("button", { name: "Reanudar giro" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("portada", () => {
+  test("V-0014-05: la escena de portada se puede pausar", async ({ page }) => {
+    await page.goto("/");
+    const canvas = page.locator(".hero-canvas canvas");
+    await expect(canvas).toBeVisible({ timeout: 20_000 });
+    const pause = page.getByRole("button", { name: "Pausar animación" });
+    await pause.click();
+    await expect(page.getByRole("button", { name: "Reanudar animación" })).toHaveAttribute("aria-pressed", "true");
+    await page.waitForTimeout(2500);
+    const a = await canvas.screenshot();
+    await page.waitForTimeout(1500);
+    const b = await canvas.screenshot();
+    expect(a.equals(b)).toBe(true);
+  });
+});
+
+test.describe("portada con movimiento reducido", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("V-0014-05: la escena queda quieta y no ofrece pausa", async ({ page }) => {
+    await page.goto("/");
+    const canvas = page.locator(".hero-canvas canvas");
+    await expect(canvas).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("button", { name: "Pausar animación" })).toBeHidden();
+    await page.waitForTimeout(2500);
+    const a = await canvas.screenshot();
+    await page.waitForTimeout(1500);
+    const b = await canvas.screenshot();
+    expect(a.equals(b)).toBe(true);
   });
 });

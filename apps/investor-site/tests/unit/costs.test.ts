@@ -7,16 +7,20 @@ import {
   DEFAULT_COP_PER_USD,
   FIRM_MARGIN,
   IMPORT_FACTOR,
+  LAB_EQUIPMENT,
+  MVP_PURCHASE,
   NEARSHORE_SENIOR_USD_PER_HOUR,
   PHASES,
   PRESTACIONAL,
   PROFILES,
   SOURCES,
+  TEST_PHONES,
   automotiveUnitUsd,
   benchKitUsd,
   extraCop,
   findProfile,
   monthlyBurn,
+  mvpPurchaseUsd,
   phaseTotals,
   profileRate,
   projectTotals,
@@ -156,12 +160,40 @@ describe("cálculo", () => {
   });
 
   it("sumItems y el factor de importación", () => {
-    expect(sumItems([{ name: "a", low: 1, high: 2, sources: [] }, { name: "b", low: 3, high: 4, sources: [] }])).toEqual({
+    expect(sumItems([{ id: "pi5", name: "a", low: 1, high: 2, sources: [] }, { id: "ssd", name: "b", low: 3, high: 4, sources: [] }])).toEqual({
       low: 4,
       high: 6,
     });
     const s = sumItems(BENCH_KIT);
     expect(benchKitUsd()).toEqual({ low: s.low * IMPORT_FACTOR.low, high: s.high * IMPORT_FACTOR.high });
+  });
+
+  it("el MVP 1 incluye desarrollo Android y los teléfonos de prueba de las dos apps", () => {
+    const f1 = PHASES[0];
+    expect(f1?.team).toContainEqual({ profile: "mobile", fte: 1 });
+    expect(findProfile("mobile").salary).toEqual(findProfile("fe").salary);
+    const phones = f1?.extras.find((e) => e.name.startsWith("Teléfonos Android"));
+    expect(phones).toMatchObject({ currency: "USD", low: TEST_PHONES.low, high: TEST_PHONES.high });
+    expect(TEST_PHONES).toEqual({ low: 325, high: 725 });
+  });
+
+  it("cada pieza de hardware tiene una ilustración propia", () => {
+    const ids = [...BENCH_KIT, ...AUTOMOTIVE_ADDONS].map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("la compra del MVP suma kit de banco, unidad del camión, teléfonos y laboratorio", () => {
+    expect(MVP_PURCHASE.map((l) => l.id)).toEqual(["bench", "truck", "phones", "lab"]);
+    const total = mvpPurchaseUsd();
+    const bench = benchKitUsd();
+    const unit = automotiveUnitUsd();
+    expect(total.low).toBeCloseTo(bench.low + unit.low + TEST_PHONES.low + LAB_EQUIPMENT.low, 6);
+    expect(total.high).toBeCloseTo(bench.high + unit.high + TEST_PHONES.high + LAB_EQUIPMENT.high, 6);
+    expect(Math.round(total.low)).toBe(3531);
+    expect(Math.round(total.high)).toBe(9274);
+    expect(mvpPurchaseUsd([{ id: "lab", name: "x", qty: 3, unit: { low: 1, high: 2 }, note: "" }])).toEqual({ low: 3, high: 6 });
+    const s = sumItems([...BENCH_KIT, ...AUTOMOTIVE_ADDONS]);
+    expect(unit).toEqual({ low: s.low * IMPORT_FACTOR.low, high: s.high * IMPORT_FACTOR.high });
   });
 
   it("findProfile falla con un perfil desconocido", () => {
@@ -171,8 +203,8 @@ describe("cálculo", () => {
   it("el total del proyecto real es el documentado en el README", () => {
     const t = projectTotals();
     expect(t.phases).toHaveLength(3);
-    expect(Math.round(t.total.low)).toBe(1465);
-    expect(Math.round(t.total.high)).toBe(3637);
+    expect(Math.round(t.total.low)).toBe(1546);
+    expect(Math.round(t.total.high)).toBe(3850);
     expect(t.months).toEqual({ low: 15, high: 18 });
   });
 });
@@ -180,6 +212,7 @@ describe("cálculo", () => {
 describe("formato de moneda", () => {
   it("formatea millones de COP con separador colombiano", () => {
     expect(formatCopMillions(1464.9)).toBe("$1.465 M");
+    expect(formatCopMillions(1545.84)).toBe("$1.546 M");
     expect(formatCopMillions(12)).toBe("$12 M");
   });
 
@@ -248,6 +281,6 @@ describe("formato de moneda", () => {
 describe("datos publicados del modelo", () => {
   // Cada cifra, nota y fuente que ve un inversionista cambia solo a propósito y queda visible en el PR.
   it("coinciden con la instantánea revisada", () => {
-    expect({ SOURCES, PROFILES, PHASES, BENCH_KIT, AUTOMOTIVE_ADDONS, PRESTACIONAL, FIRM_MARGIN, IMPORT_FACTOR }).toMatchSnapshot();
+    expect({ SOURCES, PROFILES, PHASES, BENCH_KIT, AUTOMOTIVE_ADDONS, PRESTACIONAL, FIRM_MARGIN, IMPORT_FACTOR, MVP_PURCHASE, TEST_PHONES, LAB_EQUIPMENT }).toMatchSnapshot();
   });
 });

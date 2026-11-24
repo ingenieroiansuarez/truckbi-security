@@ -26,6 +26,7 @@ Demostrar, con evidencia reproducible, que la lógica de detección de incidente
 - **Fuentes simuladas:** puertas, pánico, tamper, energía principal/respaldo, celular, GNSS, ignición, movimiento, identidad del conductor (NFC + PIN simulados con anti-replay), cámara desde archivo de video.
 - **Incidentes y evidencia:** servicio de incidentes, clips de incidente desde video de archivo, cifrado de evidencia en reposo con almacén de llaves abstracto, retención configurable.
 - **Nube mock:** API de ingesta idempotente por lotes, autenticación por dispositivo, aislamiento de tenants, carga de evidencia con URL de corta duración.
+- **Apps Android (decisión de ian, 2026-11-24):** app del operador (recibe incidentes, ve la evidencia y los cierra en dos pasos firmados) y app del conductor (identidad y pánico; nunca puede cerrar ni ocultar un incidente). Sprint 7B.
 - **API local de diagnóstico** (FastAPI) y **simulador web** (React + TS + Vite): panel de estado, controles de eventos, línea de tiempo, inyección de fallas, cola de incidentes, panel de evidencia, replay y exportación.
 - **Biblioteca de 21 escenarios** S01–S21 ejecutables en CI.
 - **Builds linux/amd64 y linux/arm64.**
@@ -60,6 +61,7 @@ Demostrar, con evidencia reproducible, que la lógica de detección de incidente
 | F1-13 | Revisión externa | Al menos una revisión de seguridad del código por una persona especialista (no un agente), con hallazgos cerrados o aceptados por ian |
 | F1-14 | Documentación | Todos los ADRs, contratos, escenarios, matriz de trazabilidad e informes de sprint al día |
 | F1-15 | Firma | ian firma el informe de cierre de Fase 1 |
+| F1-16 | Apps Android | E2E en emulador: el operador cierra y confirma con acciones firmadas; el conductor presiona pánico y no tiene forma de cerrar el incidente (test de arquitectura sobre el APK) |
 
 ---
 

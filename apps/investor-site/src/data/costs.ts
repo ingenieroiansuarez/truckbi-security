@@ -43,7 +43,7 @@ export interface Source {
 /** Fuentes consultadas el 24 de noviembre de 2026. */
 export const SOURCES: readonly Source[] = [
   { id: "smmlv", label: "Salario mínimo 2026: COP 1.750.905; costo para el empleador ≈ 1,58 veces", url: "https://blog.alegra.com/colombia/costo-de-contratar-un-empleado-con-salario-minimo/" },
-  { id: "levels-sw", label: "Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,0 M al mes", url: "https://www.levels.fyi/es/t/software-engineer/levels/senior/locations/colombia" },
+  { id: "levels-sw", label: "Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,3 M al mes", url: "https://www.levels.fyi/es/t/software-engineer/levels/senior/locations/colombia" },
   { id: "geeks-sw", label: "4Geeks, mediana de ingeniero de software en Colombia: ≈ COP 9,6 M al mes", url: "https://4geeks.com/es/blog/cuanto-gana-un-programador/cuanto-gana-un-programador-en-colombia" },
   { id: "indeed-sw", label: "Indeed Colombia, ingeniero de software, todos los niveles: COP 5,05 M al mes en promedio", url: "https://co.indeed.com/career/ingeniero-de-software/salaries" },
   { id: "levels-embedded", label: "Levels.fyi, software de sistemas embebidos en LATAM: mediana USD 29.376 al año", url: "https://www.levels.fyi/es/t/software-engineer/title/embedded-systems/locations/latam" },
@@ -59,7 +59,7 @@ export const SOURCES: readonly Source[] = [
   { id: "cam3-platinum", label: "Platinum Micro, Camera Module 3 Wide NoIR: USD 68,99", url: "https://platinummicro.com/products/raspberry-pi-camera-module-3-wide-noir-sc0875" },
   { id: "sim7600-waveshare", label: "Waveshare, SIM7600G-H 4G HAT con GNSS: USD 111,99", url: "https://www.waveshare.com/sim7600g-h-4g-hat.htm" },
   { id: "sim7600-robotshop", label: "RobotShop, SIM7600G-H 4G HAT (B): USD 117,67", url: "https://www.robotshop.com/products/sim7600g-h-4g-hat-b-raspberry-pi-lte-cat-4-4g-3g2g-support-gnss-global" },
-  { id: "dcdc-amazon", label: "Amazon, convertidores 12/24 V a 5 V sellados: USD 8 a 14", url: "https://www.amazon.com/clp/B09DGDQ48H" },
+  { id: "dcdc-amazon", label: "Amazon, convertidores sellados 12/24 V a 5 V de consumo: USD 8 a 14. Solo da el piso; un DC-DC automotriz con protección contra transitorios cuesta más (techo supuesto)", url: "https://www.amazon.com/clp/B09DGDQ48H" },
   { id: "pentest-dragonjar", label: "DragonJAR (Colombia): pentest típico de USD 2.000 a 20.000 según alcance", url: "https://www.dragonjar.org/costo-de-pentesting.xhtml" },
   { id: "pentest-tirescue", label: "TI Rescue (Colombia): pentest desde COP 5 M más IVA", url: "https://tirescue.com/servicio-de-pentesting/" },
   { id: "emc-integratr", label: "Integratr 2026: precumplimiento EMC de EUR 1.250 a 2.500 por día de cámara, 2 a 3 días", url: "https://integratr.tech/blog/pre-compliance-testing/" },
@@ -120,6 +120,13 @@ export const PROFILES: readonly Profile[] = [
     sources: ["geeks-sw", "indeed-sw"],
   },
   {
+    id: "mobile",
+    name: "Desarrollo móvil Android",
+    salary: { low: 7, high: 12 },
+    basis: "Supuesto: misma banda que frontend",
+    sources: ["geeks-sw", "indeed-sw"],
+  },
+  {
     id: "qa",
     name: "QA y automatización de pruebas",
     salary: { low: 6, high: 10 },
@@ -173,7 +180,22 @@ export function profileRate(profile: Profile): Range {
   };
 }
 
+export type HardwareId =
+  | "pi5"
+  | "cooling-rtc"
+  | "ssd"
+  | "camera"
+  | "esp32"
+  | "nfc"
+  | "secure-element"
+  | "modem"
+  | "sensors"
+  | "io-protection"
+  | "dcdc"
+  | "enclosure";
+
 export interface HardwareItem {
+  readonly id: HardwareId;
   readonly name: string;
   /** USD por unidad, precio de lista. */
   readonly low: number;
@@ -183,22 +205,22 @@ export interface HardwareItem {
 
 /** Kit de banco de la BOM candidata (docs/hardware/HARDWARE.md §2). Sin fuente = supuesto del autor. */
 export const BENCH_KIT: readonly HardwareItem[] = [
-  { name: "Raspberry Pi 5, 8 GB", low: 175, high: 231, sources: ["pi5-canakit", "pi5-colombia"] },
-  { name: "Enfriamiento activo y RTC con batería", low: 10, high: 20, sources: [] },
-  { name: "SSD USB de 256 GB", low: 30, high: 60, sources: [] },
-  { name: "Camera Module 3 Wide NoIR e iluminación IR", low: 50, high: 95, sources: ["cam3-adafruit", "cam3-platinum"] },
-  { name: "Placa ESP32-S3", low: 15, high: 25, sources: [] },
-  { name: "Lector NFC clase PN532", low: 10, high: 40, sources: [] },
-  { name: "Elemento seguro (ATECC608) o TPM 2.0", low: 5, high: 30, sources: [] },
-  { name: "Módem LTE con GNSS (SIM7600G-H)", low: 112, high: 118, sources: ["sim7600-waveshare", "sim7600-robotshop"] },
-  { name: "Sensores de puerta, tamper y botón de pánico", low: 20, high: 50, sources: [] },
-  { name: "Protección de E/S, conectores, cableado y gabinete", low: 60, high: 150, sources: [] },
+  { id: "pi5", name: "Raspberry Pi 5, 8 GB", low: 175, high: 231, sources: ["pi5-canakit", "pi5-colombia"] },
+  { id: "cooling-rtc", name: "Enfriamiento activo y RTC con batería", low: 10, high: 20, sources: [] },
+  { id: "ssd", name: "SSD USB de 256 GB", low: 30, high: 60, sources: [] },
+  { id: "camera", name: "Camera Module 3 Wide NoIR e iluminación IR", low: 50, high: 95, sources: ["cam3-adafruit", "cam3-platinum"] },
+  { id: "esp32", name: "Placa ESP32-S3", low: 15, high: 25, sources: [] },
+  { id: "nfc", name: "Lector NFC clase PN532", low: 10, high: 40, sources: [] },
+  { id: "secure-element", name: "Elemento seguro (ATECC608) o TPM 2.0", low: 5, high: 30, sources: [] },
+  { id: "modem", name: "Módem LTE con GNSS (SIM7600G-H)", low: 112, high: 118, sources: ["sim7600-waveshare", "sim7600-robotshop"] },
+  { id: "sensors", name: "Sensores de puerta, tamper y botón de pánico", low: 20, high: 50, sources: [] },
+  { id: "io-protection", name: "Protección de E/S, conectores, cableado y gabinete", low: 60, high: 150, sources: [] },
 ];
 
 /** Lo que añade una unidad para camión sobre el kit de banco. */
 export const AUTOMOTIVE_ADDONS: readonly HardwareItem[] = [
-  { name: "DC-DC automotriz con protección contra transitorios", low: 15, high: 100, sources: ["dcdc-amazon"] },
-  { name: "Gabinete sellado, arnés y fusibles", low: 60, high: 150, sources: [] },
+  { id: "dcdc", name: "DC-DC automotriz con protección contra transitorios", low: 15, high: 100, sources: ["dcdc-amazon"] },
+  { id: "enclosure", name: "Gabinete sellado, arnés y fusibles", low: 60, high: 150, sources: [] },
 ];
 
 /** Envío, aranceles y manejo para traer componentes a Colombia, sin IVA. Supuesto. */
@@ -248,6 +270,12 @@ function scaled(r: Range, n: number): Range {
   return { low: r.low * n, high: r.high * n };
 }
 
+/** Dos teléfonos Android de gama media para probar las dos apps, más el registro en Google Play. Supuesto, USD. */
+export const TEST_PHONES: Range = { low: 2 * 150 + 25, high: 2 * 350 + 25 };
+
+/** Equipo de laboratorio para el banco HIL. Supuesto, USD. */
+export const LAB_EQUIPMENT: Range = { low: 2000, high: 6000 };
+
 const KITS = scaled(benchKitUsd(), 3);
 const UNITS = scaled(automotiveUnitUsd(), 5);
 
@@ -261,6 +289,7 @@ export const PHASES: readonly PhaseCost[] = [
       { profile: "arch", fte: 1 },
       { profile: "sw", fte: 2 },
       { profile: "fe", fte: 1 },
+      { profile: "mobile", fte: 1 },
       { profile: "qa", fte: 1 },
       { profile: "sec", fte: 0.3 },
     ],
@@ -274,6 +303,14 @@ export const PHASES: readonly PhaseCost[] = [
         sources: ["pentest-dragonjar", "pentest-tirescue"],
       },
       { name: "CI, runners y nube de pruebas", currency: "COP", low: 4, high: 10, note: "Supuesto, durante toda la fase", sources: [] },
+      {
+        name: "Teléfonos Android de prueba y cuenta de Google Play",
+        currency: "USD",
+        low: TEST_PHONES.low,
+        high: TEST_PHONES.high,
+        note: "Supuesto: dos gamas de teléfono para las apps del operador y del conductor",
+        sources: [],
+      },
     ],
   },
   {
@@ -295,14 +332,14 @@ export const PHASES: readonly PhaseCost[] = [
         currency: "USD",
         low: KITS.low,
         high: KITS.high,
-        note: "BOM candidata con precios de lista, puesta en Colombia",
+        note: "BOM candidata con precios de lista, puesta en Colombia; varias piezas son supuesto (ver el detalle por pieza)",
         sources: ["pi5-canakit", "sim7600-waveshare", "cam3-adafruit"],
       },
       {
         name: "Equipos de laboratorio y banco HIL",
         currency: "USD",
-        low: 2000,
-        high: 6000,
+        low: LAB_EQUIPMENT.low,
+        high: LAB_EQUIPMENT.high,
         note: "Supuesto: fuente programable, osciloscopio, relés, caja RF",
         sources: [],
       },
@@ -342,7 +379,7 @@ export const PHASES: readonly PhaseCost[] = [
         currency: "USD",
         low: UNITS.low,
         high: UNITS.high,
-        note: "Kit de banco más DC-DC automotriz, gabinete sellado y arnés",
+        note: "Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
         sources: ["pi5-canakit", "sim7600-waveshare", "dcdc-amazon"],
       },
       {
@@ -476,4 +513,29 @@ export function projectTotals(
     total: { low: subtotal.low + contingency.low, high: subtotal.high + contingency.high },
     months,
   };
+}
+
+export interface PurchaseLine {
+  readonly id: "bench" | "truck" | "phones" | "lab";
+  readonly name: string;
+  readonly qty: number;
+  /** USD por unidad, puesto en Colombia. */
+  readonly unit: Range;
+  readonly note: string;
+}
+
+/**
+ * Hardware a comprar para lanzar un MVP funcional: un kit de banco para desarrollar, una unidad automotriz
+ * para el primer camión, los teléfonos de prueba de las apps y el equipo de laboratorio básico.
+ */
+export const MVP_PURCHASE: readonly PurchaseLine[] = [
+  { id: "bench", name: "Kit de banco", qty: 1, unit: benchKitUsd(), note: "Desarrollo, pruebas HIL y repuesto de piezas" },
+  { id: "truck", name: "Unidad para el primer camión", qty: 1, unit: automotiveUnitUsd(), note: "Kit de banco más DC-DC automotriz, gabinete sellado y arnés" },
+  { id: "phones", name: "Teléfonos Android y cuenta de Google Play", qty: 1, unit: TEST_PHONES, note: "Supuesto: dos teléfonos de gama media" },
+  { id: "lab", name: "Equipo de laboratorio básico", qty: 1, unit: LAB_EQUIPMENT, note: "Supuesto: fuente programable, osciloscopio, relés y caja RF" },
+];
+
+/** Total de la compra del MVP en USD. */
+export function mvpPurchaseUsd(lines: readonly PurchaseLine[] = MVP_PURCHASE): Range {
+  return lines.reduce((acc, l) => ({ low: acc.low + l.qty * l.unit.low, high: acc.high + l.qty * l.unit.high }), { low: 0, high: 0 });
 }

@@ -2,38 +2,66 @@
 
 exports[`texto publicado > coincide con la instantánea revisada 1`] = `
 {
+  "BENEFITS": [
+    {
+      "detail": "Cada incidente llega con su línea de tiempo, la regla que lo disparó y el clip de video, aunque el camión haya estado horas sin señal.",
+      "gain": "Saber qué pasó, en qué orden y con qué prueba",
+      "who": "La flota",
+    },
+    {
+      "detail": "El pánico es discreto y el conductor no puede cerrar un incidente. Un agresor no gana nada forzándolo a apagar la alerta.",
+      "gain": "Pedir ayuda sin que nadie pueda obligarlo a retirarla",
+      "who": "El conductor",
+    },
+    {
+      "detail": "Perder la señal se registra como conectividad, no como robo. El operador recibe incidentes con causa explicada, no ruido.",
+      "gain": "Menos falsas alarmas por zonas sin cobertura",
+      "who": "El operador de monitoreo",
+    },
+    {
+      "detail": "El registro local está encadenado y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
+      "gain": "Evidencia que se puede auditar",
+      "who": "La aseguradora o el cliente de la carga",
+    },
+  ],
   "BOM": [
     {
+      "art": "pi5",
       "candidate": "Raspberry Pi 5, 8 GB",
       "group": "computo",
       "name": "Computador de borde",
       "why": "Corre el núcleo de decisión. No es de grado automotriz: si falla la prueba térmica o de energía, se evalúa un computador industrial ARM64.",
     },
     {
+      "art": "ssd",
       "candidate": "SSD USB de 128 a 256 GB",
       "group": "computo",
       "name": "Almacenamiento",
       "why": "Guarda journal y evidencia. Se valida que respete fsync.",
     },
     {
+      "art": "modem",
       "candidate": "Módem LTE y GNSS, o datos del Teltonika",
       "group": "computo",
       "name": "Conectividad",
       "why": "Depende del modelo de Teltonika instalado (U-02).",
     },
     {
+      "art": "esp32",
       "candidate": "ESP32-S3",
       "group": "sensado",
       "name": "Placa de sensores",
       "why": "Antirrebote, supervisión de líneas y protocolo autenticado con la Pi.",
     },
     {
+      "art": "sensors",
       "candidate": "2 de puerta, 1 tamper de gabinete, 1 botón de pánico",
       "group": "sensado",
       "name": "Sensores discretos",
       "why": "Supervisados con resistencia de fin de línea: un cable cortado no se confunde con una puerta cerrada.",
     },
     {
+      "art": "camera",
       "candidate": "Camera Module 3 Wide NoIR + IR",
       "group": "sensado",
       "name": "Cámara",
@@ -46,24 +74,28 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "why": "Movimiento sin ignición.",
     },
     {
+      "art": "nfc",
       "candidate": "Clase PN532 o lector compatible con DESFire EV3 / NTAG 424 DNA",
       "group": "seguridad",
       "name": "Lector NFC",
       "why": "Lee credenciales de reto-respuesta. MIFARE Classic y solo UID no se aceptan.",
     },
     {
+      "art": "secure-element",
       "candidate": "ATECC608 o TPM 2.0",
       "group": "seguridad",
       "name": "Elemento seguro",
       "why": "Llaves de evidencia e identidad del dispositivo fuera del disco.",
     },
     {
+      "art": "cooling-rtc",
       "candidate": "RTC con batería",
       "group": "seguridad",
       "name": "Reloj",
       "why": "Hora confiable aunque no haya señal.",
     },
     {
+      "art": "cooling-rtc",
       "candidate": "Activo",
       "group": "computo",
       "name": "Enfriamiento",
@@ -76,16 +108,119 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "why": "Solo en banco. En el camión la reemplaza el DC-DC automotriz.",
     },
     {
+      "art": "io-protection",
       "candidate": "Optoacopladores o acondicionamiento protegido",
       "group": "energia",
       "name": "Protección de E/S",
       "why": "Ninguna señal del vehículo llega directa a un GPIO de 3,3 V.",
     },
     {
+      "art": "dcdc",
       "candidate": "DC-DC automotriz, fusibles, BMS y batería certificada",
       "group": "energia",
       "name": "Alimentación en camión",
       "why": "Protección contra load dump y transitorios (ISO 7637-2, ISO 16750-2).",
+    },
+  ],
+  "COMPARISON": [
+    {
+      "dashcam": "no",
+      "feature": "Decide dentro del camión, sin depender de la red",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "no",
+    },
+    {
+      "dashcam": "varies",
+      "feature": "Guarda los eventos aunque se corte la energía",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "varies",
+    },
+    {
+      "dashcam": "no",
+      "feature": "Une sensores, video y ubicación en un solo incidente",
+      "guardian": "yes",
+      "immobilizer": "no",
+      "tracker": "no",
+    },
+    {
+      "dashcam": "no",
+      "feature": "Explica qué regla disparó cada alerta",
+      "guardian": "yes",
+      "immobilizer": "no",
+      "tracker": "no",
+    },
+    {
+      "dashcam": "yes",
+      "feature": "No trata la pérdida de señal como robo",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "varies",
+    },
+    {
+      "dashcam": "yes",
+      "feature": "No actúa sobre el motor ni las puertas",
+      "guardian": "yes",
+      "immobilizer": "no",
+      "tracker": "yes",
+    },
+    {
+      "dashcam": "no",
+      "feature": "El conductor no puede cerrar la alerta",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "varies",
+    },
+  ],
+  "COMPARISON_COLUMNS": [
+    {
+      "id": "tracker",
+      "name": "Rastreador GPS típico",
+    },
+    {
+      "id": "immobilizer",
+      "name": "Inmovilizador con corte remoto",
+    },
+    {
+      "id": "dashcam",
+      "name": "Cámara de tablero",
+    },
+    {
+      "id": "guardian",
+      "name": "Guardian",
+    },
+  ],
+  "MILESTONES": [
+    {
+      "date": "2026-11-13",
+      "ref": "PR #1",
+      "what": "Sprint 0: metodología, decisiones de arquitectura, contratos y CI de documentación",
+    },
+    {
+      "date": "2026-11-13",
+      "ref": "PR #2",
+      "what": "Sprint 1: esqueleto del monorepo, contratos de eventos y reloj virtual",
+    },
+    {
+      "date": "2026-11-17",
+      "ref": "PR #3 a #9",
+      "what": "Sprint 2: journal SQLite, inbox, replay y retención por prioridad",
+    },
+    {
+      "date": "2026-11-18",
+      "ref": "PR #10 a #12",
+      "what": "Sprint 3: reducer de estados y motor de reglas, con 10 rondas de verificación",
+    },
+    {
+      "date": "En revisión",
+      "ref": "PR #13",
+      "what": "Sprint 4: outbox, sincronización y nube de prueba",
+    },
+    {
+      "date": "En revisión",
+      "ref": "PR #14",
+      "what": "Este sitio para inversionistas",
     },
   ],
   "MODULES": [
@@ -146,11 +281,64 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "what": "Clips de incidente cifrados, recuperables solo por personal autorizado",
     },
     {
+      "name": "App Android del operador",
+      "sprint": "7B",
+      "status": "pending",
+      "tech": "Kotlin, Android",
+      "what": "Recibe incidentes, muestra la evidencia y los cierra en dos pasos firmados",
+    },
+    {
+      "name": "App Android del conductor",
+      "sprint": "7B",
+      "status": "pending",
+      "tech": "Kotlin, Android",
+      "what": "Identidad y pánico. No puede cerrar ni ocultar un incidente",
+    },
+    {
       "name": "Imágenes ARM64",
       "sprint": "9",
       "status": "pending",
       "tech": "Docker multi-arquitectura",
       "what": "El mismo software listo para el computador de borde",
+    },
+  ],
+  "MVPS": [
+    {
+      "deliverables": [
+        "Núcleo de borde: contratos, journal, reglas, outbox e identidad",
+        "Nube de prueba con ingesta idempotente y acciones firmadas",
+        "Simulador web para operar y reproducir escenarios",
+        "App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados",
+        "App Android del conductor: identidad y pánico, sin poder cerrar incidentes",
+        "21 escenarios de amenaza y falla, revisión externa de seguridad",
+      ],
+      "id": "MVP 1",
+      "name": "Software, interfaces y apps",
+      "phase": 1,
+    },
+    {
+      "deliverables": [
+        "BOM comprada y banco armado",
+        "El mismo software sobre Raspberry Pi 5 con sensores reales vía ESP32",
+        "Energía, RTC, GNSS, LTE, NFC, elemento seguro y cámara reales",
+        "Inspección del camión y lectura del Teltonika, sin enviarle órdenes",
+        "Actualización OTA firmada y prueba térmica",
+      ],
+      "id": "MVP 2",
+      "name": "Hardware en banco",
+      "phase": 2,
+    },
+    {
+      "deliverables": [
+        "Revisión legal, consentimiento de conductores y protocolo con el operador",
+        "Camión 1 en modo sombra por al menos dos semanas",
+        "Ajuste de reglas y alertas activas",
+        "Piloto de 2 a 5 camiones durante 60 a 90 días",
+        "Informe del piloto y decisión de escalar",
+      ],
+      "id": "MVP 3",
+      "name": "Pruebas en camiones",
+      "phase": 3,
     },
   ],
   "PHASES": [
@@ -204,6 +392,11 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
         {
           "id": "7",
           "name": "Evidencia: clips de video cifrados",
+          "status": "pending",
+        },
+        {
+          "id": "7B",
+          "name": "Apps Android del operador y del conductor",
           "status": "pending",
         },
         {
@@ -407,6 +600,20 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "label": "escenarios de amenaza y falla definidos",
       "source": "docs/simulador/ESCENARIOS.md",
       "value": "21",
+    },
+  ],
+  "SCALE_STAGES": [
+    {
+      "needs": "Enrolamiento seguro de dispositivos, certificados, OTA canario y flujos de soporte",
+      "trucks": "5 a 50",
+    },
+    {
+      "needs": "Ingesta durable en la nube, colas, almacenamiento de objetos, control de acceso por roles y consola de flota",
+      "trucks": "50 a 250",
+    },
+    {
+      "needs": "Autoescalado, cuotas por cliente, objetivos de servicio, recuperación regional y guardias de respuesta",
+      "trucks": "250 a 1.000",
     },
   ],
 }
