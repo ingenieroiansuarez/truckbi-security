@@ -477,7 +477,7 @@ const WIRING = [
               ubicarla. Es un esquema conceptual: la disposición física se fija después de la revisión eléctrica.
             </p>
           </div>
-          <Assembly3D client:only="react" />
+          <div class="asm-slot"><Assembly3D client:only="react" /></div>
         </div>
 
         <div class="install">
@@ -1391,6 +1391,12 @@ const WIRING = [
     [data-light]:hover::before { opacity: 1; }
     [data-tilt] { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 500ms var(--ease-expo); will-change: transform; }
 
+    /* El gabinete 3D se dibuja solo en el navegador. Su lugar queda reservado con su alto medido a cada ancho
+       (escenario 4:3,4 más la lista de piezas) para que el contenido de abajo no salte al cargarlo (CLS). */
+    .asm-slot { container-type: inline-size; }
+    .asm-slot > :global(astro-island) { display: block; min-height: calc(85cqw + 24px + max(575px, 1419px - 212cqw)); }
+    @media (min-width: 900px) { .asm-slot > :global(astro-island) { min-height: calc(max((100cqw - 24px) * 0.4958 + 42px, 1235px - 67.2cqw)); } }
+
     /* ---------- Indicador de avance ---------- */
     .hud { position: fixed; z-index: 15; left: max(14px, 1.4vw); top: 50%; translate: 0 -50%; display: grid; justify-items: center; gap: .9rem; pointer-events: none; }
     .hud-track { position: relative; width: 2px; height: 34vh; border-radius: 2px; background: var(--tint-4); overflow: clip; }
@@ -1490,5 +1496,57 @@ const WIRING = [
     .docs strong { font-size: var(--step-1); }
     .doc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .4rem; }
     .doc-view { color: var(--marking); min-height: 44px; display: inline-flex; align-items: center; }
+
+    /* ---------- Año 5000: el lenguaje de la barra de mando en toda la página ----------
+       Cada capítulo es una consola: esquinas de mira, número de capítulo, borde holográfico que gira con el scroll
+       y cifra de holograma. Los paneles se encienden al pasar el puntero. Todo se detiene con movimiento reducido. */
+    main { counter-reset: chapter; }
+    .section-head {
+      position: relative;
+      counter-increment: chapter;
+      --hc-o: 12px;
+      --hc-s: 16px;
+      background:
+        linear-gradient(var(--hud-corner), var(--hud-corner)) var(--hc-o) var(--hc-o) / var(--hc-s) 1px no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) var(--hc-o) var(--hc-o) / 1px var(--hc-s) no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) calc(100% - var(--hc-o)) var(--hc-o) / var(--hc-s) 1px no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) calc(100% - var(--hc-o)) var(--hc-o) / 1px var(--hc-s) no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) var(--hc-o) calc(100% - var(--hc-o)) / var(--hc-s) 1px no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) var(--hc-o) calc(100% - var(--hc-o)) / 1px var(--hc-s) no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) calc(100% - var(--hc-o)) calc(100% - var(--hc-o)) / var(--hc-s) 1px no-repeat,
+        linear-gradient(var(--hud-corner), var(--hud-corner)) calc(100% - var(--hc-o)) calc(100% - var(--hc-o)) / 1px var(--hc-s) no-repeat,
+        var(--night-86);
+    }
+    /* En móvil el relleno es menor: la mira se acerca al borde para no tocar el número. */
+    @media (max-width: 720px) { .section-head { --hc-o: 6px; --hc-s: 10px; } }
+    /* El número de capítulo sale de un contador: no hay que escribirlo once veces. Los lectores de pantalla lo omiten. */
+    .section-head::before { content: "Capítulo " counter(chapter, decimal-leading-zero) " de 11" / ""; display: block; margin-bottom: .7rem; color: var(--marking); font-size: var(--step--1); font-stretch: 75%; font-weight: 650; letter-spacing: .04em; text-shadow: 0 0 14px var(--lens-glow); }
+    .section-head::after { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none; background: conic-gradient(from var(--rim-a), var(--marking), transparent 22%, var(--secure) 38%, transparent 52%, var(--apricot) 66%, transparent 80%, var(--marking)); -webkit-mask: var(--mask-solid) content-box, var(--mask-solid); -webkit-mask-composite: xor; mask: var(--mask-solid) content-box exclude, var(--mask-solid); opacity: .5; }
+
+    /* La cifra del capítulo como holograma: degradado de las señales y un halo. */
+    .section-head :global(.key-v) { background: linear-gradient(100deg, var(--marking-hi) 0%, var(--marking) 45%, var(--secure) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 22px var(--lens-glow)); }
+    .section-head :global(.key-to) { -webkit-text-fill-color: var(--fog-dim); }
+
+    /* Los paneles se encienden: anillo de luz y halo al pasar el puntero. La raya de arriba es holográfica. */
+    [data-light] { transition: box-shadow 400ms var(--ease-out), transform 500ms var(--ease-expo); }
+    [data-light]:hover { box-shadow: var(--glass-edge), inset 0 0 0 1px var(--lens-ring), 0 0 60px -22px var(--lens-glow), var(--shadow-panel); }
+    .pillars article::after, .phase::after, .timeline li::after { background: linear-gradient(90deg, transparent, var(--marking), var(--secure), transparent); box-shadow: 0 0 12px var(--lens-glow); }
+
+    /* El indicador de la izquierda con una marca por capítulo. */
+    .hud-track { overflow: visible; }
+    .hud-track::before { content: ""; position: absolute; left: -3px; right: -3px; top: 0; bottom: 0; background: repeating-linear-gradient(to bottom, var(--tint-5) 0 1px, transparent 1px calc(10% - .1px)); opacity: .6; }
+    .hud-fill { box-shadow: 0 0 10px var(--marking); border-radius: 2px; }
+    .hud-n { text-shadow: 0 0 12px var(--lens-glow); }
+
+    /* El pie con la misma línea de luz que la barra de mando. */
+    .foot { background: linear-gradient(90deg, transparent, var(--marking), var(--secure), transparent) top / 100% 1px no-repeat, var(--night-foot); }
+
+    @supports (animation-timeline: view()) {
+      @media (prefers-reduced-motion: no-preference) {
+        /* El borde de cada consola gira mientras el capítulo cruza la pantalla: solo se repinta con el scroll. */
+        .section-head::after { animation-name: rim-turn; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); animation-range: entry 0% exit 100%; }
+      }
+    }
+    @keyframes rim-turn { from { --rim-a: -40deg; } to { --rim-a: 320deg; } }
   </style>
 </Base>

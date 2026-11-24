@@ -49,6 +49,8 @@
   --lens-ring: rgb(167 176 244 / 0.22);
   --void: #080a11;
   --mask-solid: linear-gradient(#000 0 0);
+  --hud-corner: rgb(167 176 244 / 0.7);
+  --selection: rgb(167 176 244 / 0.35);
   --secure: #9ed0b1;
   --state-normal: #9ed0b1;
   --state-suspicious: #e9a23b;
@@ -122,6 +124,7 @@ a {
   outline: 2px solid var(--marking);
   outline-offset: 3px;
   border-radius: 2px;
+  box-shadow: 0 0 0 6px var(--lens-ring);
 }
 
 h1,
@@ -232,17 +235,30 @@ p {
   cursor: not-allowed;
 }
 
+/* Botón principal como placa de luz: degradado de las señales, un brillo que lo cruza con el puntero y halo. */
 .btn-primary {
-  background: var(--marking);
-  border-color: var(--marking);
+  background: linear-gradient(105deg, transparent 35%, var(--tint-5) 50%, transparent 65%) -150% 0 / 60% 100% no-repeat, linear-gradient(100deg, var(--marking-hi), var(--marking) 55%, var(--secure));
+  border-color: transparent;
   color: var(--marking-ink);
-  box-shadow: inset 0 1px 0 var(--tint-5);
+  box-shadow: inset 0 1px 0 var(--tint-5), 0 0 28px -8px var(--lens-glow);
 }
 
 .btn-primary:hover {
-  background: var(--marking-hi);
-  border-color: var(--marking-hi);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--marking) 22%, transparent);
+  background-position: 250% 0, 0 0;
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: inset 0 1px 0 var(--tint-5), 0 0 0 5px var(--lens-ring), 0 0 40px -6px var(--lens-glow);
+  transition: background-position 900ms var(--ease-expo), box-shadow var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+}
+
+.btn:not(.btn-primary):hover {
+  border-color: var(--marking);
+  box-shadow: 0 0 26px -10px var(--lens-glow);
+}
+
+::selection {
+  background: var(--selection);
+  color: var(--fog);
 }
 
 .state-pill {

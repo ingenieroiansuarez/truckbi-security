@@ -24,6 +24,15 @@ Pedido de ian: el menú superior tenía que verse ultra moderno, "como si vinier
 - **Pantallas angostas (menos de 1280 px):** al bajar, el nombre de la marca da paso al capítulo actual. El botón Índice abre los once capítulos a pantalla completa, desde el botón, como un portal; Esc cierra y el foco vuelve; lo de atrás queda inerte. Sin script, el menú es una fila que se desliza.
 - La barra tiene alto fijo: al compactarse no mueve el contenido.
 
+### El mismo lenguaje en toda la página
+
+- **Capítulos como consolas:** cada `.section-head` lleva esquinas de mira, el número "Capítulo NN de 11" (un contador CSS con texto alternativo vacío, que los lectores de pantalla omiten) y un borde holográfico que gira mientras el capítulo cruza la pantalla (`animation-timeline: view()`, se repinta solo con el scroll).
+- **Cifra de holograma:** la cifra de cada capítulo va con el degradado de las señales y un halo.
+- **Paneles que se encienden:** anillo de luz y halo al pasar el puntero; la raya superior es holográfica.
+- **Botón principal** como placa de luz con un brillo que lo cruza; foco con halo; selección de texto en periwinkle.
+- **Indicador lateral** con una marca por capítulo. **Pie** con la línea de luz de la barra.
+- **Gabinete 3D sin salto:** su lugar se reserva con el alto medido a cada ancho (`.asm-slot`, unidades de contenedor), porque se dibuja solo en el navegador y empujaba 1.024 px el contenido de abajo en móvil.
+
 ## Tokens
 
 Todos en `src/styles/global.css` (`:root`). En el CSS, fuera de `:root` no hay colores literales. Los colores de los materiales WebGL son constantes de cada escena (`JourneyScene.tsx`, `Assembly3D.tsx`) y siguen los mismos valores.
