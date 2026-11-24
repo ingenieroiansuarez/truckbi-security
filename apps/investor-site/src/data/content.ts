@@ -180,7 +180,7 @@ export interface KeyFigure {
 export const REPO_FIGURES: readonly KeyFigure[] = [
   { value: "4.023", label: "tests unitarios y de especificación pasan al cierre del Sprint 3", source: "docs/sprints/SPRINT-03.md" },
   { value: "100 %", label: "de líneas y ramas cubiertas en el núcleo", source: "Compuertas G06 y G07" },
-  { value: "17", label: "decisiones de arquitectura registradas", source: "docs/arquitectura/adr" },
+  { value: "18", label: "decisiones de arquitectura registradas", source: "docs/arquitectura/adr" },
   { value: "21", label: "escenarios de amenaza y falla definidos", source: "docs/simulador/ESCENARIOS.md" },
 ];
 
@@ -334,6 +334,27 @@ export const PILLARS: readonly Pillar[] = [
 ];
 
 /** Reglas no negociables del diseño (CLAUDE.md, reglas 1 a 3). No hay forma de activarlas por configuración. */
+/** Lo que hoy prueban los tests sobre las reglas de NEVER (ADV-0014-07, -98). Sale en el sitio y en los PDF. */
+export const NEVER_NOTE =
+  "Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.";
+
+/** Hacia el equipo del camión solo baja esto, siempre firmado, y nada de esto actúa sobre el vehículo (ADV-0014-97). */
+export const INBOUND_SIGNED: readonly string[] = [
+  "el cierre de un incidente por el operador, en dos acciones firmadas (ADR-0010)",
+  "la configuración de las reglas, firmada y versionada",
+  "las actualizaciones del software, firmadas (Fase 2)",
+];
+
+/** Los niveles del capítulo Construcción, en orden. index.astro los numera y la cifra del capítulo los cuenta. */
+export const LEVELS: readonly string[] = [
+  "El software: el mismo núcleo en las tres fases",
+  "Módulos",
+  "El hardware que se compra",
+  "Cómo se conecta",
+  "El gabinete, capa por capa",
+  "Dónde va cada pieza en el camión",
+];
+
 export const NEVER: readonly string[] = [
   "No corta el motor ni inhibe el arranque.",
   "No bloquea puertas ni impide la salida de nadie.",
@@ -349,7 +370,7 @@ export interface ArchNode {
   readonly text: string;
 }
 
-/** Las cuatro piezas de la arquitectura y lo que viaja entre ellas, en una sola dirección. */
+/** Las cuatro piezas de la arquitectura y lo que cada una envía a la siguiente. Lo que baja al camión está en INBOUND_SIGNED. */
 export const ARCH_NODES: readonly ArchNode[] = [
   { kicker: "El camión", title: "Sensores, cámara y Teltonika", text: "Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite." },
   { kicker: "Guardian en cabina", title: "Decide y guarda", text: "Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red." },

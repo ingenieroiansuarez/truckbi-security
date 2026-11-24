@@ -248,6 +248,11 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "t": "Nube y operador",
     },
   ],
+  "INBOUND_SIGNED": [
+    "el cierre de un incidente por el operador, en dos acciones firmadas (ADR-0010)",
+    "la configuración de las reglas, firmada y versionada",
+    "las actualizaciones del software, firmadas (Fase 2)",
+  ],
   "INSTALL": [
     {
       "s": "Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de cabina (H5).",
@@ -273,6 +278,14 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "s": "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos.",
       "t": "Alertas activas",
     },
+  ],
+  "LEVELS": [
+    "El software: el mismo núcleo en las tres fases",
+    "Módulos",
+    "El hardware que se compra",
+    "Cómo se conecta",
+    "El gabinete, capa por capa",
+    "Dónde va cada pieza en el camión",
   ],
   "METHOD": [
     {
@@ -449,6 +462,9 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
     "No interfiere señales de radio.",
     "No llama robo a una pérdida de señal: solo la registra como conectividad degradada.",
     "No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.",
+  ],
+  "NEVER_NOTE": [
+    "Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.",
   ],
   "PHASES": [
     {
@@ -717,7 +733,7 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
     {
       "label": "decisiones de arquitectura registradas",
       "source": "docs/arquitectura/adr",
-      "value": "17",
+      "value": "18",
     },
     {
       "label": "escenarios de amenaza y falla definidos",

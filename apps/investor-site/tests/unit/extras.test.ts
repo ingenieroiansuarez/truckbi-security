@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMPARISON, NEVER, REPO_FIGURES } from "../../src/data/content";
+import { ARCH_NODES, COMPARISON, LEVELS, NEVER, NEVER_NOTE, REPO_FIGURES } from "../../src/data/content";
 import { COST_ASSUMPTIONS, COST_EXCLUSIONS, mvpPurchaseUsd, projectTotals } from "../../src/data/costs";
 import { DOCUMENTS, pdfPath, printPath } from "../../src/data/documents";
 import { highlightFor, highlights, onlyGuardian } from "../../src/data/highlights";
@@ -17,10 +17,14 @@ describe("cifras que cuentan", () => {
     expect(parseFigure("100 %")).toEqual({ prefix: "", value: 100, decimals: 0, suffix: " %" });
     expect(parseFigure("1.234.567")).toEqual({ prefix: "", value: 1234567, decimals: 0, suffix: "" });
     expect(parseFigure("sin número")).toBeNull();
+    // Dos y tres dígitos antes del primer punto, y ceros decimales finales (ADV-0014-107).
+    expect(parseFigure("US$12.345")).toEqual({ prefix: "US$", value: 12345, decimals: 0, suffix: "" });
+    expect(parseFigure("$123.456 M")).toEqual({ prefix: "$", value: 123456, decimals: 0, suffix: " M" });
+    expect(parseFigure("4,50")).toEqual({ prefix: "", value: 4.5, decimals: 2, suffix: "" });
   });
 
   it("vuelve a escribir la cifra igual que el original", () => {
-    for (const text of ["US$3.658", "$1.548 M", "4 de 26", "$7,5 M", "100 %", "4.023", "0"]) {
+    for (const text of ["US$3.658", "$1.548 M", "4 de 26", "$7,5 M", "100 %", "4.023", "0", "US$12.345", "$123.456 M", "4,50"]) {
       const parts = parseFigure(text);
       expect(parts).not.toBeNull();
       if (parts) expect(formatFigure(parts, parts.value)).toBe(text);
@@ -63,7 +67,9 @@ describe("la cifra de cada capítulo sale de los datos", () => {
     expect(highlightFor("roadmap")).toMatchObject({ from: "15", to: "18 meses" });
     expect(highlightFor("mvp").from).toBe("4 de 26");
     expect(highlightFor("avance").from).toBe(REPO_FIGURES[0]?.value);
-    expect(highlightFor("que-es").label).toContain(`${NEVER.length} cosas`);
+    expect(highlightFor("que-es").from).toBe(String(NEVER.length));
+    expect(highlightFor("arquitectura").from).toBe(String(ARCH_NODES.length));
+    expect(highlightFor("construccion").from).toBe(String(LEVELS.length));
   });
 
   it("solo cuenta las capacidades que ninguna otra categoría cubre por completo", () => {
@@ -132,5 +138,50 @@ describe("documentos descargables", () => {
     ];
     expect(stampOf(files)).toMatchSnapshot();
     expect(stampOf([...files].reverse())).toBe(stampOf(files));
+  });
+});
+
+/** Fuentes del texto publicado, leídas como texto para buscar frases que no pueden volver. */
+const PUBLISHED = {
+  ...import.meta.glob("../../src/pages/index.astro", { query: "?raw", import: "default", eager: true }),
+  ...import.meta.glob("../../src/components/doc/DocBody.astro", { query: "?raw", import: "default", eager: true }),
+  ...import.meta.glob("../../src/data/*.ts", { query: "?raw", import: "default", eager: true }),
+  ...import.meta.glob("../../src/components/*.tsx", { query: "?raw", import: "default", eager: true }),
+} as Record<string, string>;
+
+describe("lo que el texto afirma coincide con la documentación", () => {
+  const text = (name: string) => {
+    const hit = Object.entries(PUBLISHED).find(([p]) => p.endsWith(name));
+    if (!hit) throw new Error(`falta ${name}`);
+    return hit[1];
+  };
+
+  it("no dice que la arquitectura tenga una sola dirección (ADV-0014-97)", () => {
+    // Hacia el equipo bajan el cierre del operador, la configuración y las actualizaciones, todo firmado (ADR-0010).
+    for (const [path, src] of Object.entries(PUBLISHED)) {
+      expect(src, path).not.toMatch(/sola dirección|ninguna orden vuelve|órdenes enviadas al camión/i);
+    }
+  });
+
+  it("el sitio y los documentos llevan la misma salvedad sobre lo que prueban los tests (ADV-0014-98)", () => {
+    expect(NEVER_NOTE).toContain("las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints");
+    expect(text("index.astro")).toContain("{NEVER_NOTE}");
+    expect(text("DocBody.astro")).toContain("{NEVER_NOTE}");
+  });
+
+  it("la cifra de Construcción cuenta los niveles que el sitio numera (ADV-0014-102)", () => {
+    const levels = text("index.astro").match(/<h3>Nivel \d+\. \{LEVELS\[\d+\]\}<\/h3>/g) ?? [];
+    expect(levels).toHaveLength(LEVELS.length);
+    expect(text("index.astro").match(/<h3>Nivel /g)).toHaveLength(LEVELS.length);
+  });
+
+
+  it("el tablero de puertos no promete que las reglas nunca cambien (ADV-0014-104)", () => {
+    expect(text("PortsSwap.tsx")).not.toMatch(/0 líneas de reglas/);
+  });
+
+  it("la lección del corte de energía dice que basta una evidencia (ADV-0014-100)", () => {
+    expect(text("SimDemo.tsx")).not.toMatch(/Dos evidencias/);
+    expect(text("SimDemo.tsx")).toContain("un corte de energía basta para escalar a alerta (R-005)");
   });
 });

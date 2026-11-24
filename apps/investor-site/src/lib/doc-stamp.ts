@@ -11,7 +11,7 @@ export interface SourceFile {
 }
 
 /** Archivos y carpetas que alimentan los documentos. */
-export const STAMP_PATHS = ["src/data", "src/lib/format.ts", "src/components/doc", "src/pages/documentos", "src/layouts/DocLayout.astro"] as const;
+export const STAMP_PATHS = ["src/data", "src/lib/format.ts", "src/components/doc", "src/pages/documentos", "src/layouts/DocLayout.astro", "scripts/build-pdfs.mjs"] as const;
 
 /** cyrb53 de un texto: 53 bits, en hexadecimal de 14 dígitos. */
 export function cyrb53(text: string, seed = 0): string {

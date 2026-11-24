@@ -11,12 +11,14 @@ import {
   COMPARISON,
   COMPARISON_COLUMNS,
   FLOW,
+  INBOUND_SIGNED,
   INSTALL,
   METHOD,
   MILESTONES,
   MODULES,
   MVPS,
   NEVER,
+  NEVER_NOTE,
   PHASES,
   PILLARS,
   PORTS,
@@ -67,7 +69,8 @@ const BOM_GROUPS = [
   { id: "energia", name: "Energía y protección eléctrica" },
 ] as const;
 
-const keys = highlights();
+// Los niveles de Construcción solo están en el sitio: el resumen no los cita (ADV-0014-102).
+const keys = highlights().filter((k) => k.section !== "construccion");
 const totals = projectTotals();
 const purchase = mvpPurchaseUsd();
 const bench = benchKitUsd();
@@ -94,8 +97,9 @@ const refs = (ids: readonly string[]) => (ids.length === 0 ? "supuesto" : ids.ma
     <h2>En una página</h2>
     <p>
       TruckBI Guardian es un equipo para camiones de carga que detecta incidentes y guarda su evidencia dentro del
-      vehículo. Decide en la cabina, sin depender de la nube, y avisa a un operador humano. Lo que pasa en el camión
-      queda registrado, haya señal o no.
+      vehículo. Está diseñado para decidir en la cabina, sin depender de la nube, y avisar a un operador humano (la
+      nube de prueba es la meta del Sprint 4 y la app del operador, del Sprint 7B). Lo que pasa en el camión queda
+      registrado, haya señal o no.
     </p>
     <div class="keys">
       {keys.map((k) => (
@@ -165,7 +169,7 @@ const refs = (ids: readonly string[]) => (ids.length === 0 ? "supuesto" : ids.ma
 {has("arquitectura") && (
   <section class="part">
     <h2>Arquitectura</h2>
-    <p>Cuatro piezas, y una sola dirección: las señales salen del camión, ninguna orden vuelve a él.</p>
+    <p>Cuatro piezas. Las señales salen del camión; hacia él solo bajan {INBOUND_SIGNED.join(", ")}. Nada de eso puede actuar sobre el vehículo.</p>
     <ol class="chain">
       {ARCH_NODES.map((n, i) => (
         <li>
@@ -174,7 +178,7 @@ const refs = (ids: readonly string[]) => (ids.length === 0 ? "supuesto" : ids.ma
         </li>
       ))}
     </ol>
-    <p>Ninguna flecha vuelve al vehículo. El código no contiene un puerto para enviarle órdenes al camión, y un test de arquitectura lo verifica en cada cambio.</p>
+    <p>Ninguna salida del equipo actúa sobre el vehículo. {NEVER_NOTE}</p>
     <h3>El recorrido de una señal</h3>
     <ol>{FLOW.map((f) => <li><strong>{f.t}.</strong> {f.s}</li>)}</ol>
     <h3>El mismo núcleo en las tres fases</h3>

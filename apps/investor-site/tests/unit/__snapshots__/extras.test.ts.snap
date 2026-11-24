@@ -63,8 +63,8 @@ exports[`texto publicado de los documentos y las cifras > coincide con la instan
   ],
   "highlights": [
     {
-      "from": "0",
-      "label": "órdenes enviadas al camión: hay 6 cosas que Guardian nunca hace, por diseño",
+      "from": "6",
+      "label": "cosas que Guardian nunca hace, por diseño: ninguna salida del equipo actúa sobre el vehículo",
       "section": "que-es",
     },
     {
@@ -78,8 +78,8 @@ exports[`texto publicado de los documentos y las cifras > coincide con la instan
       "section": "diferencia",
     },
     {
-      "from": "1",
-      "label": "sola dirección: las señales salen del camión y ninguna orden vuelve",
+      "from": "4",
+      "label": "piezas, y ninguna puede actuar sobre el motor, las puertas, el CAN ni el Teltonika",
       "section": "arquitectura",
     },
     {

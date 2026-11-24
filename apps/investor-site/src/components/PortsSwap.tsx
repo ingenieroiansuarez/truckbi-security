@@ -49,7 +49,7 @@ export default function PortsSwap() {
           </svg>
           <strong>Núcleo de decisión</strong>
           <span>Reloj, reducer de estados y reglas. Idéntico en las tres fases.</span>
-          <span className="ports-same data">0 líneas de reglas cambian</span>
+          <span className="ports-same data">Cambiar de adaptador no cambia ninguna regla</span>
         </div>
         <ul className="ports-col" aria-label="Puertos del núcleo, segunda mitad">
           {sides[1].map((p, i) => card(p, i + half, 1))}

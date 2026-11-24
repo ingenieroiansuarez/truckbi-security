@@ -4,7 +4,7 @@
  */
 
 import { formatCopMillions } from "../lib/format";
-import { BENEFITS, COMPARISON, NEVER, PHASES, REPO_FIGURES, type ComparisonRow, type KeyFigure } from "./content";
+import { ARCH_NODES, BENEFITS, COMPARISON, LEVELS, NEVER, PHASES, REPO_FIGURES, type ComparisonRow, type KeyFigure } from "./content";
 import { PHASES as COST_PHASES, mvpPurchaseUsd, projectTotals } from "./costs";
 
 export interface Highlight {
@@ -34,11 +34,11 @@ export function highlights(repoFigures: readonly KeyFigure[] = REPO_FIGURES): re
   const tests = repoFigures[0];
   if (!tests) throw new Error("Falta la cifra de tests del repositorio");
   return [
-    { section: "que-es", from: "0", label: `órdenes enviadas al camión: hay ${NEVER.length} cosas que Guardian nunca hace, por diseño` },
+    { section: "que-es", from: String(NEVER.length), label: "cosas que Guardian nunca hace, por diseño: ninguna salida del equipo actúa sobre el vehículo" },
     { section: "beneficios", from: String(BENEFITS.length), label: "actores de la operación ganan algo distinto" },
     { section: "diferencia", from: String(onlyGuardian()), label: `de las ${COMPARISON.length} capacidades comparadas no las cubre por completo ninguna otra categoría de producto` },
-    { section: "arquitectura", from: "1", label: "sola dirección: las señales salen del camión y ninguna orden vuelve" },
-    { section: "construccion", from: "6", label: "niveles, del software al tornillo" },
+    { section: "arquitectura", from: String(ARCH_NODES.length), label: "piezas, y ninguna puede actuar sobre el motor, las puertas, el CAN ni el Teltonika" },
+    { section: "construccion", from: String(LEVELS.length), label: "niveles, del software al tornillo" },
     { section: "presupuesto-hardware", from: usd(purchase.low), to: usd(purchase.high), label: "en hardware para lanzar el MVP, puesto en Colombia y sin IVA" },
     { section: "costos", from: formatCopMillions(totals.total.low), to: formatCopMillions(totals.total.high), label: "de pesos por los tres MVP con una firma contratada, antes de IVA" },
     { section: "roadmap", from: String(months.low), to: `${months.high} meses`, label: "para llegar al informe del piloto con un equipo contratado" },

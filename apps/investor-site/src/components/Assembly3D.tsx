@@ -113,7 +113,8 @@ export default function Assembly3D() {
   const [hover, setHover] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const reduced = usePrefersReducedMotion();
-  const [pagePaused, setPagePaused] = useState(false);
+  // Si la pausa de la página se pulsó antes de que cargara la escena, se respeta (ADV-0014-99, como ADV-0014-70).
+  const [pagePaused, setPagePaused] = useState(() => typeof document !== "undefined" && document.documentElement.hasAttribute("data-motion-paused"));
   useEffect(() => {
     const onMotion = (e: Event) => setPagePaused(Boolean((e as CustomEvent<{ paused: boolean }>).detail?.paused));
     window.addEventListener("guardian:hero-motion", onMotion);

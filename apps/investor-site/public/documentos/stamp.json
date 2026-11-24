@@ -1,10 +1,17 @@
 {
-  "stamp": "1334eca24e4c0c",
+  "stamp": "1d889a4989c129",
   "documents": [
     "dossier-completo",
     "resumen-ejecutivo",
     "presupuesto",
     "roadmap",
     "arquitectura-y-seguridad"
-  ]
+  ],
+  "pdfs": {
+    "dossier-completo": "13e71cd32210d7",
+    "resumen-ejecutivo": "1344861aafef0a",
+    "presupuesto": "1e089e13abaac1",
+    "roadmap": "0a11db4db714c8",
+    "arquitectura-y-seguridad": "06f07550cc9e04"
+  }
 }

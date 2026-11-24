@@ -130,7 +130,7 @@ const STORIES: readonly Story[] = [
   },
   {
     label: "Corte de energía sin conductor",
-    lesson: "Dos evidencias independientes, sin conductor, escalan a alerta. La pérdida de señal sola no cuenta.",
+    lesson: "Con el vehículo desatendido, un corte de energía basta para escalar a alerta (R-005). La pérdida de señal no suma.",
     steps: [
       { action: "cellular_lost", say: "Se pierde la señal celular: no cuenta como evidencia." },
       { action: "power_main_lost", say: "Cortan la energía principal y el equipo pasa a su batería de respaldo." },

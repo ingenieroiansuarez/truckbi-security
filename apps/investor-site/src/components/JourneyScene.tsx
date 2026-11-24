@@ -461,7 +461,7 @@ function Cabinet() {
   );
 }
 
-/** Datos del camión a la nube y al operador. Solo suben: ninguna orden vuelve al vehículo. */
+/** Datos del camión a la nube y al operador. La escena muestra lo que sube; nada de lo que baja actúa sobre el vehículo. */
 function Beams({ glow }: { glow: THREE.Texture }) {
   const fx = useContext(FxContext);
   const moving = useContext(MotionContext);

@@ -17,6 +17,9 @@ import {
   INSTALL,
   METHOD,
   NEVER,
+  NEVER_NOTE,
+  INBOUND_SIGNED,
+  LEVELS,
   PILLARS,
   COMPARISON,
   COMPARISON_COLUMNS,
@@ -177,7 +180,7 @@ const WIRING = [
 
         <div class="never">
           <h3>Lo que Guardian nunca hace</h3>
-          <p class="muted">Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.</p>
+          <p class="muted">{NEVER_NOTE}</p>
           <ul>
             {NEVER.map((n) => <li>{n}</li>)}
           </ul>
@@ -262,7 +265,7 @@ const WIRING = [
         <div class="section-head">
           <h2 id="arquitectura-title">Cómo está construido, a alto nivel</h2>
           <KeyFigure section="arquitectura" />
-          <p class="lede">Cuatro piezas, y una sola dirección: las señales salen del camión, ninguna orden vuelve a él.</p>
+          <p class="lede">Cuatro piezas. Las señales salen del camión; hacia él solo bajan {INBOUND_SIGNED.join(", ")}. Nada de eso puede actuar sobre el vehículo.</p>
         </div>
 
         <div class="arch">
@@ -330,7 +333,7 @@ const WIRING = [
 
         <div id="software" class="sub">
           <div class="sub-head">
-            <h3>Nivel 1. El software: el mismo núcleo en las tres fases</h3>
+            <h3>Nivel 1. {LEVELS[0]}</h3>
             <p class="muted">
               El núcleo de decisión solo habla con puertos. En simulación cada puerto tiene un adaptador simulado; en el
               banco y en el camión, uno físico. Pasar de fase es cambiar adaptadores, no reescribir las reglas.
@@ -341,7 +344,7 @@ const WIRING = [
 
         <div class="sub">
           <div class="sub-head">
-            <h3>Nivel 2. Módulos</h3>
+            <h3>Nivel 2. {LEVELS[1]}</h3>
             <p class="muted">Python 3.12 en el borde, FastAPI para la API local y la nube de prueba, React y TypeScript para el simulador, Kotlin para las dos apps Android.</p>
           </div>
           <details class="more">
@@ -363,7 +366,7 @@ const WIRING = [
 
         <div id="hardware" class="sub">
           <div class="sub-head">
-            <h3>Nivel 3. El hardware que se compra</h3>
+            <h3>Nivel 3. {LEVELS[2]}</h3>
             <p class="muted">
               Componentes comerciales, fáciles de conseguir y de reemplazar. Es una lista candidata: se aprueba con
               cotizaciones reales en el Sprint H0 y se valida en banco antes de llegar a un camión. Las ilustraciones son
@@ -393,7 +396,7 @@ const WIRING = [
 
         <figure class="sub wiring">
           <figcaption class="sub-head">
-            <h3>Nivel 4. Cómo se conecta</h3>
+            <h3>Nivel 4. {LEVELS[3]}</h3>
             <span class="muted">
               Esquema conceptual. Los pines y el cableado definitivos no se fijan hasta revisar la placa y la inspección
               del camión (H5). Ninguna señal del vehículo llega directa a un pin de 3,3 V.
@@ -448,7 +451,7 @@ const WIRING = [
 
         <div id="ensamblaje" class="sub">
           <div class="sub-head">
-            <h3>Nivel 5. El gabinete, capa por capa</h3>
+            <h3>Nivel 5. {LEVELS[4]}</h3>
             <p class="muted">
               El gabinete se arma en capas, de la base a la tapa. Gire el modelo, separe las capas y toque cada pieza para
               ubicarla. Es un esquema conceptual: la disposición física se fija después de la revisión eléctrica.
@@ -459,7 +462,7 @@ const WIRING = [
 
         <div class="install">
           <div class="install-map">
-            <h3>Nivel 6. Dónde va cada pieza en el camión</h3>
+            <h3>Nivel 6. {LEVELS[5]}</h3>
             <p class="muted">Ningún punto se fija antes de inspeccionar el Kenworth T880 en el Sprint H5.</p>
             <div class="truck-map">
               <svg viewBox="0 0 1000 330" role="img" aria-label="Silueta lateral de un tractocamión con remolque y los puntos de instalación propuestos">
