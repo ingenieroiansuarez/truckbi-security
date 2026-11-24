@@ -11,7 +11,8 @@
     "check": "astro check",
     "test": "vitest run --coverage",
     "e2e": "playwright test --trace off",
-    "mutation": "stryker run"
+    "mutation": "stryker run",
+    "docs:pdf": "astro build && node --experimental-strip-types scripts/build-pdfs.mjs"
   },
   "dependencies": {
     "@astrojs/react": "7.1.4",

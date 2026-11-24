@@ -1,0 +1,69 @@
+---
+/**
+ * Página imprimible de un documento. Es la fuente de los PDF (scripts/build-pdfs.mjs) y también se puede abrir en
+ * el navegador. Papel claro y tinta oscura: se imprime y se lee en pantalla sin gastar tinta en fondos.
+ */
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="es-CO">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · TruckBI Guardian</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,100..900;1,62..125,100..900&display=swap"
+    />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --paper: #ffffff;
+    --paper-2: #f3f4f9;
+    --rule: #d9dcea;
+    --ink: #151830;
+    --ink-2: #4a5070;
+    --accent: #3b45a3;
+    --accent-2: #8a5a1e;
+    --ok: #1f6b45;
+    color-scheme: light;
+  }
+  @page { size: A4; margin: 18mm 16mm 20mm; }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); }
+  body { margin: 0 auto; max-width: 52rem; padding: 2.5rem 1.25rem 4rem; color: var(--ink); background: var(--paper); font-family: "Archivo", "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @media print { body { padding: 0; max-width: none; } .screen-only { display: none; } }
+  h1, h2, h3 { font-stretch: 125%; line-height: 1.12; margin: 0 0 .5rem; letter-spacing: -0.01em; }
+  h1 { font-size: 26pt; font-weight: 800; }
+  h2 { font-size: 16pt; font-weight: 800; margin-top: 1.6rem; padding-top: .6rem; border-top: 2px solid var(--ink); break-after: avoid; }
+  h3 { font-size: 11.5pt; font-weight: 700; margin-top: 1.1rem; break-after: avoid; }
+  p { margin: 0 0 .6rem; max-width: 72ch; }
+  ul, ol { margin: 0 0 .8rem; padding-left: 1.2rem; }
+  li { margin-bottom: .2rem; }
+  table { width: 100%; border-collapse: collapse; margin: .4rem 0 1rem; font-size: 9pt; break-inside: auto; }
+  th, td { text-align: left; vertical-align: top; padding: .35rem .5rem; border-bottom: 1px solid var(--rule); }
+  thead th { background: var(--paper-2); font-weight: 700; }
+  tr { break-inside: avoid; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { color: var(--ink-2); }
+  .data { font-stretch: 75%; font-variant-numeric: tabular-nums; }
+  .part { break-before: page; }
+  .part:first-of-type { break-before: auto; }
+  a { color: var(--accent); }
+</style>

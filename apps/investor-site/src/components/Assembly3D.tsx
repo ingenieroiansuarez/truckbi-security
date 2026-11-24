@@ -1,8 +1,9 @@
-import { OrbitControls, RoundedBox } from "@react-three/drei";
+import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WebGLGuard, usePrefersReducedMotion } from "./webgl";
 import * as THREE from "three";
+import { BaseTray, Battery, DcDc, IoBoard, Lid, Modem, Pi5, Ssd } from "./asm-parts";
 
 /**
  * Vista explosionada del gabinete Guardian propuesto. Las capas siguen el orden de armado.
@@ -13,79 +14,59 @@ import * as THREE from "three";
 interface Layer {
   readonly name: string;
   readonly detail: string;
+  /** Huella y alto de la pieza, para apilarla y para el contorno de resaltado. */
   readonly size: [number, number, number];
-  readonly color: string;
-  readonly emissive?: string;
+  readonly model: (live: boolean) => ReactNode;
 }
 
 export const LAYERS: readonly Layer[] = [
-  {
-    name: "Base del gabinete",
-    detail: "Carcasa metálica con interruptor de tamper y entradas de arnés",
-    size: [4.4, 0.35, 3.0],
-    color: "#3a4a5e",
-  },
-  {
-    name: "Batería de respaldo y BMS",
-    detail: "Pensada para mantener el equipo con el camión apagado; la autonomía se mide en banco (F2-06)",
-    size: [3.2, 0.55, 1.6],
-    color: "#c49a6c",
-  },
-  {
-    name: "Fuente DC-DC automotriz",
-    detail: "Protección contra load dump y transitorios, fusibles",
-    size: [2.2, 0.4, 1.3],
-    color: "#5f6f82",
-  },
-  {
-    name: "Placa de E/S aislada + ESP32-S3",
-    detail: "Optoacopladores, antirrebote y supervisión de líneas",
-    size: [3.4, 0.14, 2.2],
-    color: "#1f6b62",
-    emissive: "#9ed0b1",
-  },
-  {
-    name: "Raspberry Pi 5 + RTC + elemento seguro",
-    detail: "El núcleo de decisión; las llaves irán en el elemento seguro, no en el disco",
-    size: [2.6, 0.18, 1.8],
-    color: "#2f7a52",
-    emissive: "#9ed0b1",
-  },
-  { name: "SSD de datos", detail: "Journal y clips (cifrado previsto en el Sprint 7)", size: [1.6, 0.16, 0.9], color: "#202a36" },
-  {
-    name: "Módem LTE y GNSS",
-    detail: "O datos del Teltonika, según su modelo",
-    size: [1.5, 0.16, 1.0],
-    color: "#4b5a6d",
-  },
-  {
-    name: "Tapa con sensor de apertura",
-    detail: "Abrirla genera un evento de tamper",
-    size: [4.4, 0.18, 3.0],
-    color: "#2b394b",
-  },
+  { name: "Base del gabinete", detail: "Carcasa metálica con interruptor de tamper y entradas de arnés", size: [4.6, 0.55, 3.0], model: () => <BaseTray /> },
+  { name: "Batería de respaldo y BMS", detail: "Pensada para mantener el equipo con el camión apagado; la autonomía se mide en banco (F2-06)", size: [3.4, 0.8, 1.6], model: () => <Battery /> },
+  { name: "Fuente DC-DC automotriz", detail: "Protección contra load dump y transitorios, fusibles", size: [3.0, 0.55, 1.4], model: () => <DcDc /> },
+  { name: "Placa de E/S aislada + ESP32-S3", detail: "Optoacopladores, antirrebote y supervisión de líneas", size: [3.4, 0.3, 2.2], model: (live) => <IoBoard live={live} /> },
+  { name: "Raspberry Pi 5 + RTC + elemento seguro", detail: "El núcleo de decisión; las llaves irán en el elemento seguro, no en el disco", size: [2.7, 0.45, 1.8], model: (live) => <Pi5 live={live} /> },
+  { name: "SSD de datos", detail: "Journal y clips (cifrado previsto en el Sprint 7)", size: [1.7, 0.12, 0.9], model: () => <Ssd /> },
+  { name: "Módem LTE y GNSS", detail: "O datos del Teltonika, según su modelo", size: [1.6, 1.3, 1.05], model: (live) => <Modem live={live} /> },
+  { name: "Tapa con sensor de apertura", detail: "Abrirla genera un evento de tamper", size: [4.4, 0.12, 3.0], model: () => <Lid /> },
 ];
 
 const GAP = 0.95;
 
-function Stack({ explode, focus, instant }: { explode: number; focus: number | null; instant: boolean }) {
-  const group = useRef<THREE.Group>(null);
-  const targets = useRef(LAYERS.map(() => 0));
+function Outline({ size }: { size: [number, number, number] }) {
+  const geo = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(size[0] + 0.2, size[1] + 0.2, size[2] + 0.2)), [size]);
+  return (
+    <lineSegments geometry={geo} position={[0, size[1] / 2, 0]}>
+      <lineBasicMaterial color="#a7b0f4" />
+    </lineSegments>
+  );
+}
+
+interface StackProps {
+  readonly explode: number;
+  readonly focus: number | null;
+  readonly instant: boolean;
+  readonly live: boolean;
+  readonly onHover: (i: number | null) => void;
+  readonly onPick: (i: number) => void;
+}
+
+function Stack({ explode, focus, instant, live, onHover, onPick }: StackProps) {
   const current = useRef(LAYERS.map(() => 0));
   const meshes = useRef<(THREE.Group | null)[]>([]);
 
+  // Cerrado, cada pieza se apoya sobre la anterior; al separar, sube en proporción a su orden de armado.
   let base = 0;
   const closed: number[] = LAYERS.map((l) => {
-    const y = base + l.size[1] / 2;
-    base += l.size[1] + 0.04;
+    const y = base;
+    base += l.size[1] * 0.55;
     return y;
   });
 
   useFrame((_, delta) => {
     LAYERS.forEach((_l, i) => {
-      targets.current[i] = (closed[i] ?? 0) + explode * i * GAP;
+      const target = (closed[i] ?? 0) + explode * i * GAP;
       const c = current.current[i] ?? 0;
-      const next = c + ((targets.current[i] ?? 0) - c) * (instant ? 1 : Math.min(1, delta * 6));
+      const next = c + (target - c) * (instant ? 1 : Math.min(1, delta * 6));
       current.current[i] = next;
       const m = meshes.current[i];
       if (m) m.position.y = next;
@@ -93,30 +74,35 @@ function Stack({ explode, focus, instant }: { explode: number; focus: number | n
   });
 
   return (
-    <group ref={group} position={[0, -2.6, 0]}>
-      {LAYERS.map((l, i) => {
-        const active = focus === i;
-        return (
-          <group
-            key={l.name}
-            ref={(el) => {
-              meshes.current[i] = el;
-            }}
-          >
-            <RoundedBox args={l.size} radius={Math.min(0.06, l.size[1] / 2.5)} smoothness={3} castShadow>
-              <meshStandardMaterial
-                color={l.color}
-                metalness={0.45}
-                roughness={0.45}
-                emissive={active ? "#a7b0f4" : (l.emissive ?? "#000000")}
-                emissiveIntensity={active ? 0.55 : l.emissive ? 0.12 : 0}
-                transparent={i === LAYERS.length - 1}
-                opacity={i === LAYERS.length - 1 ? 0.85 : 1}
-              />
-            </RoundedBox>
-          </group>
-        );
-      })}
+    <group position={[0, -3, 0]}>
+      {LAYERS.map((l, i) => (
+        <group
+          key={l.name}
+          ref={(el) => {
+            meshes.current[i] = el;
+          }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            onHover(i);
+          }}
+          onPointerOut={() => onHover(null)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPick(i);
+          }}
+        >
+          {l.model(live)}
+          {focus === i && <Outline size={l.size} />}
+          {explode > 0.35 && (
+            <Html position={[l.size[0] / 2 + 0.45, l.size[1] / 2, 0]} center zIndexRange={[5, 0]}>
+              <span className="asm-tag" data-on={focus === i} aria-hidden="true">
+                {i + 1}
+                {focus === i && <span className="asm-tag-name">{l.name}</span>}
+              </span>
+            </Html>
+          )}
+        </group>
+      ))}
     </group>
   );
 }
@@ -127,12 +113,28 @@ export default function Assembly3D() {
   const [hover, setHover] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const reduced = usePrefersReducedMotion();
-  const rotating = !reduced && !paused;
+  const [pagePaused, setPagePaused] = useState(false);
+  useEffect(() => {
+    const onMotion = (e: Event) => setPagePaused(Boolean((e as CustomEvent<{ paused: boolean }>).detail?.paused));
+    window.addEventListener("guardian:hero-motion", onMotion);
+    return () => window.removeEventListener("guardian:hero-motion", onMotion);
+  }, []);
+  const rotating = !reduced && !paused && !pagePaused;
   const focus = hover ?? selected;
+  // Fuera de pantalla la escena no dibuja: libera la GPU para la escena de fondo y el resto de la página.
+  const stage = useRef<HTMLDivElement>(null);
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || !("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver(([e]) => setOnScreen(Boolean(e?.isIntersecting)), { rootMargin: "120px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   return (
     <div className="asm">
-      <div className="asm-stage">
+      <div className="asm-stage" ref={stage}>
         <WebGLGuard
           fallback={
             <p className="asm-fallback">
@@ -141,17 +143,17 @@ export default function Assembly3D() {
           }
         >
           <Canvas
-            shadows
+            frameloop={onScreen ? "always" : "never"}
             dpr={[1, 1.75]}
-            camera={{ position: [7.5, 5.5, 8.5], fov: 38 }}
+            camera={{ position: [6.8, 5.4, 7.8], fov: 40 }}
             role="img"
-            aria-label="Vista 3D del gabinete Guardian; arrastre para girar"
+            aria-label="Vista 3D del gabinete Guardian con sus ocho piezas; arrastre para girar"
           >
             <color attach="background" args={["#10131c"]} />
             <hemisphereLight args={["#9aa6d6", "#0b0e15", 0.9]} />
-            <directionalLight position={[6, 10, 6]} intensity={1.6} castShadow />
+            <directionalLight position={[6, 10, 6]} intensity={1.8} />
             <pointLight position={[-6, 3, -4]} intensity={30} color="#a7b0f4" distance={20} />
-            <Stack explode={explode} focus={focus} instant={reduced} />
+            <Stack explode={explode} focus={focus} instant={reduced} live={rotating} onHover={setHover} onPick={(i) => setSelected(selected === i ? null : i)} />
             <OrbitControls
               enablePan={false}
               enableZoom={false}
@@ -217,6 +219,9 @@ export default function Assembly3D() {
         .asm-list strong { display: block; font-weight: 650; }
         .asm-list .muted { display: block; font-size: var(--step--1); line-height: 1.45; }
         .asm-n { color: var(--marking); font-size: var(--step-1); line-height: 1.2; }
+        .asm-tag { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .5rem; border-radius: 999px; background: var(--night-86); border: 1px solid var(--asphalt-line); color: var(--marking); font-size: .75rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+        .asm-tag[data-on="true"] { border-color: var(--marking); color: var(--fog); }
+        .asm-tag-name { font-weight: 600; }
       `}</style>
     </div>
   );

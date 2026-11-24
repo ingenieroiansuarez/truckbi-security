@@ -6,9 +6,18 @@ import PortsSwap from "../components/PortsSwap.tsx";
 import Assembly3D from "../components/Assembly3D.tsx";
 import CostExplorer from "../components/CostExplorer.tsx";
 import HardwareArt from "../components/HardwareArt.astro";
+import KeyFigure from "../components/KeyFigure.astro";
+import { DOCUMENTS, pdfPath, printPath } from "../data/documents";
 import {
+  ARCH_LINKS,
+  ARCH_NODES,
   BENEFITS,
   BOM,
+  FLOW,
+  INSTALL,
+  METHOD,
+  NEVER,
+  PILLARS,
   COMPARISON,
   COMPARISON_COLUMNS,
   MILESTONES,
@@ -21,6 +30,8 @@ import {
 import {
   AUTOMOTIVE_ADDONS,
   BENCH_KIT,
+  COST_ASSUMPTIONS,
+  COST_EXCLUSIONS,
   DEFAULT_COP_PER_USD,
   IMPORT_FACTOR,
   MVP_PURCHASE,
@@ -67,17 +78,9 @@ const CHAPTERS = [
   ["roadmap", "Roadmap"],
   ["mvp", "MVP"],
   ["avance", "Avance"],
+  ["documentos", "Documentos"],
 ] as const;
 
-const FLOW = [
-  { t: "Sensores", s: "Puertas, pánico, tamper, energía, GNSS, cámara" },
-  { t: "Evento normalizado", s: "Mismo contrato en simulación y hardware" },
-  { t: "Journal local", s: "SQLite WAL, sobrevive a cortes" },
-  { t: "Reglas", s: "Reducer determinista y explicable" },
-  { t: "Incidente y evidencia", s: "Clip de video y traza de causalidad" },
-  { t: "Outbox", s: "Diseñado para esperar la red el tiempo que haga falta (Sprint 4)" },
-  { t: "Nube y operador", s: "Diseñada para recibir una sola vez cada evento" },
-];
 
 const SPOTS = [
   { id: "door", name: "Sensores de puerta", note: "Dos, supervisados con resistencia de fin de línea. Cuáles puertas, se define en la inspección.", x: 72.5, y: 60 },
@@ -90,14 +93,6 @@ const SPOTS = [
   { id: "pwr", name: "Punto de energía", note: "Aprobado por un técnico tras medir el sistema eléctrico del camión.", x: 83, y: 73 },
 ];
 
-const INSTALL = [
-  { t: "Inspección del camión", s: "Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de cabina (H5)." },
-  { t: "Diseño de arnés y protecciones", s: "DC-DC automotriz, fusibles y protección contra transitorios (C0)." },
-  { t: "Ensayo en banco", s: "Instalación y desinstalación probadas con el arnés real antes de tocar un camión." },
-  { t: "Instalación por técnico calificado", s: "Primero un camión. Checklist posinstalación y simulacros pactados con el conductor." },
-  { t: "Modo sombra", s: "Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas alarmas." },
-  { t: "Alertas activas", s: "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos." },
-];
 
 /** Esquema de conexiones: nodo, posición y enlace con el computador de borde. Conceptual; los pines se fijan en H5. */
 const WIRING = [
@@ -162,6 +157,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="que-es-title">Qué es: una caja negra de seguridad para la carga pesada</h2>
+          <KeyFigure section="que-es" />
           <p class="lede">
             Un camión de carga pasa horas en carreteras con cobertura irregular. Cuando algo ocurre, la flota necesita
             saber qué pasó, en qué orden y con qué prueba. Guardian es un equipo que va en la cabina: convierte cada señal
@@ -171,30 +167,19 @@ const WIRING = [
         </div>
 
         <div class="pillars">
-          <article>
-            <h3>Detecta</h3>
-            <p>Puertas, pánico, tamper, energía, señal celular y GNSS alimentan cuatro máquinas de estado independientes: seguridad, conectividad, energía y salud del equipo.</p>
-          </article>
-          <article>
-            <h3>Documenta</h3>
-            <p>Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado).</p>
-          </article>
-          <article>
-            <h3>Reporta</h3>
-            <p>Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso.</p>
-          </article>
+          {PILLARS.map((p) => (
+            <article>
+              <h3>{p.title}</h3>
+              <p>{p.text}</p>
+            </article>
+          ))}
         </div>
 
         <div class="never">
           <h3>Lo que Guardian nunca hace</h3>
           <p class="muted">Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.</p>
           <ul>
-            <li>No corta el motor ni inhibe el arranque.</li>
-            <li>No bloquea puertas ni impide la salida de nadie.</li>
-            <li>No escribe en el bus CAN ni envía órdenes al Teltonika.</li>
-            <li>No interfiere señales de radio.</li>
-            <li>No llama robo a una pérdida de señal: solo la registra como conectividad degradada.</li>
-            <li>No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.</li>
+            {NEVER.map((n) => <li>{n}</li>)}
           </ul>
         </div>
       </div>
@@ -204,6 +189,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="beneficios-title">Qué beneficios trae</h2>
+          <KeyFigure section="beneficios" />
           <p class="lede">
             Cada actor de la operación gana algo distinto. Son metas de diseño: el piloto en camiones es el que las mide.
           </p>
@@ -224,6 +210,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="diferencia-title">Por qué somos diferentes</h2>
+          <KeyFigure section="diferencia" />
           <p class="lede">
             Las flotas ya usan rastreadores, inmovilizadores y cámaras. Guardian no los reemplaza: une sus señales en
             incidentes con prueba, decide dentro del camión y se niega a actuar sobre el vehículo.
@@ -274,33 +261,21 @@ const WIRING = [
         <div class="arch-pin">
         <div class="section-head">
           <h2 id="arquitectura-title">Cómo está construido, a alto nivel</h2>
+          <KeyFigure section="arquitectura" />
           <p class="lede">Cuatro piezas, y una sola dirección: las señales salen del camión, ninguna orden vuelve a él.</p>
         </div>
 
         <div class="arch">
-          <div class="arch-node">
-            <span class="arch-k">El camión</span>
-            <strong>Sensores, cámara y Teltonika</strong>
-            <p>Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite.</p>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span>eventos</span></div>
-          <div class="arch-node arch-core">
-            <span class="arch-k">Guardian en cabina</span>
-            <strong>Decide y guarda</strong>
-            <p>Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red.</p>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span>incidentes, cuando hay red</span></div>
-          <div class="arch-node">
-            <span class="arch-k">Nube</span>
-            <strong>Diseñada para recibir una sola vez</strong>
-            <p>Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API.</p>
-          </div>
-          <div class="arch-link" aria-hidden="true"><span>aviso</span></div>
-          <div class="arch-node">
-            <span class="arch-k">Operador humano</span>
-            <strong>Decide y escala</strong>
-            <p>Desde la app Android del operador, que se construye en el Sprint 7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.</p>
-          </div>
+          {ARCH_NODES.map((n, i) => (
+            <>
+              {i > 0 && <div class="arch-link" aria-hidden="true"><span>{ARCH_LINKS[i - 1]}</span></div>}
+              <div class={i === 1 ? "arch-node arch-core" : "arch-node"}>
+                <span class="arch-k">{n.kicker}</span>
+                <strong>{n.title}</strong>
+                <p>{n.text}</p>
+              </div>
+            </>
+          ))}
         </div>
         <p class="arch-none">
           <span class="arch-x" aria-hidden="true"></span>
@@ -346,6 +321,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="construccion-title">Cómo está construido, nivel por nivel</h2>
+          <KeyFigure section="construccion" />
           <p class="lede">
             Del software al tornillo: el núcleo y sus puertos, los módulos, las piezas que se compran, cómo se conectan,
             cómo se arma el gabinete y dónde va cada cosa en el camión.
@@ -368,6 +344,8 @@ const WIRING = [
             <h3>Nivel 2. Módulos</h3>
             <p class="muted">Python 3.12 en el borde, FastAPI para la API local y la nube de prueba, React y TypeScript para el simulador, Kotlin para las dos apps Android.</p>
           </div>
+          <details class="more">
+            <summary>Ver los {MODULES.length} módulos y su estado</summary>
           <ul class="modules">
             {MODULES.map((m) => (
               <li data-status={m.status}>
@@ -380,6 +358,7 @@ const WIRING = [
               </li>
             ))}
           </ul>
+          </details>
         </div>
 
         <div id="hardware" class="sub">
@@ -541,10 +520,7 @@ const WIRING = [
             <p class="muted">La metodología es parte del producto: un error aquí puede afectar a un conductor.</p>
           </div>
           <ul class="method-list">
-            <li><strong>Cada línea tiene test.</strong> 100 % de líneas y ramas en el núcleo, más mutation testing.</li>
-            <li><strong>El autor nunca se revisa a sí mismo.</strong> Revisores adversariales independientes intentan romper cada cambio y sus hallazgos quedan publicados en el repo.</li>
-            <li><strong>Seguridad y carga en cada sprint.</strong> Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con umbrales que no se pueden relajar.</li>
-            <li><strong>Todo por pull request.</strong> Cada decisión de arquitectura tiene su ADR y cada sprint su informe.</li>
+            {METHOD.map((m) => <li><strong>{m.title}</strong> {m.text}</li>)}
           </ul>
         </div>
       </div>
@@ -554,6 +530,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="presupuesto-hardware-title">Presupuesto del hardware para un MVP funcional</h2>
+          <KeyFigure section="presupuesto-hardware" />
           <p class="lede">
             Lo que hay que comprar para tener un equipo funcionando en banco y otro instalado en el primer camión. Precios
             de lista públicos en dólares, puestos en Colombia con {pct(IMPORT_FACTOR.low)} a {pct(IMPORT_FACTOR.high)} de
@@ -583,6 +560,8 @@ const WIRING = [
             <h3>Una unidad, pieza por pieza</h3>
             <p class="muted">Cada fila sin fuente es un supuesto del autor; las fuentes están en el presupuesto global.</p>
           </div>
+          <details class="more">
+            <summary>Ver las {BENCH_KIT.length + AUTOMOTIVE_ADDONS.length} piezas con su precio</summary>
           <div class="scroll-x" tabindex="0" role="region" aria-label="Tabla de precios por componente">
             <table class="unit-table">
               <thead>
@@ -610,6 +589,7 @@ const WIRING = [
               </tbody>
             </table>
           </div>
+          </details>
         </div>
         <p class="note">
           El objetivo de costo por unidad es USD 350 a 700, sin instalación ni certificación. La estimación de esta página
@@ -622,6 +602,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="costos-title">Presupuesto global, como lo cotizaría una empresa de mecatrónica</h2>
+          <KeyFigure section="costos" />
           <p class="lede">
             Estimación paramétrica de ejecutar los tres MVP contratando a una empresa de ingeniería mecatrónica en
             Colombia, con el mismo alcance y la misma exigencia de pruebas. No es una cotización: es un rango para
@@ -629,38 +610,17 @@ const WIRING = [
           </p>
         </div>
         <CostExplorer client:visible />
-        <div class="assume">
+        <details class="more assume">
+          <summary>Ver los supuestos y lo que no incluye</summary>
           <h3>Supuestos</h3>
           <ul>
-            <li>
-              Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de
-              margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre de
-              2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90 por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que publica Sourcefit (USD 40 a 70).
-            </li>
-            <li>Escenario bajo: menos meses, salario bajo y margen bajo. Escenario alto: más meses, salario alto y margen alto.</li>
-            <li>
-              El MVP 1 incluye una persona de desarrollo Android para las apps del operador y del conductor. Su banda
-              salarial es un supuesto: la misma de frontend.
-            </li>
-            <li>
-              Duración pensada para un equipo contratado de este tamaño: 5 a 6 meses de software, 4 a 5 de banco y 6 a 7 de
-              piloto con 5 camiones durante 60 a 90 días.
-            </li>
-            <li>
-              Hardware con precios de lista públicos de la BOM candidata (Raspberry Pi 5, cámara, módem LTE con GNSS), más
-              15 a 35 % de envío y aranceles. Los componentes sin precio consultado están marcados como supuesto. La BOM real
-              se cotiza en el Sprint H0 (U-04).
-            </li>
-            <li>Compras en el exterior en dólares, a 3.500 COP por USD (TRM del 24 de noviembre de 2026: 3.505,92), editable arriba.</li>
+            {COST_ASSUMPTIONS.map((t) => <li>{t}</li>)}
           </ul>
           <h3>No incluye</h3>
           <ul>
-            <li>IVA del 19 % sobre servicios.</li>
-            <li>La integración con TruckBI, que depende de auditar su repositorio y su API.</li>
-            <li>Certificación automotriz y escala más allá de 5 camiones.</li>
-            <li>La operación del monitoreo 24/7 durante el piloto.</li>
+            {COST_EXCLUSIONS.map((t) => <li>{t}</li>)}
           </ul>
-        </div>
+        </details>
       </div>
     </section>
 
@@ -668,6 +628,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="roadmap-title">Roadmap del proyecto completo</h2>
+          <KeyFigure section="roadmap" />
           <p class="lede">
             Tres MVP en secuencia y, solo si el piloto lo justifica, tres etapas de escala. No se pasa al siguiente MVP
             sin cumplir todos los criterios de salida medibles del actual.
@@ -677,8 +638,16 @@ const WIRING = [
           {MVPS.map((m) => {
             const cost = COST_PHASES[m.phase - 1];
             const months = cost ? cost.months : [0, 0];
+            const sprints = PHASES[m.phase - 1]?.sprints ?? [];
+            const active = sprints.findIndex((s) => s.status === "active");
             return (
               <li style={`flex-grow: ${months[1]}`} data-phase={m.phase}>
+                {active >= 0 && (
+                  <span class="today" style={`--at: ${((active + 0.5) / sprints.length) * 100}%`}>
+                    <span class="today-dot" aria-hidden="true"></span>
+                    <span class="data">Hoy: Sprint {sprints[active]?.id}</span>
+                  </span>
+                )}
                 <strong>{m.id}</strong>
                 <span>{m.name}</span>
                 <span class="muted data">{months[0]} a {months[1]} meses</span>
@@ -716,6 +685,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="mvp-title">Roadmap del MVP</h2>
+          <KeyFigure section="mvp" />
           <p class="lede">
             MVP 1 es software, interfaces y apps, todo en simulación. MVP 2 lleva ese mismo software al hardware en un
             banco de laboratorio. MVP 3 lo prueba en camiones reales. Cada sprint dura de 1 a 2 semanas.
@@ -745,6 +715,8 @@ const WIRING = [
                 <div class="phase-progress" role="img" aria-label={`${done} de ${p.sprints.length} sprints terminados`}>
                   {p.sprints.map((s) => <span data-status={s.status} title={`${s.id}: ${s.name}`}></span>)}
                 </div>
+                <details class="more">
+                  <summary>Ver los {p.sprints.length} sprints y cómo se sale del {m.id}</summary>
                 <ol class="sprints">
                   {p.sprints.map((s) => (
                     <li data-status={s.status}>
@@ -760,6 +732,7 @@ const WIRING = [
                     {p.exit.map((e) => <li>{e}</li>)}
                   </ul>
                 </div>
+                </details>
               </li>
             );
           })}
@@ -771,6 +744,7 @@ const WIRING = [
       <div class="wrap">
         <div class="section-head">
           <h2 id="avance-title">Desarrollo actual</h2>
+          <KeyFigure section="avance" />
           <p class="lede">
             Cuatro sprints fusionados en una semana de trabajo, cada uno revisado por agentes adversariales y
             verificadores independientes antes de entrar a la rama principal.
@@ -793,6 +767,34 @@ const WIRING = [
             </li>
           ))}
         </ol>
+      </div>
+    </section>
+    <section id="documentos" class="section" aria-labelledby="documentos-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="documentos-title">Documentos para descargar</h2>
+          <p class="lede">
+            Lo mismo de esta página, en PDF y con las mismas cifras. El dossier lo trae todo; los demás sirven para
+            enviar solo la parte que alguien necesita.
+          </p>
+        </div>
+        <ul class="docs">
+          {DOCUMENTS.map((d, i) => (
+            <li data-main={i === 0 ? "" : undefined}>
+              <svg class="doc-ico" viewBox="0 0 40 48" aria-hidden="true">
+                <path d="M4 2h22l10 10v34H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+                <path d="M26 2v10h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+                <path d="M10 22h20M10 28h20M10 34h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+              </svg>
+              <strong>{d.title}</strong>
+              <span class="muted">{d.forWhom}</span>
+              <span class="doc-actions">
+                <a class={i === 0 ? "btn btn-primary" : "btn"} href={pdfPath(d)} download>Descargar PDF<span class="sr-only">: {d.title}</span></a>
+                <a class="doc-view" href={printPath(d)}>Ver en el navegador<span class="sr-only">: {d.title}</span></a>
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   </main>
@@ -819,6 +821,7 @@ const WIRING = [
   </footer>
 
   <script>
+    import { figureAt, formatFigure, parseFigure } from "../lib/figures";
     // Puntos de instalación: elegir una descripción resalta su punto en el camión; pasar el puntero por un
     // punto resalta su descripción. Los puntos son solo visuales: la lista es el control accesible.
     const map = document.querySelector(".install-map");
@@ -920,6 +923,33 @@ const WIRING = [
     // Movimiento reducido: congelar las animaciones SVG del flujo.
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       document.querySelectorAll<SVGSVGElement>(".flow-svg").forEach((svg) => svg.pauseAnimations());
+    }
+    // Cifras de cada capítulo: cuentan desde cero la primera vez que entran en pantalla. El HTML ya trae la cifra
+    // final; con movimiento reducido, con la animación en pausa o sin IntersectionObserver no se toca.
+    const counters = Array.from(document.querySelectorAll<HTMLElement>("[data-count]"));
+    if (!calm && "IntersectionObserver" in window) {
+      const run = (el: HTMLElement) => {
+        const parts = parseFigure(el.textContent ?? "");
+        if (!parts || document.documentElement.hasAttribute("data-motion-paused")) return;
+        const start = performance.now();
+        const frame = (now: number) => {
+          const t = (now - start) / 1400;
+          el.textContent = figureAt(parts, document.documentElement.hasAttribute("data-motion-paused") ? 1 : t);
+          if (t < 1 && el.textContent !== formatFigure(parts, parts.value)) requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      };
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (!e.isIntersecting) continue;
+            io.unobserve(e.target);
+            run(e.target as HTMLElement);
+          }
+        },
+        { threshold: 0.6 },
+      );
+      counters.forEach((el) => io.observe(el));
     }
   </script>
 
@@ -1228,6 +1258,12 @@ const WIRING = [
         .pillars article, .benefits li, .bom-group, .phase, .figures > div, .timeline li, .scale li, .hw-grid li, .milestones li, .modules li, .buy-lines li {
           animation-name: panel-in; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); animation-range: entry 0% entry 75%;
         }
+        /* Roadmap: cada MVP se llena en orden mientras el visitante baja. */
+        .timeline li::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 4px; background: linear-gradient(90deg, var(--marking), var(--secure)); transform-origin: left; animation-name: fill-in; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(); }
+        .timeline li:nth-child(1)::before { animation-range: entry 60% cover 40%; }
+        .timeline li:nth-child(2)::before { animation-range: cover 40% cover 52%; }
+        .timeline li:nth-child(3)::before { animation-range: cover 52% cover 64%; }
+        @keyframes fill-in { from { scale: 0 1; } to { scale: 1 1; } }
         @keyframes panel-in { from { translate: 0 44px; scale: .96; } to { translate: 0 0; scale: 1; } }
         /* Capítulo fijado: la arquitectura se queda quieta mientras sus cuatro piezas se encienden en orden. */
         @media (min-width: 1000px) {
@@ -1247,5 +1283,40 @@ const WIRING = [
         }
       }
     }
+    /* Detalle plegable: el resumen se lee primero, el detalle se abre al tocarlo. */
+    :global(:root) { interpolate-size: allow-keywords; }
+    details.more { margin-top: 1rem; }
+    details.more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; padding: .55rem 1.1rem; border-radius: 999px; border: 1px solid var(--asphalt-line); background: var(--asphalt-raised); color: var(--fog); font-weight: 600; transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out); }
+    details.more > summary::-webkit-details-marker { display: none; }
+    details.more > summary::after { content: ""; width: .55rem; height: .55rem; border-right: 2px solid var(--marking); border-bottom: 2px solid var(--marking); rotate: 45deg; translate: 0 -2px; transition: rotate var(--dur-short) var(--ease-out); }
+    details.more[open] > summary::after { rotate: 225deg; translate: 0 2px; }
+    details.more > summary:hover { border-color: var(--marking); background: var(--asphalt-high); }
+    details.more::details-content { block-size: 0; overflow-y: clip; transition: block-size 420ms var(--ease-expo), content-visibility 420ms allow-discrete; }
+    details.more[open]::details-content { block-size: auto; }
+    details.more[open] > summary { margin-bottom: 1rem; }
+    @media (prefers-reduced-motion: reduce) { details.more::details-content { transition: none; } }
+
+    /* Roadmap: dónde va el proyecto hoy. */
+    .timeline li { position: relative; }
+    .today { position: absolute; left: var(--at); top: -2.1rem; translate: -50% 0; display: grid; justify-items: center; gap: .2rem; color: var(--marking); white-space: nowrap; font-size: var(--step--1); }
+    .today-dot { order: 2; width: 12px; height: 12px; border-radius: 50%; background: var(--marking); box-shadow: 0 0 0 4px var(--tint-4); }
+    .timeline { margin-top: 2.4rem; }
+    @media (prefers-reduced-motion: no-preference) {
+      .today-dot { animation: today 1.8s var(--ease-out) infinite; }
+      @keyframes today { 0% { box-shadow: 0 0 0 0 var(--tint-5); } 100% { box-shadow: 0 0 0 14px var(--night-0); } }
+      :global(html[data-motion-paused]) .today-dot { animation-play-state: paused; }
+    }
+    @media (max-width: 640px) { .today { left: auto; right: 1rem; top: 1rem; translate: none; } .timeline { margin-top: 1rem; } }
+
+    /* Documentos. */
+    .docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+    .docs li { position: relative; display: grid; gap: .5rem; align-content: start; padding: 1.4rem; border-radius: var(--radius-l); background: var(--glass-solid); box-shadow: var(--glass-edge), var(--shadow-panel); }
+    .docs li[data-main] { grid-column: 1 / -1; grid-template-columns: auto 1fr; column-gap: 1.25rem; }
+    .docs li[data-main] .doc-ico { grid-row: span 3; width: 3.2rem; }
+    .docs li[data-main] strong { font-size: var(--step-2); font-stretch: 125%; }
+    .doc-ico { width: 2.2rem; color: var(--marking); }
+    .docs strong { font-size: var(--step-1); }
+    .doc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .4rem; }
+    .doc-view { color: var(--marking); min-height: 44px; display: inline-flex; align-items: center; }
   </style>
 </Base>

@@ -1,0 +1,15 @@
+---
+import DocLayout from "../../layouts/DocLayout.astro";
+import DocBody from "../../components/doc/DocBody.astro";
+import { DOCUMENTS, type SiteDocument } from "../../data/documents";
+
+export function getStaticPaths() {
+  return DOCUMENTS.map((doc) => ({ params: { slug: doc.slug }, props: { doc } }));
+}
+
+const { doc } = Astro.props as { doc: SiteDocument };
+---
+
+<DocLayout title={doc.title} description={doc.forWhom}>
+  <DocBody doc={doc} />
+</DocLayout>

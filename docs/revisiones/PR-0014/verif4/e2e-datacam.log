@@ -1,0 +1,5 @@
+
+  ✓  2 [escritorio] › v4/own/verif4-0014.spec.ts:61:1 › ADV-0014-89: la cámara se publica y cambia cuando hay movimiento (data-cam no es constante) (4.2s)
+  ✓  1 [movil] › v4/own/verif4-0014.spec.ts:61:1 › ADV-0014-89: la cámara se publica y cambia cuando hay movimiento (data-cam no es constante) (4.5s)
+
+  2 passed (5.4s)

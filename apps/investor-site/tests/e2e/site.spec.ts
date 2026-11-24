@@ -14,7 +14,7 @@ async function hydrated(page: Page, sectionId: string) {
   return section;
 }
 
-test("muestra las diez secciones pedidas, en orden", async ({ page }) => {
+test("muestra las secciones pedidas, en orden", async ({ page }) => {
   for (const id of SECTIONS) {
     await expect(page.locator(`section#${id} h2`)).toBeVisible();
   }
@@ -72,9 +72,10 @@ test("pánico: el conductor no cierra y sin señal el operador tampoco", async (
 
 test("los adaptadores cambian de simulado a físico", async ({ page }) => {
   const arch = await hydrated(page, "software");
-  await expect(arch.getByRole("cell", { name: "Fuente simulada por escenario" })).toBeVisible();
+  await expect(arch.getByText("Fuente simulada por escenario", { exact: true })).toBeVisible();
   await arch.getByRole("button", { name: "Fase 2 y 3: hardware real" }).click();
-  await expect(arch.getByRole("cell", { name: "ESP32-S3 por serial autenticado" })).toBeVisible();
+  await expect(arch.getByText("ESP32-S3 por serial autenticado", { exact: true })).toBeVisible();
+  await expect(arch.getByText("Fuente simulada por escenario", { exact: true })).toHaveCount(0);
 });
 
 test("costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida", async ({ page }) => {
@@ -144,7 +145,10 @@ test("hardware: una ilustración por pieza y el presupuesto de compra del MVP", 
   const buy = page.getByTestId("mvp-purchase");
   await expect(buy).toContainText("Total para lanzar el MVP");
   await expect(buy).toContainText("US$3.658 a US$9.652");
+  // La tabla pieza por pieza está plegada: se abre como lo haría un visitante.
+  await page.locator("#presupuesto-hardware summary", { hasText: "piezas con su precio" }).click();
   const table = page.locator("#presupuesto-hardware table");
+  await expect(table).toBeVisible();
   await expect(table.getByRole("row", { name: /Raspberry Pi 5/ })).toContainText("Precio consultado");
   await expect(table.getByRole("row", { name: /Placa ESP32-S3/ })).toContainText("Supuesto");
   // V-0014-02: el DC-DC solo tiene el piso consultado.
@@ -156,6 +160,75 @@ test("el MVP 1 incluye las dos apps Android y la del conductor no cierra inciden
   const mvp = page.locator("#mvp");
   await expect(mvp.getByRole("heading", { name: "MVP 1: Software, interfaces y apps" })).toBeVisible();
   await expect(mvp).toContainText("App Android del operador");
-  await expect(mvp).toContainText("App Android del conductor: identidad y pánico, sin poder cerrar incidentes");
+  await expect(mvp).toContainText("App Android del conductor: identidad y pánico por enlace local al camión, sin poder cerrar incidentes (ADR-0019)");
   await expect(page.locator("#avance")).toContainText("PR #13");
+});
+
+test("cada capítulo abre con su cifra, que termina en el valor real", async ({ page }) => {
+  const costos = page.getByTestId("key-costos");
+  await costos.scrollIntoViewIfNeeded();
+  await expect(costos.locator(".key-v")).toHaveText("$1.548 M a $3.858 M", { timeout: 10_000 });
+  await expect(costos.locator(".sr-only")).toHaveText(/^\$1\.548 M a \$3\.858 M de pesos/);
+  const hw = page.getByTestId("key-presupuesto-hardware");
+  await hw.scrollIntoViewIfNeeded();
+  await expect(hw.locator(".key-v")).toHaveText("US$3.658 a US$9.652", { timeout: 10_000 });
+  await expect(page.getByTestId("key-mvp").locator(".key-v")).toHaveText("4 de 26", { timeout: 10_000 });
+});
+
+test("el detalle plegado se abre y se cierra", async ({ page }) => {
+  const more = page.locator("#costos details.more");
+  await more.locator("summary").scrollIntoViewIfNeeded();
+  await expect(more.getByRole("heading", { name: "Supuestos" })).toBeHidden();
+  await more.locator("summary").click();
+  await expect(more.getByRole("heading", { name: "Supuestos" })).toBeVisible();
+  await expect(more).toContainText("IVA del 19 % sobre servicios.");
+  await more.locator("summary").click();
+  await expect(more.getByRole("heading", { name: "Supuestos" })).toBeHidden();
+});
+
+test("el roadmap marca dónde va el proyecto hoy", async ({ page }) => {
+  const today = page.locator("#roadmap .today");
+  await expect(today).toHaveCount(1);
+  await expect(today).toContainText("Hoy: Sprint 4");
+});
+
+test("documentos: cinco descargas en PDF y su versión para el navegador", async ({ page, request }) => {
+  const docs = page.locator("#documentos");
+  await docs.scrollIntoViewIfNeeded();
+  const links = docs.getByRole("link", { name: /^Descargar PDF/ });
+  await expect(links).toHaveCount(5);
+  for (const href of await links.evaluateAll((els) => els.map((e) => e.getAttribute("href")))) {
+    expect(href).toMatch(/^\/documentos\/[a-z-]+\.pdf$/);
+    const res = await request.get(`http://localhost:4322${href}`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("application/pdf");
+    expect((await res.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  }
+  await expect(docs.getByRole("link", { name: /^Descargar PDF/ }).first()).toHaveAttribute("download", "");
+  await docs.getByRole("link", { name: /^Ver en el navegador ?: Presupuesto$/ }).click();
+  await expect(page).toHaveURL(/\/documentos\/presupuesto\/?$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Presupuesto");
+  await expect(page.locator("body")).toContainText("$1.548 M a $3.858 M");
+  await expect(page.locator("body")).toContainText("US$3.658 a US$9.652");
+});
+
+test("el dossier trae todas las partes y las reglas que nunca se rompen", async ({ page }) => {
+  await page.goto("/documentos/dossier-completo");
+  for (const h of ["En una página", "Qué es y por qué es diferente", "Arquitectura", "Hardware del MVP", "Presupuesto global", "Roadmap", "Desarrollo actual"]) {
+    await expect(page.getByRole("heading", { level: 2, name: h })).toBeVisible();
+  }
+  await expect(page.locator("body")).toContainText("No corta el motor ni inhibe el arranque.");
+  await expect(page.locator("body")).toContainText("No escribe en el bus CAN ni envía órdenes al Teltonika.");
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+});
+
+test("simulador: un caso guiado se reproduce paso a paso y deja su lección", async ({ page }) => {
+  const sim = await hydrated(page, "pruebelo");
+  await sim.getByRole("button", { name: "Pánico bajo coacción" }).click();
+  await expect(sim.getByText("paso 1 de 3")).toBeVisible({ timeout: 5_000 });
+  await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "INCIDENT", { timeout: 8_000 });
+  await expect(sim.getByText("nada que haga el conductor cierra el incidente")).toBeVisible({ timeout: 8_000 });
+  await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "INCIDENT");
+  await expect(sim.getByTestId("log")).toContainText("R-010");
 });

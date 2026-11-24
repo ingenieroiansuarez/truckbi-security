@@ -1,0 +1,54 @@
+
+Running 2 tests using 2 workers
+
+antes {"buffer":1280,"css":1280,"dpr":1,"ratio":1}
+antes {"buffer":618,"css":412,"dpr":2.625,"ratio":1.5}
+después {"buffer":206,"css":412,"dpr":2.625,"ratio":0.5}
+  ✘  1 [movil] › v4/adv/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre (41.8s)
+después {"buffer":640,"css":1280,"dpr":1,"ratio":0.5}
+  ✘  2 [escritorio] › v4/adv/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre (43.1s)
+
+
+  1) [escritorio] › v4/adv/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+
+    Error: la escena quedó por debajo de la resolución inicial
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 0.99
+    Received:    0.5
+
+      38 |     const after = await canvasScale(page);
+      39 |     console.log("después", JSON.stringify(after));
+    > 40 |     expect(after.ratio, "la escena quedó por debajo de la resolución inicial").toBeGreaterThanOrEqual(before.ratio * 0.99);
+         |                                                                                ^
+      41 |   });
+      42 | });
+      43 |
+        at /home/claude/wt-verif4/apps/investor-site/v4/adv/adv3-0014.spec.ts:40:80
+
+    Error Context: test-results/adv-adv3-0014-ADV-0014-87--2b34c-n-de-la-escena-para-siempre-escritorio/error-context.md
+
+  2) [movil] › v4/adv/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+
+    Error: la escena quedó por debajo de la resolución inicial
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 1.4849999999999999
+    Received:    0.5
+
+      38 |     const after = await canvasScale(page);
+      39 |     console.log("después", JSON.stringify(after));
+    > 40 |     expect(after.ratio, "la escena quedó por debajo de la resolución inicial").toBeGreaterThanOrEqual(before.ratio * 0.99);
+         |                                                                                ^
+      41 |   });
+      42 | });
+      43 |
+        at /home/claude/wt-verif4/apps/investor-site/v4/adv/adv3-0014.spec.ts:40:80
+
+    Error Context: test-results/adv-adv3-0014-ADV-0014-87--2b34c-n-de-la-escena-para-siempre-movil/error-context.md
+
+  2 failed
+    [escritorio] › v4/adv/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+    [movil] › v4/adv/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 

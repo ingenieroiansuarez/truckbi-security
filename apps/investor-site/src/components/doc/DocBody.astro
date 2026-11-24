@@ -1,0 +1,357 @@
+---
+/**
+ * Contenido de un documento descargable, por partes. Todo sale de content.ts y costs.ts: las cifras son las mismas
+ * del sitio. Para cambiar un texto, cámbielo en los datos y regenere los PDF (scripts/build-pdfs.mjs).
+ */
+import {
+  ARCH_LINKS,
+  ARCH_NODES,
+  BENEFITS,
+  BOM,
+  COMPARISON,
+  COMPARISON_COLUMNS,
+  FLOW,
+  INSTALL,
+  METHOD,
+  MILESTONES,
+  MODULES,
+  MVPS,
+  NEVER,
+  PHASES,
+  PILLARS,
+  PORTS,
+  REPO_FIGURES,
+  SCALE_STAGES,
+} from "../../data/content";
+import {
+  AUTOMOTIVE_ADDONS,
+  BENCH_KIT,
+  CONTINGENCY,
+  COST_ASSUMPTIONS,
+  COST_EXCLUSIONS,
+  DEFAULT_COP_PER_USD,
+  IMPORT_FACTOR,
+  MVP_PURCHASE,
+  PHASES as COST_PHASES,
+  PROFILES,
+  SOURCES,
+  automotiveUnitUsd,
+  benchKitUsd,
+  extraCop,
+  findProfile,
+  mvpPurchaseUsd,
+  priceBasisLabel,
+  profileRate,
+  projectTotals,
+} from "../../data/costs";
+import type { DocPart, SiteDocument } from "../../data/documents";
+import { highlights } from "../../data/highlights";
+import { formatCopMillions } from "../../lib/format";
+
+interface Props {
+  doc: SiteDocument;
+}
+
+const { doc } = Astro.props;
+const has = (p: DocPart) => doc.parts.includes(p);
+
+const usd = (n: number) => `US$${Math.round(n).toLocaleString("es-CO")}`;
+const cop = formatCopMillions;
+const pct = (f: number) => `${Math.round((f - 1) * 100)} %`;
+const SUPPORT = { yes: "Sí", no: "No", varies: "Depende" } as const;
+const STATUS = { done: "Hecho", active: "En curso", pending: "Pendiente" } as const;
+const BOM_GROUPS = [
+  { id: "computo", name: "Cómputo y datos" },
+  { id: "sensado", name: "Sensores y cámara" },
+  { id: "seguridad", name: "Identidad y llaves" },
+  { id: "energia", name: "Energía y protección eléctrica" },
+] as const;
+
+const keys = highlights();
+const totals = projectTotals();
+const purchase = mvpPurchaseUsd();
+const bench = benchKitUsd();
+const unit = automotiveUnitUsd();
+const active = PHASES.flatMap((p) => p.sprints).find((s) => s.status === "active");
+const sourceN = new Map(SOURCES.map((s, i) => [s.id, i + 1]));
+const refs = (ids: readonly string[]) => (ids.length === 0 ? "supuesto" : ids.map((id) => `[${sourceN.get(id as never)}]`).join(" "));
+---
+
+<header class="cover">
+  <svg viewBox="0 0 32 32" width="40" height="40" aria-hidden="true"><path d="M16 4 27 8.5V16c0 6.4-4.5 10.6-11 12.4C9.5 26.6 5 22.4 5 16V8.5z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"></path><rect x="14.8" y="10.5" width="2.4" height="4.5" rx="1" fill="currentColor"></rect><rect x="14.8" y="18" width="2.4" height="4.5" rx="1" fill="currentColor"></rect></svg>
+  <p class="brand">TruckBI Guardian</p>
+  <h1>{doc.title}</h1>
+  <p class="lead">{doc.forWhom}</p>
+  <p class="muted">
+    Documento para inversionistas, 24 de noviembre de 2026. Estado: Sprint {active?.id} del MVP 1 en curso. Las cifras
+    de costo son estimaciones con supuestos explícitos; ninguna cifra afirma desempeño en campo, que se mide en el piloto.
+  </p>
+  <p class="screen-only"><a href={`/documentos/${doc.slug}.pdf`} download>Descargar este documento en PDF</a> · <a href="/">Volver al sitio</a></p>
+</header>
+
+{has("resumen") && (
+  <section class="part">
+    <h2>En una página</h2>
+    <p>
+      TruckBI Guardian es un equipo para camiones de carga que detecta incidentes y guarda su evidencia dentro del
+      vehículo. Decide en la cabina, sin depender de la nube, y avisa a un operador humano. Lo que pasa en el camión
+      queda registrado, haya señal o no.
+    </p>
+    <div class="keys">
+      {keys.map((k) => (
+        <div class="key">
+          <strong class="data">{k.to ? `${k.from} a ${k.to}` : k.from}</strong>
+          <span>{k.label}</span>
+        </div>
+      ))}
+    </div>
+    <h3>Lo que Guardian nunca hace</h3>
+    <ul>{NEVER.map((n) => <li>{n}</li>)}</ul>
+    <h3>Inversión</h3>
+    <p>
+      Hardware para lanzar el MVP: {usd(purchase.low)} a {usd(purchase.high)}, puesto en Colombia y sin IVA. Los tres
+      MVP con una firma de ingeniería contratada: {cop(totals.total.low)} a {cop(totals.total.high)} de pesos antes de
+      IVA, en {totals.months.low} a {totals.months.high} meses, con {Math.round(CONTINGENCY.low * 100)} a
+      {" "}{Math.round(CONTINGENCY.high * 100)} % de contingencia. M son millones de pesos a {DEFAULT_COP_PER_USD.toLocaleString("es-CO")} COP por USD.
+    </p>
+    <h3>Los tres MVP</h3>
+    <table>
+      <thead><tr><th>MVP</th><th>Qué es</th><th class="num">Meses</th><th class="num">Costo, sin contingencia</th></tr></thead>
+      <tbody>
+        {MVPS.map((m, i) => {
+          const t = totals.phases[i];
+          const c = COST_PHASES[i];
+          return (
+            <tr>
+              <th>{m.id}</th>
+              <td>{m.name}</td>
+              <td class="num">{c ? `${c.months[0]} a ${c.months[1]}` : ""}</td>
+              <td class="num">{t ? `${cop(t.total.low)} a ${cop(t.total.high)}` : ""}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </section>
+)}
+
+{has("producto") && (
+  <section class="part">
+    <h2>Qué es y por qué es diferente</h2>
+    <p>
+      Un camión de carga pasa horas en carreteras con cobertura irregular. Cuando algo ocurre, la flota necesita saber
+      qué pasó, en qué orden y con qué prueba. Guardian convierte cada señal del vehículo en un registro que no se
+      pierde, decide con reglas que cualquiera puede auditar y entrega el incidente a un operador en cuanto hay red.
+    </p>
+    {PILLARS.map((p) => (<><h3>{p.title}</h3><p>{p.text}</p></>))}
+    <h3>Lo que Guardian nunca hace</h3>
+    <p class="muted">Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración.</p>
+    <ul>{NEVER.map((n) => <li>{n}</li>)}</ul>
+    <h3>Beneficios por actor</h3>
+    <p class="muted">Son metas de diseño: el piloto en camiones es el que las mide.</p>
+    <table>
+      <thead><tr><th>Quién</th><th>Qué gana</th><th>Cómo</th></tr></thead>
+      <tbody>{BENEFITS.map((b) => <tr><th>{b.who}</th><td>{b.gain}</td><td>{b.detail}</td></tr>)}</tbody>
+    </table>
+    <h3>Comparación por categoría de producto</h3>
+    <p class="muted">No contra marcas: describe lo típico de cada categoría y puede no aplicar a un producto concreto. La columna de Guardian es su diseño.</p>
+    <table>
+      <thead><tr><th>Capacidad</th>{COMPARISON_COLUMNS.map((c) => <th>{c.name}</th>)}</tr></thead>
+      <tbody>{COMPARISON.map((r) => <tr><th>{r.feature}</th>{COMPARISON_COLUMNS.map((c) => <td>{SUPPORT[r[c.id]]}</td>)}</tr>)}</tbody>
+    </table>
+  </section>
+)}
+
+{has("arquitectura") && (
+  <section class="part">
+    <h2>Arquitectura</h2>
+    <p>Cuatro piezas, y una sola dirección: las señales salen del camión, ninguna orden vuelve a él.</p>
+    <ol class="chain">
+      {ARCH_NODES.map((n, i) => (
+        <li>
+          <strong>{n.kicker}: {n.title}.</strong> {n.text}
+          {ARCH_LINKS[i] && <span class="via">Envía a la siguiente pieza: {ARCH_LINKS[i]}.</span>}
+        </li>
+      ))}
+    </ol>
+    <p>Ninguna flecha vuelve al vehículo. El código no contiene un puerto para enviarle órdenes al camión, y un test de arquitectura lo verifica en cada cambio.</p>
+    <h3>El recorrido de una señal</h3>
+    <ol>{FLOW.map((f) => <li><strong>{f.t}.</strong> {f.s}</li>)}</ol>
+    <h3>El mismo núcleo en las tres fases</h3>
+    <p>El núcleo de decisión solo habla con puertos. Pasar de simulación al banco y al camión es cambiar adaptadores, no reescribir las reglas.</p>
+    <table>
+      <thead><tr><th>Puerto</th><th>Para qué</th><th>En simulación</th><th>En hardware</th></tr></thead>
+      <tbody>{PORTS.map((p) => <tr><th class="data">{p.port}</th><td>{p.role}</td><td>{p.simulated}</td><td>{p.physical}</td></tr>)}</tbody>
+    </table>
+    <h3>Módulos</h3>
+    <table>
+      <thead><tr><th>Módulo</th><th>Qué hace</th><th>Tecnología</th><th>Sprint</th><th>Estado</th></tr></thead>
+      <tbody>{MODULES.map((m) => <tr><th>{m.name}</th><td>{m.what}</td><td>{m.tech}</td><td>{m.sprint}</td><td>{STATUS[m.status]}</td></tr>)}</tbody>
+    </table>
+    <h3>Del banco al camión</h3>
+    <ol>{INSTALL.map((s) => <li><strong>{s.t}.</strong> {s.s}</li>)}</ol>
+    <h3>Cómo se construye</h3>
+    <ul>{METHOD.map((m) => <li><strong>{m.title}</strong> {m.text}</li>)}</ul>
+  </section>
+)}
+
+{has("hardware") && (
+  <section class="part">
+    <h2>Hardware del MVP</h2>
+    <p>
+      Lo que hay que comprar para tener un equipo funcionando en banco y otro instalado en el primer camión. Precios de
+      lista públicos en dólares, puestos en Colombia con {pct(IMPORT_FACTOR.low)} a {pct(IMPORT_FACTOR.high)} de envío
+      y aranceles, sin IVA.
+    </p>
+    <table>
+      <thead><tr><th>Compra</th><th>Nota</th><th class="num">USD</th></tr></thead>
+      <tbody>
+        {MVP_PURCHASE.map((l) => <tr><th>{l.name}</th><td class="muted">{l.note}</td><td class="num">{usd(l.unit.low * l.qty)} a {usd(l.unit.high * l.qty)}</td></tr>)}
+        <tr class="total"><th colspan="2">Total para lanzar el MVP</th><td class="num">{usd(purchase.low)} a {usd(purchase.high)}</td></tr>
+      </tbody>
+    </table>
+    <h3>Una unidad, pieza por pieza</h3>
+    <table>
+      <thead><tr><th>Componente</th><th class="num">Precio de lista, USD</th><th>Base</th></tr></thead>
+      <tbody>
+        {BENCH_KIT.map((i) => <tr><th>{i.name}</th><td class="num">{usd(i.low)} a {usd(i.high)}</td><td class="muted">{priceBasisLabel(i)} {i.sources.length > 0 && refs(i.sources)}</td></tr>)}
+        <tr class="total"><th>Kit de banco puesto en Colombia</th><td class="num">{usd(bench.low)} a {usd(bench.high)}</td><td></td></tr>
+        {AUTOMOTIVE_ADDONS.map((i) => <tr><th>{i.name}</th><td class="num">{usd(i.low)} a {usd(i.high)}</td><td class="muted">{priceBasisLabel(i)} {i.sources.length > 0 && refs(i.sources)}</td></tr>)}
+        <tr class="total"><th>Unidad automotriz puesta en Colombia</th><td class="num">{usd(unit.low)} a {usd(unit.high)}</td><td></td></tr>
+      </tbody>
+    </table>
+    <p class="muted">
+      El objetivo de costo por unidad es USD 350 a 700, sin instalación ni certificación. La estimación de hoy lo
+      supera: es el riesgo R11, todavía abierto. La BOM real se cotiza en el Sprint H0.
+    </p>
+    <h3>Lista de materiales candidata</h3>
+    {BOM_GROUPS.map((g) => (
+      <>
+        <h3 class="sub">{g.name}</h3>
+        <table>
+          <tbody>{BOM.filter((b) => b.group === g.id).map((b) => <tr><th>{b.name}</th><td class="data">{b.candidate}</td><td class="muted">{b.why}</td></tr>)}</tbody>
+        </table>
+      </>
+    ))}
+  </section>
+)}
+
+{has("costos") && (
+  <section class="part">
+    <h2>Presupuesto global</h2>
+    <p>
+      Estimación paramétrica de ejecutar los tres MVP contratando a una empresa de ingeniería mecatrónica en Colombia,
+      con el mismo alcance y la misma exigencia de pruebas. No es una cotización: es un rango para dimensionar la inversión.
+    </p>
+    <p class="big data">{cop(totals.total.low)} a {cop(totals.total.high)}</p>
+    <p class="muted">
+      Proyecto completo, {totals.months.low} a {totals.months.high} meses. Incluye {Math.round(CONTINGENCY.low * 100)} a
+      {" "}{Math.round(CONTINGENCY.high * 100)} % de contingencia ({cop(totals.contingency.low)} a {cop(totals.contingency.high)}).
+      Antes de IVA. M son millones de pesos.
+    </p>
+    {COST_PHASES.map((phase, i) => {
+      const t = totals.phases[i];
+      if (!t) return null;
+      return (
+        <>
+          <h3>{MVPS[i]?.id}: {phase.name}, {phase.months[0]} a {phase.months[1]} meses</h3>
+          <table>
+            <thead><tr><th>Concepto</th><th>Base</th><th class="num">Bajo</th><th class="num">Alto</th></tr></thead>
+            <tbody>
+              {phase.team.map((slot) => {
+                const p = findProfile(slot.profile);
+                const r = profileRate(p);
+                return <tr><th>{p.name}</th><td class="muted">{slot.fte} tiempo completo</td><td class="num">{cop(slot.fte * r.low * phase.months[0])}</td><td class="num">{cop(slot.fte * r.high * phase.months[1])}</td></tr>;
+              })}
+              {phase.extras.map((e) => {
+                const c = extraCop(e, DEFAULT_COP_PER_USD);
+                return <tr><th>{e.name}</th><td class="muted">{e.note} {refs(e.sources)}</td><td class="num">{cop(c.low)}</td><td class="num">{cop(c.high)}</td></tr>;
+              })}
+              <tr class="total"><th colspan="2">Total de la fase</th><td class="num">{cop(t.total.low)}</td><td class="num">{cop(t.total.high)}</td></tr>
+            </tbody>
+          </table>
+        </>
+      );
+    })}
+    <h3>Tarifas por perfil</h3>
+    <table>
+      <thead><tr><th>Perfil</th><th>Salario de mercado</th><th class="num">Tarifa mensual baja</th><th class="num">Alta</th><th>Fuente</th></tr></thead>
+      <tbody>
+        {PROFILES.map((p) => {
+          const r = profileRate(p);
+          return <tr><th>{p.name}</th><td class="muted">{cop(p.salary.low)} a {cop(p.salary.high)}. {p.basis}</td><td class="num">{cop(r.low)}</td><td class="num">{cop(r.high)}</td><td>{refs(p.sources)}</td></tr>;
+        })}
+      </tbody>
+    </table>
+    <h3>Supuestos</h3>
+    <ul>{COST_ASSUMPTIONS.map((t) => <li>{t}</li>)}</ul>
+    <h3>No incluye</h3>
+    <ul>{COST_EXCLUSIONS.map((t) => <li>{t}</li>)}</ul>
+    <h3>Fuentes</h3>
+    <ol class="sources">{SOURCES.map((s) => <li>{s.label}. <a href={s.url}>{s.url}</a></li>)}</ol>
+  </section>
+)}
+
+{has("roadmap") && (
+  <section class="part">
+    <h2>Roadmap</h2>
+    <p>
+      Tres MVP en secuencia y, solo si el piloto lo justifica, tres etapas de escala. No se pasa al siguiente MVP sin
+      cumplir todos los criterios de salida medibles del actual. Cada sprint dura de 1 a 2 semanas.
+    </p>
+    {MVPS.map((m) => {
+      const p = PHASES[m.phase - 1];
+      if (!p) return null;
+      return (
+        <>
+          <h3>{m.id}: {m.name}</h3>
+          <p><strong>Dónde:</strong> {p.where}. {p.goal}</p>
+          <p><strong>Entregables</strong></p>
+          <ul>{m.deliverables.map((d) => <li>{d}</li>)}</ul>
+          <table>
+            <thead><tr><th>Sprint</th><th>Qué</th><th>Estado</th></tr></thead>
+            <tbody>{p.sprints.map((s) => <tr><th class="data">{/^\d/.test(s.id) ? `S${s.id}` : s.id}</th><td>{s.name}</td><td>{STATUS[s.status]}</td></tr>)}</tbody>
+          </table>
+          <p><strong>Para salir del {m.id}</strong></p>
+          <ul>{p.exit.map((e) => <li>{e}</li>)}</ul>
+        </>
+      );
+    })}
+    <h3>Después del piloto</h3>
+    <p class="muted">Referencia, no planificado: se diseña solo con los datos medidos en campo.</p>
+    <table>
+      <tbody>{SCALE_STAGES.map((s) => <tr><th class="data">{s.trucks} camiones</th><td>{s.needs}</td></tr>)}</tbody>
+    </table>
+    <p class="muted">Cualquier proyecto de inhibición de arranque sería un proyecto aparte, con su propio caso de seguridad (ADR-0007). No hace parte de este roadmap.</p>
+  </section>
+)}
+
+{has("avance") && (
+  <section class="part">
+    <h2>Desarrollo actual</h2>
+    <div class="keys">
+      {REPO_FIGURES.map((f) => <div class="key"><strong class="data">{f.value}</strong><span>{f.label}. <span class="muted">Fuente: {f.source}</span></span></div>)}
+    </div>
+    <table>
+      <thead><tr><th>Fecha</th><th>Hito</th><th>Referencia</th></tr></thead>
+      <tbody>{MILESTONES.map((m) => <tr><td class="data">{m.date}</td><td>{m.what}</td><td class="data">{m.ref}</td></tr>)}</tbody>
+    </table>
+  </section>
+)}
+
+<style>
+  .cover { padding-bottom: 1.2rem; margin-bottom: 1rem; border-bottom: 6px solid var(--accent); }
+  .cover svg { color: var(--accent); }
+  .brand { font-weight: 700; color: var(--accent); margin: .2rem 0 .8rem; letter-spacing: .02em; }
+  .lead { font-size: 13pt; }
+  .keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem 1.2rem; margin: .8rem 0 1rem; }
+  .key { display: grid; gap: .1rem; padding: .6rem .8rem; background: var(--paper-2); border-left: 3px solid var(--accent); break-inside: avoid; }
+  .key strong { font-size: 17pt; font-weight: 800; color: var(--accent); line-height: 1.1; }
+  .key span { font-size: 9pt; }
+  .big { font-size: 24pt; font-weight: 800; color: var(--accent); margin: .4rem 0 .2rem; }
+  .total th, .total td { font-weight: 800; border-top: 2px solid var(--ink); }
+  .chain li { margin-bottom: .5rem; }
+  .via { display: block; color: var(--accent-2); font-size: 9pt; }
+  h3.sub { font-size: 10pt; color: var(--ink-2); }
+  .sources { font-size: 8.5pt; word-break: break-word; }
+</style>

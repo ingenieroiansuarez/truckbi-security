@@ -14,6 +14,7 @@ const TYPES = {
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".json": "application/json",
+  ".pdf": "application/pdf",
 };
 
 /** Convierte el patrón de Vercel "/_astro/(.*)" en una expresión regular anclada. */
@@ -26,7 +27,9 @@ createServer((req, res) => {
   for (const rule of config.headers) {
     if (toRegExp(rule.source).test(path)) for (const h of rule.headers) res.setHeader(h.key, h.value);
   }
-  const file = normalize(join(dist, path));
+  let file = normalize(join(dist, path));
+  // cleanUrls de Vercel: /documentos/roadmap sirve /documentos/roadmap/index.html.
+  if (existsSync(file) && statSync(file).isDirectory() && existsSync(join(file, "index.html"))) file = join(file, "index.html");
   if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) {
     res.statusCode = 404;
     res.end("no encontrado");

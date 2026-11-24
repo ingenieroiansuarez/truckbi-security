@@ -396,7 +396,7 @@ export const PHASES: readonly PhaseCost[] = [
         currency: "USD",
         low: UNITS.low,
         high: UNITS.high,
-        note: "Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
+        note: "Unidad para camión: kit de banco sin la caja de banco, más DC-DC automotriz, batería de respaldo con BMS, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
         sources: ["pi5-canakit", "sim7600-waveshare", "dcdc-amazon"],
       },
       {
@@ -556,3 +556,21 @@ export const MVP_PURCHASE: readonly PurchaseLine[] = [
 export function mvpPurchaseUsd(lines: readonly PurchaseLine[] = MVP_PURCHASE): Range {
   return lines.reduce((acc, l) => ({ low: acc.low + l.qty * l.unit.low, high: acc.high + l.qty * l.unit.high }), { low: 0, high: 0 });
 }
+
+/** Supuestos del presupuesto global, tal como se publican en el sitio y en los documentos. */
+export const COST_ASSUMPTIONS: readonly string[] = [
+  "Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre de 2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90 por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que publica Sourcefit (USD 40 a 70).",
+  "Escenario bajo: menos meses, salario bajo y margen bajo. Escenario alto: más meses, salario alto y margen alto.",
+  "El MVP 1 incluye una persona de desarrollo Android para las apps del operador y del conductor. Su banda salarial es un supuesto: la misma de frontend.",
+  "Duración pensada para un equipo contratado de este tamaño: 5 a 6 meses de software, 4 a 5 de banco y 6 a 7 de piloto con 5 camiones durante 60 a 90 días.",
+  "Hardware con precios de lista públicos de la BOM candidata (Raspberry Pi 5, cámara, módem LTE con GNSS), más 15 a 35 % de envío y aranceles. Los componentes sin precio consultado están marcados como supuesto. La BOM real se cotiza en el Sprint H0 (U-04).",
+  "Compras en el exterior en dólares, a 3.500 COP por USD (TRM del 24 de noviembre de 2026: 3.505,92).",
+];
+
+/** Lo que el presupuesto global no incluye. */
+export const COST_EXCLUSIONS: readonly string[] = [
+  "IVA del 19 % sobre servicios.",
+  "La integración con TruckBI, que depende de auditar su repositorio y su API.",
+  "Certificación automotriz y escala más allá de 5 camiones.",
+  "La operación del monitoreo 24/7 durante el piloto.",
+];

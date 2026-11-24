@@ -100,6 +100,23 @@ test.describe("movimiento reducido", () => {
     await expect(page.locator("#beneficios-title")).toHaveCSS("animation-name", "none");
     await expect(item).toHaveCSS("animation-name", "none");
   });
+
+  test("ADV-0014-87: leer despacio no baja la resolución de la escena", async ({ page }) => {
+    await page.goto("/");
+    const canvas = scene(page).locator("canvas");
+    await expect(canvas).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(800);
+    const ratio = () => canvas.evaluate((c: HTMLCanvasElement) => c.width / c.clientWidth);
+    const before = await ratio();
+    // Cada scroll dibuja un cuadro a pedido con unos 60 ms entre cuadros: unos 16 por segundo. Si la calidad
+    // adaptable midiera estos cuadros, los tomaría por lentitud y bajaría la resolución.
+    for (let i = 0; i < 60; i++) {
+      await page.evaluate((d) => window.scrollBy(0, d), i % 2 === 0 ? 4 : -4);
+      await page.waitForTimeout(45);
+    }
+    await page.waitForTimeout(500);
+    expect(await ratio()).toBeCloseTo(before, 3);
+  });
 });
 
 test("ADV-0014-88: las animaciones atadas al scroll llegan al navegador en el build", async ({ page }) => {
@@ -124,7 +141,9 @@ test("ADV-0014-92: la pausa sigue a la vista en cualquier capítulo", async ({ p
 });
 
 test("ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás", async ({ page }) => {
-  test.setTimeout(120_000);
+  // Tarda 1,5 a 1,6 min en un runner lento cuando pasa (verificador 4); el margen evita que un fallo de contraste
+  // termine como un timeout sin mensaje.
+  test.setTimeout(240_000);
   await page.goto("/");
   await expect(scene(page).locator("canvas")).toBeVisible({ timeout: 30_000 });
   const low: string[] = [];

@@ -110,7 +110,7 @@ export const PORTS: readonly Port[] = [
   { port: "VideoSource", role: "Cámara de cabina", simulated: "Archivo de video", physical: "Camera Module 3 Wide NoIR" },
   { port: "PowerStatusSource", role: "Energía principal y respaldo", simulated: "Simulada", physical: "Medición de energía y BMS" },
   { port: "PositionSource", role: "Posición del vehículo", simulated: "Coordenadas marcadas como simuladas", physical: "GNSS o Teltonika" },
-  { port: "TelemetrySource", role: "Ignición, velocidad, RPM", simulated: "Simulada", physical: "Teltonika o J1939 solo lectura" },
+  { port: "TelemetrySource", role: "Ignición, velocidad, RPM", simulated: "Simulada", physical: "Teltonika (si el modelo lo permite) o J1939 solo lectura" },
   { port: "IdentityVerifier", role: "Identidad del conductor", simulated: "Reto-respuesta simulado", physical: "Lector NFC + elemento seguro" },
   { port: "KeyStore", role: "Llaves de evidencia e identidad", simulated: "En software (solo desarrollo)", physical: "Elemento seguro o TPM 2.0" },
   { port: "EventStore", role: "Journal de eventos", simulated: "SQLite WAL", physical: "SQLite WAL en SSD" },
@@ -263,7 +263,7 @@ export const MVPS: readonly MvpStage[] = [
       "Nube de prueba con ingesta idempotente y acciones firmadas",
       "Simulador web para operar y reproducir escenarios",
       "App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados",
-      "App Android del conductor: identidad y pánico, sin poder cerrar incidentes",
+      "App Android del conductor: identidad y pánico por enlace local al camión, sin poder cerrar incidentes (ADR-0019)",
       "21 escenarios de amenaza y falla, revisión externa de seguridad",
     ],
   },
@@ -319,4 +319,77 @@ export const MILESTONES: readonly Milestone[] = [
   { date: "2026-11-18", what: "Sprint 3: reducer de estados y motor de reglas, con 10 rondas de verificación", ref: "PR #10 a #12" },
   { date: "En revisión", what: "Sprint 4: outbox, sincronización y nube de prueba", ref: "PR #13" },
   { date: "En revisión", what: "Este sitio para inversionistas", ref: "PR #14" },
+];
+
+export interface Pillar {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** Qué hace Guardian, en tres verbos. Fuente: docs/producto/MVP_Y_FASES.md y ROADMAP (Sprints 4 y 7). */
+export const PILLARS: readonly Pillar[] = [
+  { title: "Detecta", text: "Puertas, pánico, tamper, energía, señal celular y GNSS alimentan cuatro máquinas de estado independientes: seguridad, conectividad, energía y salud del equipo." },
+  { title: "Documenta", text: "Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado)." },
+  { title: "Reporta", text: "Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso." },
+];
+
+/** Reglas no negociables del diseño (CLAUDE.md, reglas 1 a 3). No hay forma de activarlas por configuración. */
+export const NEVER: readonly string[] = [
+  "No corta el motor ni inhibe el arranque.",
+  "No bloquea puertas ni impide la salida de nadie.",
+  "No escribe en el bus CAN ni envía órdenes al Teltonika.",
+  "No interfiere señales de radio.",
+  "No llama robo a una pérdida de señal: solo la registra como conectividad degradada.",
+  "No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.",
+];
+
+export interface ArchNode {
+  readonly kicker: string;
+  readonly title: string;
+  readonly text: string;
+}
+
+/** Las cuatro piezas de la arquitectura y lo que viaja entre ellas, en una sola dirección. */
+export const ARCH_NODES: readonly ArchNode[] = [
+  { kicker: "El camión", title: "Sensores, cámara y Teltonika", text: "Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite." },
+  { kicker: "Guardian en cabina", title: "Decide y guarda", text: "Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red." },
+  { kicker: "Nube", title: "Diseñada para recibir una sola vez", text: "Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API." },
+  { kicker: "Operador humano", title: "Decide y escala", text: "Desde la app Android del operador, que se construye en el Sprint 7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades." },
+];
+
+/** Lo que viaja entre una pieza y la siguiente de ARCH_NODES. */
+export const ARCH_LINKS: readonly string[] = ["eventos", "incidentes, cuando hay red", "aviso"];
+
+/** Cómo se trabaja. Fuente: docs/metodologia/METODOLOGIA.md y QUALITY_GATES.md. */
+export const METHOD: readonly Pillar[] = [
+  { title: "Cada línea tiene test.", text: "100 % de líneas y ramas en el núcleo, más mutation testing." },
+  { title: "El autor nunca se revisa a sí mismo.", text: "Revisores adversariales independientes intentan romper cada cambio y sus hallazgos quedan publicados en el repo." },
+  { title: "Seguridad y carga en cada sprint.", text: "Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con umbrales que no se pueden relajar." },
+  { title: "Todo por pull request.", text: "Cada decisión de arquitectura tiene su ADR y cada sprint su informe." },
+];
+
+export interface Step {
+  readonly t: string;
+  readonly s: string;
+}
+
+/** El recorrido de una señal, del sensor al operador. */
+export const FLOW: readonly Step[] = [
+  { t: "Sensores", s: "Puertas, pánico, tamper, energía, GNSS, cámara" },
+  { t: "Evento normalizado", s: "Mismo contrato en simulación y hardware" },
+  { t: "Journal local", s: "SQLite WAL, sobrevive a cortes" },
+  { t: "Reglas", s: "Reducer determinista y explicable" },
+  { t: "Incidente y evidencia", s: "Clip de video y traza de causalidad" },
+  { t: "Outbox", s: "Diseñado para esperar la red el tiempo que haga falta (Sprint 4)" },
+  { t: "Nube y operador", s: "Diseñada para recibir una sola vez cada evento" },
+];
+
+/** De la mesa al camión: los pasos de instalación (ROADMAP, Fase 3). */
+export const INSTALL: readonly Step[] = [
+  { t: "Inspección del camión", s: "Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de cabina (H5)." },
+  { t: "Diseño de arnés y protecciones", s: "DC-DC automotriz, fusibles y protección contra transitorios (C0)." },
+  { t: "Ensayo en banco", s: "Instalación y desinstalación probadas con el arnés real antes de tocar un camión." },
+  { t: "Instalación por técnico calificado", s: "Primero un camión. Checklist posinstalación y simulacros pactados con el conductor." },
+  { t: "Modo sombra", s: "Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas alarmas." },
+  { t: "Alertas activas", s: "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos." },
 ];

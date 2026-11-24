@@ -2,6 +2,33 @@
 
 exports[`texto publicado > coincide con la instantánea revisada 1`] = `
 {
+  "ARCH_LINKS": [
+    "eventos",
+    "incidentes, cuando hay red",
+    "aviso",
+  ],
+  "ARCH_NODES": [
+    {
+      "kicker": "El camión",
+      "text": "Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite.",
+      "title": "Sensores, cámara y Teltonika",
+    },
+    {
+      "kicker": "Guardian en cabina",
+      "text": "Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red.",
+      "title": "Decide y guarda",
+    },
+    {
+      "kicker": "Nube",
+      "text": "Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API.",
+      "title": "Diseñada para recibir una sola vez",
+    },
+    {
+      "kicker": "Operador humano",
+      "text": "Desde la app Android del operador, que se construye en el Sprint 7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.",
+      "title": "Decide y escala",
+    },
+  ],
   "BENEFITS": [
     {
       "detail": "Cada incidente llega con su línea de tiempo, la regla que lo disparó y el clip de video, aunque el camión haya estado horas sin señal.",
@@ -191,6 +218,80 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "name": "Guardian",
     },
   ],
+  "FLOW": [
+    {
+      "s": "Puertas, pánico, tamper, energía, GNSS, cámara",
+      "t": "Sensores",
+    },
+    {
+      "s": "Mismo contrato en simulación y hardware",
+      "t": "Evento normalizado",
+    },
+    {
+      "s": "SQLite WAL, sobrevive a cortes",
+      "t": "Journal local",
+    },
+    {
+      "s": "Reducer determinista y explicable",
+      "t": "Reglas",
+    },
+    {
+      "s": "Clip de video y traza de causalidad",
+      "t": "Incidente y evidencia",
+    },
+    {
+      "s": "Diseñado para esperar la red el tiempo que haga falta (Sprint 4)",
+      "t": "Outbox",
+    },
+    {
+      "s": "Diseñada para recibir una sola vez cada evento",
+      "t": "Nube y operador",
+    },
+  ],
+  "INSTALL": [
+    {
+      "s": "Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de cabina (H5).",
+      "t": "Inspección del camión",
+    },
+    {
+      "s": "DC-DC automotriz, fusibles y protección contra transitorios (C0).",
+      "t": "Diseño de arnés y protecciones",
+    },
+    {
+      "s": "Instalación y desinstalación probadas con el arnés real antes de tocar un camión.",
+      "t": "Ensayo en banco",
+    },
+    {
+      "s": "Primero un camión. Checklist posinstalación y simulacros pactados con el conductor.",
+      "t": "Instalación por técnico calificado",
+    },
+    {
+      "s": "Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas alarmas.",
+      "t": "Modo sombra",
+    },
+    {
+      "s": "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos.",
+      "t": "Alertas activas",
+    },
+  ],
+  "METHOD": [
+    {
+      "text": "100 % de líneas y ramas en el núcleo, más mutation testing.",
+      "title": "Cada línea tiene test.",
+    },
+    {
+      "text": "Revisores adversariales independientes intentan romper cada cambio y sus hallazgos quedan publicados en el repo.",
+      "title": "El autor nunca se revisa a sí mismo.",
+    },
+    {
+      "text": "Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con umbrales que no se pueden relajar.",
+      "title": "Seguridad y carga en cada sprint.",
+    },
+    {
+      "text": "Cada decisión de arquitectura tiene su ADR y cada sprint su informe.",
+      "title": "Todo por pull request.",
+    },
+  ],
   "MILESTONES": [
     {
       "date": "2026-11-13",
@@ -309,7 +410,7 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
         "Nube de prueba con ingesta idempotente y acciones firmadas",
         "Simulador web para operar y reproducir escenarios",
         "App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados",
-        "App Android del conductor: identidad y pánico, sin poder cerrar incidentes",
+        "App Android del conductor: identidad y pánico por enlace local al camión, sin poder cerrar incidentes (ADR-0019)",
         "21 escenarios de amenaza y falla, revisión externa de seguridad",
       ],
       "id": "MVP 1",
@@ -340,6 +441,14 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "name": "Pruebas en camiones",
       "phase": 3,
     },
+  ],
+  "NEVER": [
+    "No corta el motor ni inhibe el arranque.",
+    "No bloquea puertas ni impide la salida de nadie.",
+    "No escribe en el bus CAN ni envía órdenes al Teltonika.",
+    "No interfiere señales de radio.",
+    "No llama robo a una pérdida de señal: solo la registra como conectividad degradada.",
+    "No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.",
   ],
   "PHASES": [
     {
@@ -518,6 +627,20 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "where": "Kenworth T880 y Peterbilt en Colombia",
     },
   ],
+  "PILLARS": [
+    {
+      "text": "Puertas, pánico, tamper, energía, señal celular y GNSS alimentan cuatro máquinas de estado independientes: seguridad, conectividad, energía y salud del equipo.",
+      "title": "Detecta",
+    },
+    {
+      "text": "Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado).",
+      "title": "Documenta",
+    },
+    {
+      "text": "Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso.",
+      "title": "Reporta",
+    },
+  ],
   "PORTS": [
     {
       "physical": "ESP32-S3 por serial autenticado",
@@ -544,7 +667,7 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "simulated": "Coordenadas marcadas como simuladas",
     },
     {
-      "physical": "Teltonika o J1939 solo lectura",
+      "physical": "Teltonika (si el modelo lo permite) o J1939 solo lectura",
       "port": "TelemetrySource",
       "role": "Ignición, velocidad, RPM",
       "simulated": "Simulada",

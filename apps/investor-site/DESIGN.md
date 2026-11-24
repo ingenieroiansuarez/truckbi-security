@@ -38,6 +38,12 @@ Una sola familia, Archivo, con su eje de ancho: 125 % para titulares, 100 % para
 - **Movimiento reducido:** la cámara no viaja ni sigue al puntero, no hay entradas, todo se ve completo. El botón de pausa detiene la escena, el flujo SVG y los parpadeos.
 - **Rendimiento:** `AdaptiveQuality` baja el `dpr` si la escena cae de 30 fps; `frameloop="demand"` cuando no hay movimiento; sin antialias.
 
+## Lectura y documentos
+
+- Pedido de ian (24 de noviembre de 2026): la información se veía plana y nadie la leería entera. Cada capítulo abre con una cifra grande que cuenta hasta su valor, lo largo se pliega y los simuladores son gráficos.
+- La cifra sale siempre de los datos (`highlights.ts`), nunca se escribe a mano.
+- Los documentos PDF usan un layout claro para imprimir (`DocLayout.astro`), con la misma familia tipográfica.
+
 ## Reglas aprendidas
 
 - Las tomas de cámara están fijadas por un test (`tests/unit/journey.test.ts`). Cambiarlas es una decisión de diseño y se actualiza el test a propósito.

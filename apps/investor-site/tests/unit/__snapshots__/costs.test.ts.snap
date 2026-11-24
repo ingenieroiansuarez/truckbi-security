@@ -326,7 +326,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
           "high": 9105.75,
           "low": 3864,
           "name": "Equipos automotrices para 5 camiones",
-          "note": "Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
+          "note": "Unidad para camión: kit de banco sin la caja de banco, más DC-DC automotriz, batería de respaldo con BMS, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
           "sources": [
             "pi5-canakit",
             "sim7600-waveshare",

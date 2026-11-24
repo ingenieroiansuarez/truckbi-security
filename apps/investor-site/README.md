@@ -1,6 +1,6 @@
 # Sitio para inversionistas de TruckBI Guardian
 
-Sitio informativo, 100 % estático, que explica el proyecto a inversionistas en las diez secciones que pidió ian (24 de noviembre de 2026): qué es, beneficios, por qué es diferente, arquitectura a alto nivel, construcción nivel por nivel (software, módulos, hardware ilustrado, conexiones, gabinete e instalación), presupuesto del hardware del MVP, presupuesto global con una empresa de mecatrónica, roadmap completo, roadmap de los MVP 1 a 3 y desarrollo actual.
+Sitio informativo, 100 % estático, que explica el proyecto a inversionistas en las diez secciones que pidió ian (24 de noviembre de 2026): qué es, beneficios, por qué es diferente, arquitectura a alto nivel, construcción nivel por nivel (software, módulos, hardware ilustrado, conexiones, gabinete e instalación), presupuesto del hardware del MVP, presupuesto global con una empresa de mecatrónica, roadmap completo, roadmap de los MVP 1 a 3 y desarrollo actual. Al final, una sección de documentos descargables en PDF.
 
 No es parte del sistema Guardian: no importa código de `packages/` ni corre en el camión. Vive en el monorepo para que su contenido se revise por PR junto con la documentación de la que sale.
 
@@ -26,6 +26,10 @@ Las versiones están fijadas exactas en `package.json` y tenían al menos dos se
 
 - **Estático y sin servidor.** No hay formularios, cookies ni datos de usuario. Nada que atacar del lado del servidor.
 - **`noindex`.** El sitio no se indexa en buscadores: se comparte por enlace con inversionistas.
+- **Cada capítulo abre con su cifra.** `src/data/highlights.ts` saca de los datos la cifra de cada capítulo (presupuesto, costos, sprints, tests) y `KeyFigure.astro` la cuenta hasta su valor al entrar en pantalla. El HTML ya trae el valor final: sin JavaScript, con movimiento reducido o en pausa se ve completo.
+- **Lectura por capas.** Lo largo (módulos, tabla por pieza, supuestos, sprints de cada MVP) va plegado en `details.more`: se lee lo esencial y se abre el detalle si interesa.
+- **Demostraciones visuales.** El simulador de reglas (`SimDemo.tsx`) dibuja el camión y su estado, y trae casos guiados que se reproducen paso a paso y dejan su lección. El tablero de puertos (`PortsSwap.tsx`) muestra el núcleo fijo y los adaptadores que cambian entre la fase simulada y el hardware. El gabinete 3D (`Assembly3D.tsx` y `asm-parts.tsx`) tiene piezas reconocibles: celdas y BMS, aletas del DC-DC, Raspberry Pi con ventilador y GPIO, M.2, módem con antenas.
+- **Documentos versionados.** Los cinco PDF de `public/documentos/` (dossier completo, resumen ejecutivo, presupuesto, roadmap, arquitectura y seguridad) se generan desde las mismas fuentes que la página, con `pnpm docs:pdf`, y se versionan en el repositorio. `stamp.json` guarda la huella de esas fuentes (`src/lib/doc-stamp.ts`); un test unitario falla si los PDF quedaron viejos. Cada documento tiene también su versión para el navegador en `/documentos/<documento>`.
 - **Contenido como datos.** Roadmap, puertos, módulos, BOM y cifras están en `src/data/content.ts`, cada bloque con su fuente en `docs/`. Cambiar el roadmap es cambiar un archivo con tests.
 - **La demostración de reglas no es el reducer.** `src/lib/guardian-sim.ts` es una versión simplificada de ADR-0010, ADR-0016 y SPRINT-03-PLAN §4 (R-001, R-002, R-003, R-005, R-007, R-008, R-010), sin ventanas ni plazos. Sus tests recorren todos los estados alcanzables en 5 pasos y verifican que una acción de señal no cambia nada más que los enlaces, que solo el pánico produce `INCIDENT`, que solo el operador con enlace sale de `INCIDENT` y que `RECOVERY` siempre tiene un incidente. Además, que todo cambio de seguridad alcanzable esté en la tabla `SECURITY_TRANSITIONS` del dominio (V-0014-01): confirmar un cierre siempre lleva a `NORMAL` (R-008).
 
@@ -40,6 +44,7 @@ pnpm mutation                    # Stryker (exige 80 %)
 pnpm check                       # astro check (tipos)
 pnpm build                       # genera dist/
 pnpm e2e                         # Playwright + axe contra el build
+pnpm docs:pdf                     # build y regenera los PDF de public/documentos (después de cambiar src/data)
 ```
 
 En la nube de Claude Code el navegador ya está instalado: `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm e2e`.

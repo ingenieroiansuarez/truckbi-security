@@ -1,0 +1,64 @@
+
+Running 2 tests using 2 workers
+
+  ✘  2 [movil] › v4/author/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) (16.1s)
+  ✘  1 [escritorio] › v4/author/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) (16.3s)
+
+
+  1) [escritorio] › v4/author/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  locator('.hero-canvas')
+    Expected: "13.63,6.33,21.90"
+    Received: "14.63,5.70,21.90"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveAttribute" locator('.hero-canvas') with timeout 5000ms
+      - waiting for locator('.hero-canvas')
+        14 × locator resolved to <div aria-hidden="true" data-shot="inicio" class="hero-canvas" data-astro-cid-lcdefpme="" data-cam="14.63,5.70,21.90">…</div>
+           - unexpected value "14.63,5.70,21.90"
+
+
+      86 |     await page.evaluate(() => window.scrollBy(0, -5));
+      87 |     await page.waitForTimeout(600);
+    > 88 |     await expect(scene(page)).toHaveAttribute("data-cam", camA!);
+         |                               ^
+      89 |     await goTo(page, "construccion");
+      90 |     await page.waitForTimeout(1000);
+      91 |     await expect(scene(page)).toHaveAttribute("data-shot", "inicio");
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:88:31
+
+    Error Context: test-results/author-journey-movimiento--436d2-con-el-puntero-ADV-0014-72--escritorio/error-context.md
+
+  2) [movil] › v4/author/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  locator('.hero-canvas')
+    Expected: "14.30,6.00,21.90"
+    Received: "13.89,6.34,21.90"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveAttribute" locator('.hero-canvas') with timeout 5000ms
+      - waiting for locator('.hero-canvas')
+        14 × locator resolved to <div aria-hidden="true" data-shot="inicio" class="hero-canvas" data-astro-cid-lcdefpme="" data-cam="13.89,6.34,21.90">…</div>
+           - unexpected value "13.89,6.34,21.90"
+
+
+      86 |     await page.evaluate(() => window.scrollBy(0, -5));
+      87 |     await page.waitForTimeout(600);
+    > 88 |     await expect(scene(page)).toHaveAttribute("data-cam", camA!);
+         |                               ^
+      89 |     await goTo(page, "construccion");
+      90 |     await page.waitForTimeout(1000);
+      91 |     await expect(scene(page)).toHaveAttribute("data-shot", "inicio");
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:88:31
+
+    Error Context: test-results/author-journey-movimiento--436d2-con-el-puntero-ADV-0014-72--movil/error-context.md
+
+  2 failed
+    [escritorio] › v4/author/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) 
+    [movil] › v4/author/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) 

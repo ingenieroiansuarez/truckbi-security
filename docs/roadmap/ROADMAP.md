@@ -167,7 +167,7 @@ Decisión de ian del 24 de noviembre de 2026: el MVP 1 incluye dos APK. La arqui
 - **Entregables:** `apps/operator-android` (Kotlin): cola de incidentes, línea de tiempo, evidencia con URL de corta duración, cierre en dos acciones firmadas (R-007 y R-008) contra el canal de acciones del Sprint 4. `apps/driver-android` (Kotlin): identidad (complemento de NFC + PIN, nunca reemplazo) y pánico discreto; ninguna pantalla, API ni intent para cerrar, confirmar o descartar un incidente. Ambas sin datos personales reales ni secretos en el APK; llaves en el Android Keystore.
 - **Unitarios:** view models, firma de acciones, validación de respuestas (cobertura G06/G07 en Kotlin).
 - **Integración:** cada app contra mock-cloud y edge reales en Compose.
-- **E2E:** emulador Android: el operador cierra y confirma un incidente de S03; el conductor presiona pánico y el incidente aparece en la app del operador; el conductor intenta cerrar y no puede.
+- **E2E:** emulador Android: el operador cierra y confirma un incidente de S03; el conductor presiona pánico y el incidente aparece en la app del operador; sin red hacia la nube, el pánico abre `INCIDENT` en el edge y el journal lo registra, y al volver la red llega al operador (ADR-0019); el conductor intenta cerrar y no puede.
 - **Adv:** C, E, H.
 - **Seguridad:** test de arquitectura de que el APK del conductor no contiene rutas de cierre; repetición y falsificación de acciones firmadas; almacenamiento local cifrado; certificado fijado; análisis estático del APK (MobSF o equivalente).
 - **Carga:** 20 operadores conectados recibiendo incidentes a P1.

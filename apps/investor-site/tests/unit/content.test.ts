@@ -11,9 +11,16 @@ import {
   PORTS,
   REPO_FIGURES,
   SCALE_STAGES,
+  PILLARS,
+  NEVER,
+  ARCH_NODES,
+  ARCH_LINKS,
+  METHOD,
+  FLOW,
+  INSTALL,
 } from "../../src/data/content";
 
-const ALL = { PHASES, PORTS, MODULES, BOM, REPO_FIGURES, BENEFITS, COMPARISON, COMPARISON_COLUMNS, MVPS, SCALE_STAGES, MILESTONES };
+const ALL = { PHASES, PORTS, MODULES, BOM, REPO_FIGURES, BENEFITS, COMPARISON, COMPARISON_COLUMNS, MVPS, SCALE_STAGES, MILESTONES, PILLARS, NEVER, ARCH_NODES, ARCH_LINKS, METHOD, FLOW, INSTALL };
 
 describe("contenido del sitio", () => {
   it("hay tres fases en orden con sprints únicos", () => {
@@ -36,8 +43,10 @@ describe("contenido del sitio", () => {
   });
 
   it("ningún texto promete corte de motor, bloqueo de puertas ni escritura CAN", () => {
-    const text = JSON.stringify(ALL);
-    expect(text).not.toMatch(/corta(r)? el motor|bloquea(r)? (las )?puertas|escrib(e|ir) en (el )?(bus )?CAN/i);
+    // NEVER es la lista de negaciones: se excluye del barrido y se exige que cada frase sea una negación.
+    const { NEVER: negations, ...rest } = ALL;
+    expect(JSON.stringify(rest)).not.toMatch(/corta(r)? el motor|bloquea(r)? (las )?puertas|escrib(e|ir) en (el )?(bus )?CAN/i);
+    for (const n of negations) expect(n).toMatch(/^No /);
   });
 
   it("cada cifra del repo cita su fuente", () => {
@@ -83,6 +92,21 @@ describe("contenido del sitio", () => {
 
   it("la BOM cubre los cuatro grupos", () => {
     expect(new Set(BOM.map((b) => b.group))).toEqual(new Set(["computo", "sensado", "seguridad", "energia"]));
+  });
+});
+
+describe("reglas que el texto no puede perder", () => {
+  it("lo que Guardian nunca hace cubre las reglas 1 a 3 de CLAUDE.md", () => {
+    const text = NEVER.join(" ");
+    expect(text).toContain("No corta el motor ni inhibe el arranque.");
+    expect(text).toContain("No escribe en el bus CAN ni envía órdenes al Teltonika.");
+    expect(text).toContain("No llama robo a una pérdida de señal");
+    expect(text).toContain("No deja que el conductor cierre un incidente");
+  });
+
+  it("la arquitectura tiene un enlace menos que piezas: la cadena va en una sola dirección", () => {
+    expect(ARCH_LINKS).toHaveLength(ARCH_NODES.length - 1);
+    expect(ARCH_NODES.map((n) => n.kicker)).toEqual(["El camión", "Guardian en cabina", "Nube", "Operador humano"]);
   });
 });
 

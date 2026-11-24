@@ -1,4 +1,4 @@
-/** Las diez secciones pedidas por ian (24 de noviembre de 2026), en orden. */
+/** Las diez secciones pedidas por ian (24 de noviembre de 2026), en orden, más la de documentos que pidió ese mismo día. */
 export const SECTIONS = [
   "que-es",
   "beneficios",
@@ -10,6 +10,7 @@ export const SECTIONS = [
   "roadmap",
   "mvp",
   "avance",
+  "documentos",
 ] as const;
 
 /** Secciones y subsecciones que se recorren para hidratar todas las islas. */
