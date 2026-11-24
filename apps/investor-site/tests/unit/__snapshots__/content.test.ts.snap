@@ -292,7 +292,7 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
       "sprint": "7B",
       "status": "pending",
       "tech": "Kotlin, Android",
-      "what": "Identidad y pánico. No puede cerrar ni ocultar un incidente",
+      "what": "Pánico que llega al camión por un enlace local, sin depender de la nube, e identidad como complemento de NFC + PIN. No puede cerrar ni ocultar un incidente (ADR-0019)",
     },
     {
       "name": "Imágenes ARM64",

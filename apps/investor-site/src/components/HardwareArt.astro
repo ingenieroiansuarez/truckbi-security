@@ -142,6 +142,24 @@ const board = "var(--asphalt-high)";
       <path d="M80 80 v12 M70 92 h20" stroke={line}></path>
     </g>
   )}
+  {id === "bench-case" && (
+    <g fill="none" stroke-width="1.6">
+      <path d="M28 70 h104 l-14 20 h-76 z" fill={board} stroke={line}></path>
+      <rect x="46" y="46" width="30" height="22" rx="2" stroke={mark}></rect>
+      <rect x="84" y="52" width="26" height="16" rx="2" stroke={line}></rect>
+      <path d="M40 78 h80" stroke={accent} stroke-dasharray="3 3"></path>
+    </g>
+  )}
+  {id === "backup-power" && (
+    <g fill="none" stroke-width="1.6">
+      <rect x="36" y="30" width="78" height="56" rx="5" fill={board} stroke={line}></rect>
+      <rect x="114" y="48" width="8" height="20" rx="2" fill={line} stroke="none"></rect>
+      <rect x="44" y="38" width="16" height="40" rx="2" fill={mark} stroke="none" opacity=".85"></rect>
+      <rect x="64" y="38" width="16" height="40" rx="2" fill={mark} stroke="none" opacity=".6"></rect>
+      <rect x="84" y="38" width="16" height="40" rx="2" stroke={mark}></rect>
+      <text x="75" y="104" text-anchor="middle" class="hw-s" fill="var(--fog-dim)">BMS</text>
+    </g>
+  )}
   {id === "dcdc" && (
     <g fill="none" stroke-width="1.6">
       <rect x="40" y="26" width="80" height="58" rx="5" fill={board} stroke={line}></rect>

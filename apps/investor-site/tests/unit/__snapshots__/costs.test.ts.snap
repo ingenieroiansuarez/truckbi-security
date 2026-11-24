@@ -14,10 +14,17 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       ],
     },
     {
+      "high": 330,
+      "id": "backup-power",
+      "low": 130,
+      "name": "Batería de respaldo certificada, cargador y BMS",
+      "sources": [],
+    },
+    {
       "high": 150,
       "id": "enclosure",
       "low": 60,
-      "name": "Gabinete sellado, arnés y fusibles",
+      "name": "Gabinete sellado, arnés y fusibles (reemplaza la caja de banco)",
       "sources": [],
     },
   ],
@@ -96,10 +103,18 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       "sources": [],
     },
     {
-      "high": 150,
+      "high": 100,
       "id": "io-protection",
-      "low": 60,
-      "name": "Protección de E/S, conectores, cableado y gabinete",
+      "low": 40,
+      "name": "Protección de E/S, conectores y cableado",
+      "sources": [],
+    },
+    {
+      "benchOnly": true,
+      "high": 50,
+      "id": "bench-case",
+      "low": 20,
+      "name": "Caja abierta de banco",
       "sources": [],
     },
   ],
@@ -119,7 +134,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     {
       "id": "bench",
       "name": "Kit de banco",
-      "note": "Desarrollo, pruebas HIL y repuesto de piezas",
+      "note": "Un solo kit para desarrollar y probar en HIL; no incluye repuesto. En la Fase 2 se pasa a tres, uno por uso",
       "qty": 1,
       "unit": {
         "high": 1105.65,
@@ -129,11 +144,11 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
     {
       "id": "truck",
       "name": "Unidad para el primer camión",
-      "note": "Kit de banco más DC-DC automotriz, gabinete sellado y arnés",
+      "note": "Kit de banco sin la caja de banco, más DC-DC automotriz, batería de respaldo con BMS, gabinete sellado y arnés",
       "qty": 1,
       "unit": {
-        "high": 1443.15,
-        "low": 646.3,
+        "high": 1821.15,
+        "low": 772.8,
       },
     },
     {
@@ -231,7 +246,7 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
           "currency": "USD",
           "high": 3316.9500000000003,
           "low": 1680.1499999999999,
-          "name": "Tres kits de banco (desarrollo, HIL y repuesto)",
+          "name": "Tres kits de banco, uno por uso: desarrollo, HIL dedicado y repuesto",
           "note": "BOM candidata con precios de lista, puesta en Colombia; varias piezas son supuesto (ver el detalle por pieza)",
           "sources": [
             "pi5-canakit",
@@ -308,8 +323,8 @@ exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`
       "extras": [
         {
           "currency": "USD",
-          "high": 7215.75,
-          "low": 3231.5,
+          "high": 9105.75,
+          "low": 3864,
           "name": "Equipos automotrices para 5 camiones",
           "note": "Kit de banco más DC-DC automotriz, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
           "sources": [

@@ -190,10 +190,10 @@ describe("cálculo", () => {
     const unit = automotiveUnitUsd();
     expect(total.low).toBeCloseTo(bench.low + unit.low + TEST_PHONES.low + LAB_EQUIPMENT.low, 6);
     expect(total.high).toBeCloseTo(bench.high + unit.high + TEST_PHONES.high + LAB_EQUIPMENT.high, 6);
-    expect(Math.round(total.low)).toBe(3531);
-    expect(Math.round(total.high)).toBe(9274);
+    expect(Math.round(total.low)).toBe(3658);
+    expect(Math.round(total.high)).toBe(9652);
     expect(mvpPurchaseUsd([{ id: "lab", name: "x", qty: 3, unit: { low: 1, high: 2 }, note: "" }])).toEqual({ low: 3, high: 6 });
-    const s = sumItems([...BENCH_KIT, ...AUTOMOTIVE_ADDONS]);
+    const s = sumItems([...BENCH_KIT.filter((i) => !i.benchOnly), ...AUTOMOTIVE_ADDONS]);
     expect(unit).toEqual({ low: s.low * IMPORT_FACTOR.low, high: s.high * IMPORT_FACTOR.high });
   });
 
@@ -204,8 +204,8 @@ describe("cálculo", () => {
   it("el total del proyecto real es el documentado en el README", () => {
     const t = projectTotals();
     expect(t.phases).toHaveLength(3);
-    expect(Math.round(t.total.low)).toBe(1546);
-    expect(Math.round(t.total.high)).toBe(3850);
+    expect(Math.round(t.total.low)).toBe(1548);
+    expect(Math.round(t.total.high)).toBe(3858);
     expect(t.months).toEqual({ low: 15, high: 18 });
   });
 });
@@ -297,5 +297,29 @@ describe("priceBasisLabel (V-0014-02)", () => {
     const all = [...BENCH_KIT, ...AUTOMOTIVE_ADDONS];
     expect(priceBasisLabel(all.find((i) => i.id === "dcdc")!)).toBe("Consultado en parte, el resto es supuesto");
     expect(priceBasisLabel(all.find((i) => i.id === "camera")!)).toBe("Consultado en parte, el resto es supuesto");
+  });
+});
+
+describe("unidad para camión (ADV-0014-77, -78 y -80)", () => {
+  it("incluye batería de respaldo con BMS y cargador", () => {
+    const names = AUTOMOTIVE_ADDONS.map((i) => i.name).join(" | ");
+    expect(names).toMatch(/Batería de respaldo/);
+    expect(names).toMatch(/BMS/);
+    expect(names).toMatch(/cargador/);
+  });
+  it("no cobra dos gabinetes: la caja de banco queda fuera de la unidad para camión", () => {
+    const benchOnly = BENCH_KIT.filter((i) => i.benchOnly).map((i) => i.id);
+    expect(benchOnly).toEqual(["bench-case"]);
+    const all = [...BENCH_KIT, ...AUTOMOTIVE_ADDONS];
+    expect(all.filter((i) => /gabinete/i.test(i.name)).map((i) => i.id)).toEqual(["enclosure"]);
+    const withCase = sumItems([...BENCH_KIT, ...AUTOMOTIVE_ADDONS]);
+    const caseItem = BENCH_KIT.find((i) => i.id === "bench-case")!;
+    expect(automotiveUnitUsd().low).toBeCloseTo((withCase.low - caseItem.low) * IMPORT_FACTOR.low, 6);
+    expect(automotiveUnitUsd().high).toBeCloseTo((withCase.high - caseItem.high) * IMPORT_FACTOR.high, 6);
+  });
+  it("el MVP y la Fase 2 usan el mismo criterio de kits: uno por uso", () => {
+    expect(MVP_PURCHASE.find((l) => l.id === "bench")!.note).toMatch(/no incluye repuesto/);
+    const f2 = PHASES.find((p) => p.id === "F2")!;
+    expect(f2.extras.some((e) => /uno por uso/.test(e.name))).toBe(true);
   });
 });

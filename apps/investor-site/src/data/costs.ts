@@ -191,7 +191,9 @@ export type HardwareId =
   | "modem"
   | "sensors"
   | "io-protection"
+  | "bench-case"
   | "dcdc"
+  | "backup-power"
   | "enclosure";
 
 export interface HardwareItem {
@@ -203,6 +205,8 @@ export interface HardwareItem {
   readonly sources: readonly SourceId[];
   /** true cuando las fuentes cubren solo una parte del precio (el piso o una de las piezas) y el resto es supuesto. */
   readonly partial?: true;
+  /** true para piezas que solo lleva el kit de banco; la unidad para camión las reemplaza (ADV-0014-78). */
+  readonly benchOnly?: true;
 }
 
 /** Cómo se muestra el origen del precio de una pieza. */
@@ -222,13 +226,18 @@ export const BENCH_KIT: readonly HardwareItem[] = [
   { id: "secure-element", name: "Elemento seguro (ATECC608) o TPM 2.0", low: 5, high: 30, sources: [] },
   { id: "modem", name: "Módem LTE con GNSS (SIM7600G-H)", low: 112, high: 118, sources: ["sim7600-waveshare", "sim7600-robotshop"] },
   { id: "sensors", name: "Sensores de puerta, tamper y botón de pánico", low: 20, high: 50, sources: [] },
-  { id: "io-protection", name: "Protección de E/S, conectores, cableado y gabinete", low: 60, high: 150, sources: [] },
+  { id: "io-protection", name: "Protección de E/S, conectores y cableado", low: 40, high: 100, sources: [] },
+  { id: "bench-case", name: "Caja abierta de banco", low: 20, high: 50, sources: [], benchOnly: true },
 ];
 
-/** Lo que añade una unidad para camión sobre el kit de banco. */
+/**
+ * Lo que añade una unidad para camión sobre el kit de banco, que deja la caja de banco. La batería sostiene
+ * el sistema sin energía principal (NFR-04, F2-06); su capacidad real se mide en la Fase 2. Supuesto.
+ */
 export const AUTOMOTIVE_ADDONS: readonly HardwareItem[] = [
   { id: "dcdc", name: "DC-DC automotriz con protección contra transitorios", low: 15, high: 100, sources: ["dcdc-amazon"], partial: true },
-  { id: "enclosure", name: "Gabinete sellado, arnés y fusibles", low: 60, high: 150, sources: [] },
+  { id: "backup-power", name: "Batería de respaldo certificada, cargador y BMS", low: 130, high: 330, sources: [] },
+  { id: "enclosure", name: "Gabinete sellado, arnés y fusibles (reemplaza la caja de banco)", low: 60, high: 150, sources: [] },
 ];
 
 /** Envío, aranceles y manejo para traer componentes a Colombia, sin IVA. Supuesto. */
@@ -246,7 +255,7 @@ export function benchKitUsd(): Range {
 
 /** Costo puesto en Colombia de una unidad para camión, USD. */
 export function automotiveUnitUsd(): Range {
-  const s = sumItems([...BENCH_KIT, ...AUTOMOTIVE_ADDONS]);
+  const s = sumItems([...BENCH_KIT.filter((i) => !i.benchOnly), ...AUTOMOTIVE_ADDONS]);
   return { low: s.low * IMPORT_FACTOR.low, high: s.high * IMPORT_FACTOR.high };
 }
 
@@ -336,7 +345,7 @@ export const PHASES: readonly PhaseCost[] = [
     ],
     extras: [
       {
-        name: "Tres kits de banco (desarrollo, HIL y repuesto)",
+        name: "Tres kits de banco, uno por uso: desarrollo, HIL dedicado y repuesto",
         currency: "USD",
         low: KITS.low,
         high: KITS.high,
@@ -537,8 +546,8 @@ export interface PurchaseLine {
  * para el primer camión, los teléfonos de prueba de las apps y el equipo de laboratorio básico.
  */
 export const MVP_PURCHASE: readonly PurchaseLine[] = [
-  { id: "bench", name: "Kit de banco", qty: 1, unit: benchKitUsd(), note: "Desarrollo, pruebas HIL y repuesto de piezas" },
-  { id: "truck", name: "Unidad para el primer camión", qty: 1, unit: automotiveUnitUsd(), note: "Kit de banco más DC-DC automotriz, gabinete sellado y arnés" },
+  { id: "bench", name: "Kit de banco", qty: 1, unit: benchKitUsd(), note: "Un solo kit para desarrollar y probar en HIL; no incluye repuesto. En la Fase 2 se pasa a tres, uno por uso" },
+  { id: "truck", name: "Unidad para el primer camión", qty: 1, unit: automotiveUnitUsd(), note: "Kit de banco sin la caja de banco, más DC-DC automotriz, batería de respaldo con BMS, gabinete sellado y arnés" },
   { id: "phones", name: "Teléfonos Android y cuenta de Google Play", qty: 1, unit: TEST_PHONES, note: "Supuesto: dos teléfonos de gama media" },
   { id: "lab", name: "Equipo de laboratorio básico", qty: 1, unit: LAB_EQUIPMENT, note: "Supuesto: fuente programable, osciloscopio, relés y caja RF" },
 ];

@@ -139,7 +139,7 @@ export const MODULES: readonly SoftwareModule[] = [
   { name: "Identidad y auditoría", what: "NFC + PIN con reto-respuesta, pánico discreto y registro encadenado por hash", tech: "argon2id, cadena de hashes", sprint: "6", status: "pending" },
   { name: "Evidencia cifrada", what: "Clips de incidente cifrados, recuperables solo por personal autorizado", tech: "AES-256-GCM, llaves envueltas", sprint: "7", status: "pending" },
   { name: "App Android del operador", what: "Recibe incidentes, muestra la evidencia y los cierra en dos pasos firmados", tech: "Kotlin, Android", sprint: "7B", status: "pending" },
-  { name: "App Android del conductor", what: "Identidad y pánico. No puede cerrar ni ocultar un incidente", tech: "Kotlin, Android", sprint: "7B", status: "pending" },
+  { name: "App Android del conductor", what: "Pánico que llega al camión por un enlace local, sin depender de la nube, e identidad como complemento de NFC + PIN. No puede cerrar ni ocultar un incidente (ADR-0019)", tech: "Kotlin, Android", sprint: "7B", status: "pending" },
   { name: "Imágenes ARM64", what: "El mismo software listo para el computador de borde", tech: "Docker multi-arquitectura", sprint: "9", status: "pending" },
 ];
 

@@ -15,6 +15,6 @@ test("la lista de capas y el resto del sitio siguen funcionando", async ({ page 
   const asm = page.locator("#ensamblaje");
   await expect(asm.getByText("Este navegador no puede mostrar la vista 3D.")).toBeVisible();
   await expect(asm.locator(".asm-list button")).toHaveCount(8);
-  await expect(page.locator("#costos").getByTestId("cost-total")).toContainText("$1.546 M");
+  await expect(page.locator("#costos").getByTestId("cost-total")).toContainText("$1.548 M");
   expect(errors).toEqual([]);
 });

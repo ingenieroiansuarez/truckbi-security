@@ -81,12 +81,12 @@ test("costos: total en COP, tasa que mueve las compras en dólares, vista en USD
   const costs = await hydrated(page, "costos");
   const total = costs.getByTestId("cost-total");
   const rate = costs.getByLabel("Tasa de cambio supuesta, COP por USD");
-  await expect(total).toContainText("$1.546 M");
-  await expect(total).toContainText("$3.850 M");
+  await expect(total).toContainText("$1.548 M");
+  await expect(total).toContainText("$3.858 M");
   await rate.fill("4000");
-  await expect(total).toContainText("$1.555 M");
+  await expect(total).toContainText("$1.558 M");
   await costs.getByRole("button", { name: "Dólares (USD)" }).click();
-  await expect(total).toContainText("US$389 mil");
+  await expect(total).toContainText("US$390 mil");
   await rate.fill("0");
   await expect(costs.getByText("Escriba una tasa entre 1.000 y 10.000")).toBeVisible();
   await expect(total).toContainText("US$442 mil");
@@ -143,7 +143,7 @@ test("hardware: una ilustración por pieza y el presupuesto de compra del MVP", 
   expect(await hw.locator(".hw-art").count()).toBeGreaterThanOrEqual(12);
   const buy = page.getByTestId("mvp-purchase");
   await expect(buy).toContainText("Total para lanzar el MVP");
-  await expect(buy).toContainText("US$3.531 a US$9.274");
+  await expect(buy).toContainText("US$3.658 a US$9.652");
   const table = page.locator("#presupuesto-hardware table");
   await expect(table.getByRole("row", { name: /Raspberry Pi 5/ })).toContainText("Precio consultado");
   await expect(table.getByRole("row", { name: /Placa ESP32-S3/ })).toContainText("Supuesto");

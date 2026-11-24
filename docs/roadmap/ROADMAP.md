@@ -161,7 +161,7 @@ FASE 3 · Del hardware al camión (piloto)
 
 ### Sprint 7B: Apps Android del operador y del conductor (zona crítica)
 
-Decisión de ian del 24 de noviembre de 2026: el MVP 1 incluye dos APK.
+Decisión de ian del 24 de noviembre de 2026: el MVP 1 incluye dos APK. La arquitectura está en [ADR-0019](../arquitectura/adr/0019-apps-android-y-panico-desde-el-telefono.md): Kotlin nativo, pánico del teléfono por enlace local al edge (fuente `driver_app`), y la identidad del teléfono nunca marca el vehículo como atendido. **Antes de empezar:** PR de metodología con las herramientas de cobertura y mutación para Kotlin en QUALITY_GATES (ADV-0014-76).
 
 - **Objetivo:** el operador atiende incidentes desde un teléfono y el conductor se identifica y pide ayuda desde el suyo, sin que la app del conductor pueda cerrar ni ocultar un incidente (regla 3, ADR-0010).
 - **Entregables:** `apps/operator-android` (Kotlin): cola de incidentes, línea de tiempo, evidencia con URL de corta duración, cierre en dos acciones firmadas (R-007 y R-008) contra el canal de acciones del Sprint 4. `apps/driver-android` (Kotlin): identidad (complemento de NFC + PIN, nunca reemplazo) y pánico discreto; ninguna pantalla, API ni intent para cerrar, confirmar o descartar un incidente. Ambas sin datos personales reales ni secretos en el APK; llaves en el Android Keystore.

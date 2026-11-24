@@ -80,8 +80,8 @@ Las tarifas de electrónica y firmware bajaron frente a la versión anterior (an
 ### Hardware y servicios externos
 
 - **Kit de banco**, precios de lista: Raspberry Pi 5 de 8 GB USD 175 (CanaKit) a 231 (COP 809.200 en Didácticas Electrónicas), Camera Module 3 Wide NoIR USD 38,50 a 68,99 (Adafruit, Platinum Micro), módem SIM7600G-H con GNSS USD 112 a 118 (Waveshare, RobotShop) y el resto de la BOM candidata como supuesto. Más 15 a 35 % de envío y aranceles: **USD 560 a 1.106 por kit** puesto en Colombia.
-- **Unidad para camión**: el kit más DC-DC automotriz (USD 15 a 100; la fuente solo da el piso, con convertidores de consumo de USD 8 a 14), gabinete sellado y arnés (USD 60 a 150).
-- **Compra para lanzar el MVP** (sección "Hardware del MVP"): un kit de banco, una unidad para el primer camión, dos teléfonos Android con la cuenta de Google Play (USD 325 a 725, supuesto) y equipo de laboratorio básico (USD 2.000 a 6.000, supuesto): **USD 3.531 a 9.274**.
+- **Unidad para camión**: el kit sin la caja de banco (USD 20 a 50), más DC-DC automotriz (USD 15 a 100; la fuente solo da el piso, con convertidores de consumo de USD 8 a 14), batería de respaldo certificada con cargador y BMS (USD 130 a 330, supuesto; la autonomía real se mide en F2-06), y gabinete sellado con arnés (USD 60 a 150): **USD 773 a 1.821** puesta en Colombia (ADV-0014-77 y -78).
+- **Compra para lanzar el MVP** (sección "Hardware del MVP"): un kit de banco, una unidad para el primer camión, dos teléfonos Android con la cuenta de Google Play (USD 325 a 725, supuesto) y equipo de laboratorio básico (USD 2.000 a 6.000, supuesto): **USD 3.658 a 9.652**. El kit del MVP sirve para desarrollar y probar en HIL, sin repuesto; la Fase 2 compra tres, uno por uso (ADV-0014-80).
 - **Teléfonos de prueba en la Fase 1**: USD 325 a 725, supuesto.
 - **Pendiente (V-0014-04, plausible):** el precio colombiano de la Raspberry Pi ya incluye importación y quizá IVA, y aun así se multiplica por el factor de importación. Si es así, el techo del kit queda sobrestimado.
 - **Revisión externa de seguridad (F1-13)**: USD 6.000 a 18.000. DragonJAR publica proyectos típicos de USD 2.000 a 20.000 según alcance; este tiene borde, sincronización y nube.
@@ -103,10 +103,10 @@ Las tarifas de electrónica y firmware bajaron frente a la versión anterior (an
 |---|---|---|
 | Fase 1 | $626 M | $1.485 M |
 | Fase 2 | $346 M | $868 M |
-| Fase 3 | $372 M | $855 M |
-| Subtotal | $1.344 M | $3.209 M |
-| Contingencia | $202 M | $642 M |
-| **Total** | **$1.546 M (≈ USD 442 mil)** | **$3.850 M (≈ USD 1,10 millones)** |
+| Fase 3 | $374 M | $862 M |
+| Subtotal | $1.346 M | $3.215 M |
+| Contingencia | $202 M | $643 M |
+| **Total** | **$1.548 M (≈ USD 442 mil)** | **$3.858 M (≈ USD 1,10 millones)** |
 
 Cada cifra está redondeada por separado, así que la suma de las fases puede diferir en un millón del subtotal.
 
