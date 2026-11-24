@@ -41,6 +41,14 @@
   --shade-80: rgb(10 12 20 / 0.8);
   --shade-90: rgb(10 12 20 / 0.9);
   --pointer-light: rgb(167 176 244 / 0.13);
+  --dock-glass: rgb(14 17 27 / 0.62);
+  --dock-glass-solid: rgb(14 17 27 / 0.86);
+  --dock-sheen: rgb(195 201 250 / 0.16);
+  --lens-glow: rgb(167 176 244 / 0.3);
+  --lens-edge: rgb(195 201 250 / 0.45);
+  --lens-ring: rgb(167 176 244 / 0.22);
+  --void: #080a11;
+  --mask-solid: linear-gradient(#000 0 0);
   --secure: #9ed0b1;
   --state-normal: #9ed0b1;
   --state-suspicious: #e9a23b;
@@ -79,7 +87,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 4.5rem;
+  scroll-padding-top: 5.75rem;
   -webkit-text-size-adjust: 100%;
 }
 

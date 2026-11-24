@@ -12,6 +12,18 @@ El camión de noche, visto desde el futuro. Una sola escena 3D, fija detrás de 
 
 En el próximo rediseño no se repite este arquetipo salvo que ian lo pida.
 
+### Barra de mando "año 5000" (24 de noviembre de 2026)
+
+Pedido de ian: el menú superior tenía que verse ultra moderno, "como si viniera del año 5000", y ser el punto de partida del rediseño de toda la página.
+
+- **Cápsula flotante** (`.dock`) separada de los bordes, con vidrio y desenfoque en `::after` (si el desenfoque estuviera en `.dock`, el índice fijo de móvil quedaría encerrado en ella).
+- **Borde holográfico:** un `conic-gradient` con las tres señales gira despacio en `::before` (`@property --rim-a`). Se detiene con la pausa y con movimiento reducido.
+- **Lente:** un cristal con un trazo de luz se desliza al capítulo actual, al que tiene el puntero o al que tiene el foco.
+- **Anillo de avance** alrededor del escudo y una línea de luz en el borde inferior de la cápsula, ambos con el avance de lectura (`--p`).
+- **Pausa** como botón de ícono que se transforma de dos barras en triángulo; su etiqueta es el nombre accesible y aparece como globo.
+- **Pantallas angostas (menos de 1280 px):** al bajar, el nombre de la marca da paso al capítulo actual. El botón Índice abre los once capítulos a pantalla completa, desde el botón, como un portal; Esc cierra y el foco vuelve; lo de atrás queda inerte. Sin script, el menú es una fila que se desliza.
+- La barra tiene alto fijo: al compactarse no mueve el contenido.
+
 ## Tokens
 
 Todos en `src/styles/global.css` (`:root`). En el CSS, fuera de `:root` no hay colores literales. Los colores de los materiales WebGL son constantes de cada escena (`JourneyScene.tsx`, `Assembly3D.tsx`) y siguen los mismos valores.
