@@ -13,7 +13,7 @@ import {
   projectTotals,
   type SourceId,
 } from "../data/costs";
-import { formatMoney, type Currency } from "../lib/format";
+import { RATE_MAX, RATE_MIN, formatMoney, parseRate, type Currency } from "../lib/format";
 
 const PHASE_COLORS = ["var(--secure)", "var(--state-recovery)", "var(--marking)"] as const;
 const SOURCE_NUMBER = new Map<SourceId, number>(SOURCES.map((s, i) => [s.id, i + 1]));
@@ -35,9 +35,9 @@ function Refs({ ids }: { ids: readonly SourceId[] }) {
 export default function CostExplorer() {
   const [currency, setCurrency] = useState<Currency>("COP");
   const [rateText, setRateText] = useState(String(DEFAULT_COP_PER_USD));
-  const rate = Number(rateText);
-  const rateValid = Number.isFinite(rate) && rate >= 1000 && rate <= 10000;
-  const effectiveRate = rateValid ? rate : DEFAULT_COP_PER_USD;
+  const parsed = parseRate(rateText);
+  const rateValid = parsed !== null;
+  const effectiveRate = parsed ?? DEFAULT_COP_PER_USD;
   const totals = useMemo(() => projectTotals(effectiveRate), [effectiveRate]);
   const money = (m: number) => formatMoney(m, currency, effectiveRate);
   const max = totals.total.high;
@@ -57,16 +57,16 @@ export default function CostExplorer() {
           <label htmlFor="cost-rate">Tasa de cambio supuesta, COP por USD</label>
           <input
             id="cost-rate"
-            inputMode="numeric"
+            inputMode="decimal"
             value={rateText}
             aria-invalid={!rateValid}
             aria-describedby="cost-rate-help"
-            onChange={(e) => setRateText(e.target.value.replace(/[^\d]/g, ""))}
+            onChange={(e) => setRateText(e.target.value)}
           />
           <span id="cost-rate-help" className="muted">
             {rateValid
               ? "Las compras en dólares y la vista en USD se recalculan con esta tasa."
-              : `Escriba una tasa entre 1.000 y 10.000. Mientras tanto se usa ${DEFAULT_COP_PER_USD.toLocaleString("es-CO")}.`}
+              : `Escriba una tasa entre ${RATE_MIN.toLocaleString("es-CO")} y ${RATE_MAX.toLocaleString("es-CO")}, por ejemplo 3.505,92. Mientras tanto se usa ${DEFAULT_COP_PER_USD.toLocaleString("es-CO")}.`}
           </span>
         </div>
       </div>
@@ -171,7 +171,10 @@ export default function CostExplorer() {
                   <tfoot>
                     <tr>
                       <th scope="row" colSpan={2}>
-                        Total de la fase
+                        Total de la fase{" "}
+                        <span className="muted cost-round">
+                          Se calcula sin redondear; cada fila se redondea aparte, así que su suma puede diferir en un millón.
+                        </span>
                       </th>
                       <td className="data">{money(t.total.low)}</td>
                       <td className="data">{money(t.total.high)}</td>
@@ -272,6 +275,7 @@ export default function CostExplorer() {
         .cost-detail td.data, .cost-detail th:nth-last-child(-n+2) { white-space: nowrap; }
         .cost-detail thead th { color: var(--fog-dim); font-weight: 600; }
         .cost-detail tfoot th, .cost-detail tfoot td { font-weight: 700; color: var(--fog); }
+        .cost-round { display: block; font-weight: 400; }
         .cost-refs { display: inline-flex; gap: .2rem; }
         .cost-refs a { color: var(--secure); }
         .cost-assumed { color: var(--marking); font-size: .9em; }

@@ -3,6 +3,7 @@ import {
   INITIAL_STATE,
   connectivity,
   step,
+  type IncidentKind,
   type LogEntry,
   type Security,
   type SimAction,
@@ -36,6 +37,12 @@ const SECURITY_COLOR: Record<Security, string> = {
   ALERT: "var(--state-alert)",
   INCIDENT: "var(--state-incident)",
   RECOVERY: "var(--state-recovery)",
+};
+
+const INCIDENT_LABEL: Record<IncidentKind, string> = {
+  panic: "Pánico",
+  power_cut: "Corte de energía",
+  unauthorized_entry: "Entrada no autorizada",
 };
 
 const ORDER: readonly Security[] = ["NORMAL", "SUSPICIOUS", "ALERT", "INCIDENT", "RECOVERY"];
@@ -82,6 +89,7 @@ const SCRIPTS: readonly { label: string; actions: readonly SimAction[] }[] = [
   { label: "Solo se pierde la señal", actions: ["cellular_lost", "gnss_lost"] },
   { label: "Pánico bajo coacción", actions: ["driver_authenticated", "panic_pressed", "driver_requests_close"] },
   { label: "Entrada no autorizada", actions: ["door_opened"] },
+  { label: "Corte de energía sin conductor", actions: ["cellular_lost", "power_main_lost"] },
 ];
 
 export default function SimDemo() {
@@ -96,7 +104,7 @@ export default function SimDemo() {
 
   return (
     <div className="sim">
-      <div className="sim-state" aria-live="polite">
+      <div className="sim-state">
         <div className="sim-security">
           <span className="sim-k">Seguridad</span>
           <ol className="sim-ladder" aria-label="Estados de seguridad">
@@ -129,7 +137,7 @@ export default function SimDemo() {
           <div>
             <dt>Incidente</dt>
             <dd>
-              {state.incident === null ? "Ninguno" : state.incident === "panic" ? "Pánico" : "Entrada no autorizada"}
+              {state.incident === null ? "Ninguno" : INCIDENT_LABEL[state.incident]}
             </dd>
           </div>
         </dl>
@@ -173,6 +181,10 @@ export default function SimDemo() {
           </fieldset>
         ))}
       </div>
+
+      <p className="sr-only" aria-live="polite" aria-atomic="true" data-testid="announce">
+        {log[0] ? `${SECURITY_LABEL[state.security]}. ${log[0].rule}. ${log[0].outcome}` : ""}
+      </p>
 
       <div className="sim-log">
         <span className="sim-k">Qué decidió Guardian y por qué</span>

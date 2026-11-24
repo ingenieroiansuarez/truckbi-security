@@ -34,3 +34,10 @@ describe("contenido del sitio", () => {
     expect(new Set(BOM.map((b) => b.group))).toEqual(new Set(["computo", "sensado", "seguridad", "energia"]));
   });
 });
+
+describe("texto publicado", () => {
+  // El sitio es para inversionistas: cualquier cambio de contenido debe ser intencional y verse en el PR.
+  it("coincide con la instantánea revisada", () => {
+    expect({ PHASES, PORTS, MODULES, BOM, REPO_FIGURES }).toMatchSnapshot();
+  });
+});

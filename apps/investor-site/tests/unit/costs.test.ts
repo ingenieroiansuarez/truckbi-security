@@ -26,10 +26,14 @@ import {
   type Profile,
 } from "../../src/data/costs";
 import {
+  RATE_MAX,
+  RATE_MIN,
   copMillionsToUsdThousands,
   formatCopMillions,
   formatMoney,
   formatUsdThousands,
+  isValidRate,
+  parseRate,
 } from "../../src/lib/format";
 
 const sourceIds = new Set(SOURCES.map((s) => s.id));
@@ -122,7 +126,7 @@ describe("cálculo", () => {
 
   it.each([0, -1, Number.NaN])("extraCop rechaza una tasa inválida en dólares (%s)", (rate) => {
     const usd = tiny.extras[1] as Extra;
-    expect(() => extraCop(usd, rate)).toThrow(RangeError);
+    expect(() => extraCop(usd, rate)).toThrow(new RangeError("La tasa de cambio debe ser un número positivo y finito"));
   });
 
   it("phaseTotals multiplica por los meses del escenario y suma extras convertidos", () => {
@@ -184,8 +188,23 @@ describe("formato de moneda", () => {
     expect(copMillionsToUsdThousands(1465, DEFAULT_COP_PER_USD)).toBeCloseTo(418.57, 1);
   });
 
-  it.each([0, -1, Number.NaN])("rechaza una tasa inválida (%s)", (rate) => {
-    expect(() => copMillionsToUsdThousands(1, rate)).toThrow(RangeError);
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])("rechaza una tasa inválida (%s)", (rate) => {
+    expect(isValidRate(rate)).toBe(false);
+    expect(() => copMillionsToUsdThousands(1, rate)).toThrow(new RangeError("La tasa de cambio debe ser un número positivo y finito"));
+  });
+
+  it("no esconde montos pequeños: bajo 10 muestra un decimal", () => {
+    expect(formatCopMillions(7.5)).toBe("$7,5 M");
+    expect(formatCopMillions(9.94)).toBe("$9,9 M");
+    expect(formatCopMillions(10.4)).toBe("$10 M");
+    expect(formatCopMillions(1234.56)).toBe("$1.235 M");
+    expect(formatMoney(1.8, "USD", 4000)).toBe("US$0,5 mil");
+    expect(formatMoney(3, "USD", 10000)).toBe("US$0,3 mil");
+  });
+
+  it("redondea, no trunca", () => {
+    expect(formatCopMillions(1464.6)).toBe("$1.465 M");
+    expect(formatUsdThousands(418.6)).toBe("US$419 mil");
   });
 
   it("formatea miles de USD y pasa a millones desde mil", () => {
@@ -195,8 +214,40 @@ describe("formato de moneda", () => {
     expect(formatUsdThousands(1039.2)).toBe("US$1,04 millones");
   });
 
+  it.each([
+    ["3500", 3500],
+    ["3.500", 3500],
+    ["3.505,92", 3505.92],
+    ["4012,35", 4012.35],
+    ["4012.35", 4012.35],
+    [" 4 000 ", 4000],
+    ["1000", 1000],
+    ["10000", 10000],
+    ["10.000", 10000],
+  ] as const)("parseRate lee %j como %d", (text, value) => {
+    expect(parseRate(text)).toBe(value);
+  });
+
+  it.each(["", "abc", "999", "10001", "999.9", "0", "4,0,1", "1.2.3", "3.5e3", "-3500", ",", "."])(
+    "parseRate rechaza %j",
+    (text) => {
+      expect(parseRate(text)).toBeNull();
+    },
+  );
+
+  it("los límites de la tasa son 1.000 y 10.000", () => {
+    expect([RATE_MIN, RATE_MAX]).toEqual([1000, 10000]);
+  });
+
   it("formatMoney elige la moneda", () => {
     expect(formatMoney(4000, "COP", 4000)).toBe("$4.000 M");
     expect(formatMoney(2000, "USD", 4000)).toBe("US$500 mil");
+  });
+});
+
+describe("datos publicados del modelo", () => {
+  // Cada cifra, nota y fuente que ve un inversionista cambia solo a propósito y queda visible en el PR.
+  it("coinciden con la instantánea revisada", () => {
+    expect({ SOURCES, PROFILES, PHASES, BENCH_KIT, AUTOMOTIVE_ADDONS, PRESTACIONAL, FIRM_MARGIN, IMPORT_FACTOR }).toMatchSnapshot();
   });
 });

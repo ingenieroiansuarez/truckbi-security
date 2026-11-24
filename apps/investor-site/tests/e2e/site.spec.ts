@@ -20,13 +20,22 @@ test("muestra las siete secciones pedidas", async ({ page }) => {
   await expect(page).toHaveTitle("TruckBI Guardian");
 });
 
-test("no hay scroll horizontal ni errores de JavaScript", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.reload();
-  for (const id of ["pruebelo", "arquitectura", "ensamblaje", "costos"]) {
+/** Recorre todas las secciones y espera a que no quede ninguna isla sin hidratar (incluidas las client:only). */
+async function hydrateAll(page: Page) {
+  for (const id of ["proyecto", "pruebelo", "arquitectura", "hardware", "ensamblaje", "roadmap", "costos"]) {
     await page.locator(`#${id}`).scrollIntoViewIfNeeded();
   }
+  await expect(page.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 20_000 });
+}
+
+test("no hay scroll horizontal ni errores de JavaScript con todas las islas montadas", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await page.reload();
+  await hydrateAll(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
@@ -79,6 +88,20 @@ test("costos: total en COP, tasa que mueve las compras en dólares, vista en USD
   await expect(total).toContainText("US$1,04 millones");
 });
 
+test("corte de energía con el camión desatendido abre una alerta", async ({ page }) => {
+  const sim = await hydrated(page, "pruebelo");
+  await sim.getByRole("button", { name: "Cortar energía" }).click();
+  await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "ALERT");
+  await expect(sim.getByTestId("log")).toContainText("R-005");
+  await expect(sim.getByTestId("announce")).toContainText("Alerta. R-005");
+});
+
+test("los puntos de instalación se eligen desde la lista", async ({ page }) => {
+  const section = page.locator("#ensamblaje");
+  await section.getByRole("button", { name: /Botón de pánico discreto/ }).click();
+  await expect(section.locator('.spot[data-spot="panic"]')).toHaveAttribute("data-active", "");
+});
+
 test("ningún texto visible promete actuar sobre el vehículo", async ({ page }) => {
   const text = await page.locator("main").innerText();
   expect(text).not.toMatch(/\b(cortamos|corta) el motor\b(?! ni)/i);
@@ -86,8 +109,9 @@ test("ningún texto visible promete actuar sobre el vehículo", async ({ page })
   expect(text).toContain("No escribe en el bus CAN ni envía órdenes al Teltonika.");
 });
 
-test("accesibilidad: sin violaciones serias de axe", async ({ page }) => {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+test("accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado)", async ({ page }) => {
+  await hydrateAll(page);
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
 });

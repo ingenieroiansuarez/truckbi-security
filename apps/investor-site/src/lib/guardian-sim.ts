@@ -1,17 +1,21 @@
 /**
- * Demostración ilustrativa de las reglas v1 de Guardian (ADR-0010), simplificada para el sitio.
+ * Demostración ilustrativa de las reglas v1 de Guardian (ADR-0010, ADR-0016, SPRINT-03-PLAN §4),
+ * simplificada para el sitio.
  *
- * No es el reducer del sistema (packages/domain): no tiene ventanas de tiempo, configuración firmada
- * ni las demás reglas. Sirve para que un visitante vea, con sus propios clics, las garantías centrales:
- * la pérdida de señal sola nunca alerta, el pánico abre un incidente, el conductor no puede cerrarlo
- * y, sin enlace con la nube, el incidente sigue abierto.
+ * No es el reducer del sistema (packages/domain): no tiene ventanas de tiempo ni plazos (R-004,
+ * R-006 y R-009 no se simulan), ni configuración firmada, ni varios incidentes a la vez. Sirve para
+ * que un visitante vea, con sus propios clics, las garantías centrales:
+ * - un evento de señal cambia solo la conectividad, nunca la seguridad (INV-02, ADR-0016);
+ * - el pánico abre un incidente; la puerta o el corte de energía con el camión desatendido, una alerta;
+ * - el conductor no puede cerrar un incidente; solo el operador, en dos pasos;
+ * - sin enlace con la nube, el incidente sigue abierto.
  */
 
 export type Security = "NORMAL" | "SUSPICIOUS" | "ALERT" | "INCIDENT" | "RECOVERY";
 export type Connectivity = "ONLINE" | "DEGRADED" | "OFFLINE";
 export type Power = "MAIN" | "BACKUP";
 export type Evidence = "door_unauthenticated" | "power_main_lost";
-export type IncidentKind = "unauthorized_entry" | "panic";
+export type IncidentKind = "unauthorized_entry" | "power_cut" | "panic";
 
 export interface SimState {
   readonly security: Security;
@@ -20,6 +24,7 @@ export interface SimState {
   readonly power: Power;
   readonly driverAuthenticated: boolean;
   readonly incident: IncidentKind | null;
+  /** Evidencia vigente. Al cerrar el operador, la del incidente queda archivada con él. */
   readonly evidence: readonly Evidence[];
 }
 
@@ -68,33 +73,42 @@ function withEvidence(state: SimState, item: Evidence): SimState {
   return state.evidence.includes(item) ? state : { ...state, evidence: [...state.evidence, item] };
 }
 
+/** ALERT e INCIDENT ya tienen un incidente abierto: la evidencia nueva se le suma. */
+function isOpen(security: Security): boolean {
+  return security === "ALERT" || security === "INCIDENT";
+}
+
 /**
- * Regla 2 de ADR-0010: con la señal degradada, la seguridad solo sube si hay evidencia
- * independiente. Una evidencia lleva a SUSPICIOUS; dos, a ALERT. Nunca a INCIDENT, y nunca baja.
+ * R-002 y R-005: evidencia con el vehículo desatendido. Por debajo de ALERT (incluido RECOVERY)
+ * abre un incidente nuevo de su clase; con un incidente abierto, queda como evidencia de ese.
  */
-export function escalate(state: SimState): SimState {
-  if (connectivity(state) === "ONLINE") return state;
-  if (state.security !== "NORMAL" && state.security !== "SUSPICIOUS") return state;
-  const count = state.evidence.length;
-  if (count >= 2) return { ...state, security: "ALERT" };
-  if (count === 1) return { ...state, security: "SUSPICIOUS" };
-  return state;
+function unattended(state: SimState, action: SimAction, item: Evidence, kind: IncidentKind, rule: string): StepResult {
+  const marked = withEvidence(state, item);
+  if (isOpen(marked.security)) {
+    return {
+      state: marked,
+      entry: { action, rule, outcome: `Queda como evidencia del incidente abierto (${marked.security}).` },
+    };
+  }
+  const label = kind === "power_cut" ? "corte de energía" : "entrada no autorizada";
+  return {
+    state: { ...marked, security: "ALERT", incident: kind },
+    entry: { action, rule, outcome: `Seguridad en ALERT. Se abre un incidente de ${label}.` },
+  };
 }
 
 function signalChange(state: SimState, action: SimAction, patch: Partial<SimState>, lost: boolean): StepResult {
-  const next = escalate({ ...state, ...patch });
+  const next = { ...state, ...patch };
   const conn = connectivity(next);
-  let outcome: string;
-  if (next.security !== state.security) {
-    outcome = `Conectividad ${conn}. Con evidencia independiente ya registrada, la seguridad pasa a ${next.security}.`;
-  } else if (lost) {
-    outcome = `Conectividad ${conn}. La seguridad sigue en ${next.security}: perder señal no es un robo.`;
-  } else {
-    outcome = `Conectividad ${conn}. La seguridad no cambia al recuperar la señal.`;
-  }
   return {
     state: next,
-    entry: { action, rule: "Pérdida de señal solo cambia la conectividad (INV-02)", outcome },
+    entry: {
+      action,
+      rule: "Un evento de señal cambia solo la conectividad (INV-02, ADR-0016)",
+      outcome: lost
+        ? `Conectividad ${conn}. La seguridad sigue en ${next.security}: perder señal no es un robo.`
+        : `Conectividad ${conn}. La seguridad no cambia al recuperar la señal.`,
+    },
   };
 }
 
@@ -115,45 +129,44 @@ export function step(state: SimState, action: SimAction): StepResult {
         entry: {
           action,
           rule: "Identidad del conductor con NFC + PIN (reto-respuesta)",
-          outcome: "Conductor autenticado. Abrir la puerta ya no genera alerta.",
+          outcome: "Conductor autenticado. El vehículo ya no está desatendido.",
         },
       };
 
-    case "door_opened": {
+    case "door_opened":
       if (state.driverAuthenticated) {
         return {
           state,
-          entry: { action, rule: "Regla 3: puerta con conductor autenticado", outcome: "Apertura legítima. Sin alerta." },
+          entry: { action, rule: "R-002: la puerta solo alerta si el vehículo está desatendido", outcome: "Apertura legítima. Sin alerta." },
         };
       }
-      const marked = withEvidence(state, "door_unauthenticated");
-      const alreadyHigh = marked.security === "INCIDENT" || marked.security === "ALERT";
-      const raised: SimState = alreadyHigh
-        ? marked
-        : { ...marked, security: "ALERT", incident: marked.incident ?? "unauthorized_entry" };
-      return {
-        state: raised,
-        entry: {
-          action,
-          rule: "Regla 3: puerta abierta sin conductor, vehículo estacionado",
-          outcome: alreadyHigh
-            ? `Queda como evidencia del estado actual (${raised.security}).`
-            : "Seguridad en ALERT. Se abre un incidente de entrada no autorizada.",
-        },
-      };
-    }
+      return unattended(state, action, "door_unauthenticated", "unauthorized_entry", "R-002: puerta abierta con el vehículo desatendido");
 
     case "power_main_lost": {
-      const marked = escalate(withEvidence({ ...state, power: "BACKUP" }, "power_main_lost"));
+      const onBackup: SimState = { ...state, power: "BACKUP" };
+      if (!state.driverAuthenticated) {
+        return unattended(onBackup, action, "power_main_lost", "power_cut", "R-005: corte de energía con el vehículo desatendido");
+      }
+      const marked = withEvidence(onBackup, "power_main_lost");
+      if (marked.security === "NORMAL") {
+        return {
+          state: { ...marked, security: "SUSPICIOUS" },
+          entry: {
+            action,
+            rule: "R-003: primera evidencia independiente",
+            outcome: "Energía en BACKUP. Con el conductor presente es una sospecha: SUSPICIOUS.",
+          },
+        };
+      }
       return {
         state: marked,
         entry: {
           action,
-          rule: "Corte de energía principal: entra la batería de respaldo",
+          rule: "R-003: evidencia independiente",
           outcome:
-            marked.security === state.security
-              ? `Energía en BACKUP. Queda registrado como evidencia; la seguridad sigue en ${marked.security}.`
-              : `Energía en BACKUP. Junto con la pérdida de señal, la seguridad pasa a ${marked.security}.`,
+            marked.security === "RECOVERY"
+              ? "Energía en BACKUP. Queda como evidencia nueva: la recuperación no termina sola mientras esté vigente."
+              : `Energía en BACKUP. Queda registrada como evidencia; la seguridad sigue en ${marked.security}.`,
         },
       };
     }
@@ -173,8 +186,10 @@ export function step(state: SimState, action: SimAction): StepResult {
         state: { ...state, security: "INCIDENT", incident: "panic" },
         entry: {
           action,
-          rule: "Regla 1: el pánico abre un incidente de inmediato",
-          outcome: "INCIDENT en modo silencioso. La cabina no muestra nada; el operador recibe el aviso.",
+          rule: "R-001: el pánico abre un incidente de inmediato",
+          outcome: state.cellular
+            ? "INCIDENT en modo silencioso. La cabina no muestra nada y el aviso sale por el enlace celular hacia el operador."
+            : "INCIDENT en modo silencioso. Sin enlace celular el aviso queda guardado en el camión y sale cuando vuelva la señal.",
         },
       };
 
@@ -183,7 +198,7 @@ export function step(state: SimState, action: SimAction): StepResult {
         state,
         entry: {
           action,
-          rule: "Regla 5: el conductor nunca cierra un incidente",
+          rule: "R-010: el conductor nunca cierra un incidente",
           outcome:
             state.incident === null
               ? "No hay incidente abierto."
@@ -192,8 +207,18 @@ export function step(state: SimState, action: SimAction): StepResult {
       };
 
     case "operator_close": {
-      if (state.security === "NORMAL" || state.security === "RECOVERY") {
-        return { state, entry: { action, rule: "Cierre por operador", outcome: "No hay nada que cerrar." } };
+      if (state.incident === null || !isOpen(state.security)) {
+        return {
+          state,
+          entry: {
+            action,
+            rule: "R-007: el cierre solo actúa sobre un incidente abierto",
+            outcome:
+              state.security === "SUSPICIOUS"
+                ? "No hay incidente que cerrar. Una sospecha vuelve a NORMAL sola cuando vence su evidencia (R-006), algo que esta demo no simula."
+                : "No hay incidente abierto que cerrar.",
+          },
+        };
       }
       if (!state.cellular) {
         return {
@@ -206,11 +231,11 @@ export function step(state: SimState, action: SimAction): StepResult {
         };
       }
       return {
-        state: { ...state, security: "RECOVERY" },
+        state: { ...state, security: "RECOVERY", evidence: [] },
         entry: {
           action,
-          rule: "Regla 5: cierre por operador con canal remoto firmado",
-          outcome: "Seguridad en RECOVERY. Falta la confirmación del operador para volver a NORMAL.",
+          rule: "R-007: cierre por operador con canal remoto firmado",
+          outcome: "Seguridad en RECOVERY. La evidencia queda archivada con el incidente. Falta la confirmación del operador.",
         },
       };
     }
@@ -219,20 +244,30 @@ export function step(state: SimState, action: SimAction): StepResult {
       if (state.security !== "RECOVERY") {
         return {
           state,
-          entry: { action, rule: "Confirmación de cierre", outcome: "Primero el operador debe cerrar el incidente." },
+          entry: { action, rule: "R-008: confirmación de cierre", outcome: "Primero el operador debe cerrar el incidente." },
         };
       }
       if (!state.cellular) {
         return {
           state,
-          entry: { action, rule: "Confirmación de cierre", outcome: "La confirmación no llega sin enlace celular." },
+          entry: { action, rule: "R-008: confirmación de cierre", outcome: "La confirmación no llega sin enlace celular." },
+        };
+      }
+      if (state.evidence.length > 0) {
+        return {
+          state: { ...state, security: "SUSPICIOUS", incident: null },
+          entry: {
+            action,
+            rule: "R-008 y R-003: cierre con evidencia nueva vigente",
+            outcome: "El incidente queda cerrado y auditado, pero la evidencia que llegó después del cierre sigue vigente: SUSPICIOUS.",
+          },
         };
       }
       return {
-        state: { ...state, security: "NORMAL", incident: null, evidence: [] },
+        state: { ...state, security: "NORMAL", incident: null },
         entry: {
           action,
-          rule: "Regla 5: segunda acción del operador",
+          rule: "R-008: segunda acción del operador",
           outcome: "Seguridad en NORMAL. El incidente queda cerrado y auditado.",
         },
       };

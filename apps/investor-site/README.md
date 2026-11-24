@@ -10,11 +10,13 @@ No es parte del sistema Guardian: no importa código de `packages/` ni corre en 
 |---|---|---|
 | Generador | **Astro 7.4** (`output: "static"`) | HTML estático por defecto y cero JavaScript donde no hace falta. Las piezas interactivas son islas que se hidratan solo al entrar en pantalla (`client:visible`). |
 | Interactividad | **React 19.1** vía `@astrojs/react` | Mismo lenguaje que el simulador web del Sprint 5 (ADR-0002). |
-| 3D | **Three.js 0.187** + **React Three Fiber 9.8** + **drei 10.7** | Escena del camión en el inicio y gabinete explosionado en Ensamblaje, hechos con primitivas: no se descarga ningún modelo externo. Respetan `prefers-reduced-motion`. |
+| 3D | **Three.js 0.187** + **React Three Fiber 9.8** + **drei 10.7** | Escena del camión en el inicio y gabinete explosionado en Ensamblaje, hechos con primitivas: no se descarga ningún modelo externo. Respetan `prefers-reduced-motion`, el gabinete tiene botón de pausa y, sin WebGL, ambas caen a un respaldo (`WebGLGuard`). |
 | Lenguaje | **TypeScript 6** en modo `strictest` | `astro check` en 0 errores. |
 | Estilos | CSS propio con tokens en `src/styles/global.css` | Sin framework de CSS; una sola familia tipográfica (Archivo, eje de ancho variable) servida por Google Fonts. |
-| Tests unitarios | **Vitest 5.1** + cobertura v8 | Umbral de 100 % en líneas, ramas, funciones y sentencias sobre `src/lib` y `src/data`. |
-| E2E | **Playwright 1.63** + **axe-core** | Contra el build real (`astro build && astro preview`) en escritorio y en móvil (Pixel 7). |
+| Tests unitarios | **Vitest 5.1** + cobertura v8 | Umbral de 100 % en líneas, ramas, funciones y sentencias sobre `src/lib` y `src/data`. Instantáneas del texto publicado. |
+| Mutación (G08) | **Stryker 10.1** | Sobre `src/lib` y `src/data`, umbral de 80 %. Resultado al 24 de noviembre de 2026: 98,63 %. |
+| E2E | **Playwright 1.63** + **axe-core** | Contra el build real (`astro build && astro preview`) en escritorio y en móvil (Pixel 7). axe con WCAG 2.2 AA después de hidratar todas las islas. Además: la CSP real de `vercel.json` (`tests/e2e/support/headers-server.mjs`), sin WebGL y con movimiento reducido. |
+| CI | Job `investor-site` en `.github/workflows/ci.yml` | Tipos, unitarios, Stryker, build y E2E en cada PR. |
 | Hosting | **Vercel**, sitio estático en su CDN | Cabeceras de seguridad en `vercel.json`: CSP, HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`. Activos con caché inmutable. |
 
 Las versiones están fijadas exactas en `package.json` y tenían al menos dos semanas de publicadas el día de la elección (24 de noviembre de 2026).
@@ -24,7 +26,7 @@ Las versiones están fijadas exactas en `package.json` y tenían al menos dos se
 - **Estático y sin servidor.** No hay formularios, cookies ni datos de usuario. Nada que atacar del lado del servidor.
 - **`noindex`.** El sitio no se indexa en buscadores: se comparte por enlace con inversionistas.
 - **Contenido como datos.** Roadmap, puertos, módulos, BOM y cifras están en `src/data/content.ts`, cada bloque con su fuente en `docs/`. Cambiar el roadmap es cambiar un archivo con tests.
-- **La demostración de reglas no es el reducer.** `src/lib/guardian-sim.ts` es una versión simplificada de ADR-0010 para que un visitante vea las garantías centrales. Sus tests verifican por búsqueda exhaustiva que ninguna secuencia de pérdidas de señal llega a `ALERT` o `INCIDENT`, que solo el pánico produce `INCIDENT` y que el conductor nunca sale de `INCIDENT`.
+- **La demostración de reglas no es el reducer.** `src/lib/guardian-sim.ts` es una versión simplificada de ADR-0010, ADR-0016 y SPRINT-03-PLAN §4 (R-001, R-002, R-003, R-005, R-007, R-008, R-010), sin ventanas ni plazos. Sus tests recorren todos los estados alcanzables en 5 pasos y verifican que una acción de señal no cambia nada más que los enlaces, que solo el pánico produce `INCIDENT`, que solo el operador con enlace sale de `INCIDENT` y que `RECOVERY` siempre tiene un incidente.
 
 ## Comandos
 
@@ -33,6 +35,7 @@ pnpm install                     # desde la raíz del repo (workspace pnpm)
 cd apps/investor-site
 pnpm dev                         # servidor local en http://localhost:4321
 pnpm test                        # Vitest con cobertura (exige 100 %)
+pnpm mutation                    # Stryker (exige 80 %)
 pnpm check                       # astro check (tipos)
 pnpm build                       # genera dist/
 pnpm e2e                         # Playwright + axe contra el build

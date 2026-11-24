@@ -1,5 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { WebGLGuard, usePrefersReducedMotion } from "./webgl";
 import * as THREE from "three";
 
 /**
@@ -12,18 +13,6 @@ import * as THREE from "three";
 const ASPHALT = "#101823";
 const MARKING = "#f2c230";
 const SECURE = "#48c2b3";
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const q = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(q.matches);
-    update();
-    q.addEventListener("change", update);
-    return () => q.removeEventListener("change", update);
-  }, []);
-  return reduced;
-}
 
 function Road({ moving }: { moving: boolean }) {
   const dashes = useRef<THREE.InstancedMesh>(null);
@@ -130,7 +119,14 @@ function Pulse({ origin, delay }: { origin: [number, number, number]; delay: num
   return (
     <mesh ref={ref} position={origin} rotation-x={-Math.PI / 2}>
       <ringGeometry args={[0.96, 1, 64]} />
-      <meshBasicMaterial ref={mat} color={SECURE} transparent opacity={0.4} toneMapped={false} side={THREE.DoubleSide} />
+      <meshBasicMaterial
+        ref={mat}
+        color={SECURE}
+        transparent
+        opacity={0.4}
+        toneMapped={false}
+        side={THREE.DoubleSide}
+      />
     </mesh>
   );
 }
@@ -244,7 +240,15 @@ function Truck({ moving }: { moving: boolean }) {
         </>
       )}
       {/* Luz de faros sobre la vía */}
-      <spotLight position={[6.4, 1.3, 0]} angle={0.5} penumbra={0.6} intensity={60} distance={30} color="#fff1cc" target-position={[20, 0, 0]} />
+      <spotLight
+        position={[6.4, 1.3, 0]}
+        angle={0.5}
+        penumbra={0.6}
+        intensity={60}
+        distance={30}
+        color="#fff1cc"
+        target-position={[20, 0, 0]}
+      />
     </group>
   );
 }
@@ -284,22 +288,30 @@ export default function HeroScene() {
   const reduced = usePrefersReducedMotion();
   const moving = !reduced;
   return (
-    <Canvas
-      shadows
-      dpr={[1, 1.75]}
-      camera={{ position: [10, 5.2, 14], fov: 34 }}
-      gl={{ antialias: true, powerPreference: "high-performance" }}
-      aria-hidden="true"
-    >
-      <color attach="background" args={[ASPHALT]} />
-      <fog attach="fog" args={[ASPHALT, 22, 62]} />
-      <hemisphereLight args={["#8aa3c2", "#1a2430", 1.4]} />
-      <ambientLight intensity={0.35} />
-      <directionalLight position={[-8, 14, 10]} intensity={2.2} color="#c4d4ea" castShadow shadow-mapSize={[1024, 1024]} />
-      <pointLight position={[-14, 6, -10]} intensity={40} color={MARKING} distance={30} />
-      <Road moving={moving} />
-      <Truck moving={moving} />
-      <CameraRig moving={moving} />
-    </Canvas>
+    <WebGLGuard fallback={null}>
+      <Canvas
+        shadows
+        dpr={[1, 1.75]}
+        camera={{ position: [10, 5.2, 14], fov: 34 }}
+        gl={{ antialias: true, powerPreference: "high-performance" }}
+        aria-hidden="true"
+      >
+        <color attach="background" args={[ASPHALT]} />
+        <fog attach="fog" args={[ASPHALT, 22, 62]} />
+        <hemisphereLight args={["#8aa3c2", "#1a2430", 1.4]} />
+        <ambientLight intensity={0.35} />
+        <directionalLight
+          position={[-8, 14, 10]}
+          intensity={2.2}
+          color="#c4d4ea"
+          castShadow
+          shadow-mapSize={[1024, 1024]}
+        />
+        <pointLight position={[-14, 6, -10]} intensity={40} color={MARKING} distance={30} />
+        <Road moving={moving} />
+        <Truck moving={moving} />
+        <CameraRig moving={moving} />
+      </Canvas>
+    </WebGLGuard>
   );
 }

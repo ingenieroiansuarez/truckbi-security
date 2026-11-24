@@ -8,6 +8,8 @@
  * marcado como supuesto del autor. Detalle en apps/investor-site/README.md, "Modelo de costos".
  */
 
+import { isValidRate } from "../lib/format";
+
 export type SourceId =
   | "smmlv"
   | "levels-sw"
@@ -404,7 +406,7 @@ export function findProfile(id: string, profiles: readonly Profile[] = PROFILES)
 /** Un extra en millones de COP con la tasa dada. */
 export function extraCop(extra: Extra, copPerUsd: number): Range {
   if (extra.currency === "COP") return { low: extra.low, high: extra.high };
-  if (!(copPerUsd > 0)) throw new RangeError("La tasa de cambio debe ser un número positivo");
+  if (!isValidRate(copPerUsd)) throw new RangeError("La tasa de cambio debe ser un número positivo y finito");
   return { low: (extra.low * copPerUsd) / 1_000_000, high: (extra.high * copPerUsd) / 1_000_000 };
 }
 

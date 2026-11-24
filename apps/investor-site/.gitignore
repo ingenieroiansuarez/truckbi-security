@@ -5,3 +5,5 @@ coverage/
 test-results/
 playwright-report/
 .vercel/
+.stryker-tmp/
+reports/

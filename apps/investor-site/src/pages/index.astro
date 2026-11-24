@@ -22,7 +22,7 @@ const FLOW = [
   { t: "Reglas", s: "Reducer determinista y explicable" },
   { t: "Incidente y evidencia", s: "Clip cifrado, traza de causalidad" },
   { t: "Outbox", s: "Espera la red el tiempo que haga falta" },
-  { t: "Nube y operador", s: "Recibe una sola vez cada evento" },
+  { t: "Nube y operador", s: "Diseñada para recibir una sola vez cada evento" },
 ];
 
 const SPOTS = [
@@ -110,17 +110,17 @@ const INSTALL = [
           </article>
           <article>
             <h3>Documenta</h3>
-            <p>Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifran con llaves que no viven en el disco.</p>
+            <p>Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado).</p>
           </article>
           <article>
             <h3>Reporta</h3>
-            <p>Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente llega a la nube una sola vez, sin pérdidas ni duplicados.</p>
+            <p>Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso.</p>
           </article>
         </div>
 
         <div class="never">
           <h3>Lo que Guardian nunca hace</h3>
-          <p class="muted">Son reglas del diseño, verificadas por tests en cada cambio. No hay forma de activarlas por configuración.</p>
+          <p class="muted">Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.</p>
           <ul>
             <li>No corta el motor ni inhibe el arranque.</li>
             <li>No bloquea puertas ni impide la salida de nadie.</li>
@@ -179,7 +179,7 @@ const INSTALL = [
           <p class="lede">
             Esta es una versión simplificada de las reglas v1 del sistema. Apague la señal, abra una puerta o presione el
             pánico y vea qué decide Guardian y qué regla lo justifica. El sistema real agrega ventanas de tiempo,
-            configuración firmada y más casos.
+            plazos de recuperación, configuración firmada y varios incidentes a la vez.
           </p>
         </div>
         <SimDemo client:visible />
@@ -208,7 +208,7 @@ const INSTALL = [
           <div class="arch-link" aria-hidden="true"><span>incidentes, cuando hay red</span></div>
           <div class="arch-node">
             <span class="arch-k">Nube</span>
-            <strong>Recibe una sola vez</strong>
+            <strong>Diseñada para recibir una sola vez</strong>
             <p>Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API.</p>
           </div>
           <div class="arch-link" aria-hidden="true"><span>aviso</span></div>
@@ -340,16 +340,18 @@ const INSTALL = [
                 <line x1="520" y1="303" x2="600" y2="303" stroke="var(--marking)" stroke-width="3"></line>
               </svg>
               {SPOTS.map((s) => (
-                <button type="button" class="spot" data-spot={s.id} style={`left:${s.x}%;top:${s.y}%`} aria-label={s.name}>
-                  <span aria-hidden="true"></span>
-                </button>
+                <span class="spot" data-spot={s.id} style={`left:${s.x}%;top:${s.y}%`} aria-hidden="true">
+                  <span></span>
+                </span>
               ))}
             </div>
             <ul class="spot-list">
               {SPOTS.map((s) => (
-                <li data-spot={s.id} tabindex="-1">
-                  <strong>{s.name}</strong>
-                  <span class="muted">{s.note}</span>
+                <li>
+                  <button type="button" data-spot={s.id}>
+                    <strong>{s.name}</strong>
+                    <span class="muted">{s.note}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -485,7 +487,8 @@ const INSTALL = [
   </footer>
 
   <script>
-    // Puntos de instalación: tocar un punto resalta su descripción y viceversa.
+    // Puntos de instalación: elegir una descripción resalta su punto en el camión; pasar el puntero por un
+    // punto resalta su descripción. Los puntos son solo visuales: la lista es el control accesible.
     const map = document.querySelector(".install-map");
     if (map) {
       const setActive = (id: string | null) => {
@@ -597,12 +600,12 @@ const INSTALL = [
     .install-map { display: grid; gap: .75rem; min-width: 0; }
     .truck-map { position: relative; margin-top: .5rem; }
     .truck-map svg { display: block; width: 100%; height: auto; }
-    .spot { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; border-radius: 50%; }
+    .spot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; display: grid; place-items: center; border-radius: 50%; }
     .spot span { width: 14px; height: 14px; border-radius: 50%; background: var(--secure); box-shadow: 0 0 0 4px color-mix(in srgb, var(--secure) 30%, transparent); transition: transform 160ms var(--ease-out), background 160ms var(--ease-out); }
     .spot[data-active] span { background: var(--marking); transform: scale(1.35); box-shadow: 0 0 0 6px color-mix(in srgb, var(--marking) 30%, transparent); }
     .spot-list { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .25rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
-    .spot-list li { display: grid; gap: .1rem; padding: .55rem .7rem; border-left: 2px solid var(--asphalt-line); }
-    .spot-list li[data-active] { border-left-color: var(--marking); background: var(--asphalt-raised); }
+    .spot-list button { width: 100%; min-height: 44px; display: grid; gap: .1rem; padding: .55rem .7rem; text-align: left; font: inherit; color: var(--fog); background: none; border: 0; border-left: 2px solid var(--asphalt-line); cursor: pointer; }
+    .spot-list button[data-active] { border-left-color: var(--marking); background: var(--asphalt-raised); }
     .spot-list .muted { font-size: var(--step--1); line-height: 1.45; }
     .install-steps ol { list-style: none; counter-reset: st; margin: 1rem 0 0; padding: 0; display: grid; }
     .install-steps li { counter-increment: st; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); column-gap: .75rem; padding: .85rem 0; border-bottom: 1px solid var(--asphalt-line); }

@@ -1,0 +1,62 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const SECTIONS = ["proyecto", "pruebelo", "arquitectura", "hardware", "ensamblaje", "roadmap", "costos"];
+
+async function hydrateAll(page: Page) {
+  for (const id of SECTIONS) await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+  await expect(page.locator("astro-island[ssr]")).toHaveCount(0, { timeout: 20_000 });
+}
+
+test.describe("cabeceras reales de vercel.json", () => {
+  test("la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes", async ({ page }) => {
+    const violations: string[] = [];
+    await page.exposeFunction("reportViolation", (v: string) => violations.push(v));
+    await page.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) => {
+        (window as unknown as { reportViolation: (v: string) => void }).reportViolation(`${e.violatedDirective} ${e.blockedURI}`);
+      });
+    });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const response = await page.goto("http://localhost:4322/");
+    const headers = response?.headers() ?? {};
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["strict-transport-security"]).toContain("max-age=");
+    await hydrateAll(page);
+    const sim = page.locator("#pruebelo");
+    await sim.getByRole("button", { name: "Presionar pánico" }).click();
+    await expect(sim.getByTestId("security")).toHaveAttribute("data-value", "INCIDENT");
+    expect(violations).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("movimiento reducido", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("el gabinete 3D no gira solo y no ofrece botón de pausa", async ({ page }) => {
+    await page.goto("/");
+    const stage = page.locator("#ensamblaje .asm-stage");
+    await stage.scrollIntoViewIfNeeded();
+    const canvas = stage.locator("canvas");
+    await expect(canvas).toBeVisible({ timeout: 20_000 });
+    await expect(stage.getByRole("button", { name: /giro/ })).toHaveCount(0);
+    await page.waitForTimeout(1500);
+    const a = await canvas.screenshot();
+    await page.waitForTimeout(1500);
+    const b = await canvas.screenshot();
+    expect(a.equals(b)).toBe(true);
+  });
+});
+
+test.describe("con movimiento", () => {
+  test("el giro del gabinete se puede pausar", async ({ page }) => {
+    await page.goto("/");
+    const stage = page.locator("#ensamblaje .asm-stage");
+    await stage.scrollIntoViewIfNeeded();
+    const pause = stage.getByRole("button", { name: "Pausar giro" });
+    await pause.click();
+    await expect(stage.getByRole("button", { name: "Reanudar giro" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
