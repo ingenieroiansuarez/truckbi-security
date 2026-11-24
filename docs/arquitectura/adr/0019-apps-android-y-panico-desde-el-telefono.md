@@ -31,7 +31,7 @@ Fuerzas:
 
 2. **App del operador.**
    - Habla solo con la nube, igual que la consola web del operador. Nunca habla con el camión.
-   - Cada acción (cerrar y confirmar, R-007 y R-008) se firma con una llave no exportable del Android Keystore, por el canal de acciones firmadas del Sprint 4 (ADR-0018, que se publica con el PR del Sprint 4 y todavía no está en esta rama). El cierre sigue siendo de dos acciones firmadas.
+   - Cada acción (cerrar y confirmar, R-007 y R-008) se firma con una llave no exportable del Android Keystore, por el canal de acciones firmadas del Sprint 4. Ese canal se define en el PR del Sprint 4, que todavía no está en esta rama: su plan lo asigna a un "ADR-0019: canal de acciones firmadas", número que choca con este ADR y que hay que renumerar al fusionar las dos ramas. ADR-0018 (credencial del dispositivo) trata lo que el dispositivo firma al subir, no este canal. El cierre sigue siendo de dos acciones firmadas.
    - El algoritmo de esa llave se fija en el Sprint 7B según lo que soporte el Keystore de los teléfonos objetivo (incógnita nueva, ver abajo). El canal de la nube tiene que aceptarlo.
 
 3. **Pánico desde la app del conductor.**

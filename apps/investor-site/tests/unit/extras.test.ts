@@ -159,7 +159,7 @@ describe("lo que el texto afirma coincide con la documentación", () => {
   it("no dice que la arquitectura tenga una sola dirección (ADV-0014-97)", () => {
     // Hacia el equipo bajan el cierre del operador, la configuración y las actualizaciones, todo firmado (ADR-0010).
     for (const [path, src] of Object.entries(PUBLISHED)) {
-      expect(src, path).not.toMatch(/sola dirección|ninguna orden vuelve|órdenes enviadas al camión/i);
+      expect(src, path).not.toMatch(/sola dirección|ninguna orden vuelve|órdenes enviadas al camión|flecha vuelve/i);
     }
   });
 

@@ -1,0 +1,258 @@
+
+Running 98 tests using 3 workers
+
+  ✓   1 [escritorio] › v5/author-e2e/adv4.spec.ts:56:3 › movimiento reducido › ADV-0014-105a: con movimiento reducido las cifras nunca cambian de texto (6.1s)
+  ✓   3 [escritorio] › v5/author-e2e/adv4.spec.ts:64:1 › ADV-0014-105b: con la pausa pulsada antes de bajar, las cifras nunca cambian de texto (7.4s)
+  ✓   5 [escritorio] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira (9.5s)
+  ✓   2 [escritorio] › v5/author-e2e/adv4.spec.ts:72:1 › ADV-0014-105c (control): sin reducción, las cifras sí cuentan (22.6s)
+  ✓   6 [escritorio] › v5/author-e2e/adv4.spec.ts:122:1 › ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira (12.7s)
+  ✓   7 [escritorio] › v5/author-e2e/adv4.spec.ts:135:1 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió (7.6s)
+  ✓   8 [escritorio] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/resumen-ejecutivo (764ms)
+  ✘   4 [escritorio] › v5/author-e2e/adv4.spec.ts:79:1 › control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS) (24.8s)
+  ✓  10 [escritorio] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/roadmap (861ms)
+  ✓   9 [escritorio] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/presupuesto (1.3s)
+  ✓  12 [escritorio] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/arquitectura-y-seguridad (1.0s)
+  ✓  13 [escritorio] › v5/author-e2e/adv4.spec.ts:164:1 › control del adversario 4: las páginas de documentos sirven sin violar la CSP real (1.3s)
+[]
+  ✓  15 [escritorio] › v5/author-e2e/journey.spec.ts:28:1 › el menú marca el capítulo actual (557ms)
+  ✓  11 [escritorio] › v5/author-e2e/adv4.spec.ts:156:1 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier (2.1s)
+  ✓  17 [escritorio] › v5/author-e2e/journey.spec.ts:53:1 › ADV-0014-71: la pausa también detiene el flujo SVG y la barra del sprint activo (2.3s)
+  ✓  14 [escritorio] › v5/author-e2e/journey.spec.ts:15:1 › la escena queda fija detrás de la página y sigue el capítulo (5.0s)
+  ✓  19 [escritorio] › v5/author-e2e/journey.spec.ts:94:3 › movimiento reducido › los paneles y titulares se ven completos sin animación (423ms)
+  ✓  16 [escritorio] › v5/author-e2e/journey.spec.ts:35:1 › ADV-0014-70: una pausa pedida antes de que cargue la escena se respeta (6.2s)
+  ✓  21 [escritorio] › v5/author-e2e/journey.spec.ts:122:1 › ADV-0014-88: las animaciones atadas al scroll llegan al navegador en el build (368ms)
+  ✓  22 [escritorio] › v5/author-e2e/journey.spec.ts:134:1 › ADV-0014-92: la pausa sigue a la vista en cualquier capítulo (584ms)
+  ✓  18 [escritorio] › v5/author-e2e/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) (5.9s)
+  ✓  20 [escritorio] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena (11.7s)
+  ✓  25 [escritorio] › v5/author-e2e/robustness.spec.ts:37:3 › movimiento reducido › el gabinete 3D no gira solo y no ofrece botón de pausa (8.3s)
+  ✓  26 [escritorio] › v5/author-e2e/robustness.spec.ts:53:3 › con movimiento › el giro del gabinete se puede pausar (4.0s)
+  ✓  24 [escritorio] › v5/author-e2e/robustness.spec.ts:10:3 › cabeceras reales de vercel.json › la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes (29.5s)
+  ✓  27 [escritorio] › v5/author-e2e/robustness.spec.ts:64:3 › portada › V-0014-05: la escena de portada se puede pausar (9.5s)
+  ✓  29 [escritorio] › v5/author-e2e/site.spec.ts:17:1 › muestra las secciones pedidas, en orden (2.3s)
+  ✓  28 [escritorio] › v5/author-e2e/robustness.spec.ts:82:3 › portada con movimiento reducido › V-0014-05: la escena queda quieta y no ofrece pausa (5.2s)
+  ✓  31 [escritorio] › v5/author-e2e/site.spec.ts:49:1 › INV-02 en la demostración: perder toda la señal no alerta (3.9s)
+  ✓  30 [escritorio] › v5/author-e2e/site.spec.ts:36:1 › no hay scroll horizontal ni errores de JavaScript con todas las islas montadas (25.1s)
+  ✓  32 [escritorio] › v5/author-e2e/site.spec.ts:58:1 › pánico: el conductor no cierra y sin señal el operador tampoco (20.6s)
+  ✓  34 [escritorio] › v5/author-e2e/site.spec.ts:81:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida (5.8s)
+  ✓  33 [escritorio] › v5/author-e2e/site.spec.ts:73:1 › los adaptadores cambian de simulado a físico (8.3s)
+  ✓  36 [escritorio] › v5/author-e2e/site.spec.ts:105:1 › los puntos de instalación se eligen desde la lista (634ms)
+  ✓  37 [escritorio] › v5/author-e2e/site.spec.ts:111:1 › ningún texto visible promete actuar sobre el vehículo (390ms)
+  ✓  35 [escritorio] › v5/author-e2e/site.spec.ts:97:1 › corte de energía con el camión desatendido abre una alerta (3.7s)
+  ✓  39 [escritorio] › v5/author-e2e/site.spec.ts:125:1 › V-0014-01: confirmar el cierre con evidencia nueva deja la seguridad en NORMAL (13.4s)
+  ✓  40 [escritorio] › v5/author-e2e/site.spec.ts:134:1 › comparación por categoría, con Guardian en la última columna (787ms)
+  ✓  41 [escritorio] › v5/author-e2e/site.spec.ts:141:1 › hardware: una ilustración por pieza y el presupuesto de compra del MVP (3.0s)
+  ✓  42 [escritorio] › v5/author-e2e/site.spec.ts:159:1 › el MVP 1 incluye las dos apps Android y la del conductor no cierra incidentes (588ms)
+contraste p98: que-es h2: 12.37 | que-es .lede: 8.06 | diferencia h2: 15.27 | diferencia .lede: 7.88 | construccion h2: 11.33 | construccion .lede: 6.85 | presupuesto-hardware h2: 13.75 | presupuesto-hardware .lede: 6.87 | costos h2: 11.84 | costos .lede: 7.83 | roadmap h2: 14.50 | roadmap .lede: 8.23 | avance h2: 14.28 | avance .lede: 7.69
+  ✓  23 [escritorio] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (1.5m)
+  ✓  43 [escritorio] › v5/author-e2e/site.spec.ts:167:1 › cada capítulo abre con su cifra, que termina en el valor real (5.6s)
+  ✓  45 [escritorio] › v5/author-e2e/site.spec.ts:189:1 › el roadmap marca dónde va el proyecto hoy (635ms)
+  ✓  44 [escritorio] › v5/author-e2e/site.spec.ts:178:1 › el detalle plegado se abre y se cierra (7.8s)
+  ✓  46 [escritorio] › v5/author-e2e/site.spec.ts:195:1 › documentos: cinco descargas en PDF y su versión para el navegador (4.0s)
+  ✘  38 [escritorio] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) (30.3s)
+  ✓  47 [escritorio] › v5/author-e2e/site.spec.ts:215:1 › el dossier trae todas las partes y las reglas que nunca se rompen (2.1s)
+  ✓  49 [escritorio] › v5/author-e2e/no-webgl.spec.ts:7:1 › la lista de capas y el resto del sitio siguen funcionando (1.7s)
+  ✓  50 [movil] › v5/author-e2e/adv4.spec.ts:56:3 › movimiento reducido › ADV-0014-105a: con movimiento reducido las cifras nunca cambian de texto (5.9s)
+  ✓  48 [escritorio] › v5/author-e2e/site.spec.ts:226:1 › simulador: un caso guiado se reproduce paso a paso y deja su lección (7.7s)
+  ✓  51 [movil] › v5/author-e2e/adv4.spec.ts:64:1 › ADV-0014-105b: con la pausa pulsada antes de bajar, las cifras nunca cambian de texto (6.6s)
+  ✓  54 [movil] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira (9.0s)
+  ✓  52 [movil] › v5/author-e2e/adv4.spec.ts:72:1 › ADV-0014-105c (control): sin reducción, las cifras sí cuentan (23.9s)
+  ✓  55 [movil] › v5/author-e2e/adv4.spec.ts:122:1 › ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira (11.9s)
+  ✓  57 [movil] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/resumen-ejecutivo (1.1s)
+  ✓  58 [movil] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/presupuesto (1.3s)
+  ✓  59 [movil] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/roadmap (862ms)
+  ✓  53 [movil] › v5/author-e2e/adv4.spec.ts:79:1 › control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS) (25.9s)
+  ✓  60 [movil] › v5/author-e2e/adv4.spec.ts:149:3 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/arquitectura-y-seguridad (823ms)
+  ✓  56 [movil] › v5/author-e2e/adv4.spec.ts:135:1 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió (4.6s)
+  ✓  62 [movil] › v5/author-e2e/adv4.spec.ts:164:1 › control del adversario 4: las páginas de documentos sirven sin violar la CSP real (1.3s)
+[]
+  ✓  61 [movil] › v5/author-e2e/adv4.spec.ts:156:1 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier (2.3s)
+  ✓  64 [movil] › v5/author-e2e/journey.spec.ts:28:1 › el menú marca el capítulo actual (422ms)
+  ✓  66 [movil] › v5/author-e2e/journey.spec.ts:53:1 › ADV-0014-71: la pausa también detiene el flujo SVG y la barra del sprint activo (690ms)
+  ✓  63 [movil] › v5/author-e2e/journey.spec.ts:15:1 › la escena queda fija detrás de la página y sigue el capítulo (4.2s)
+  ✓  68 [movil] › v5/author-e2e/journey.spec.ts:94:3 › movimiento reducido › los paneles y titulares se ven completos sin animación (509ms)
+  ✓  67 [movil] › v5/author-e2e/journey.spec.ts:68:3 › movimiento reducido › la cámara no viaja con el scroll ni con el puntero (ADV-0014-72) (6.0s)
+  ✓  65 [movil] › v5/author-e2e/journey.spec.ts:35:1 › ADV-0014-70: una pausa pedida antes de que cargue la escena se respeta (7.2s)
+  -  70 [movil] › v5/author-e2e/journey.spec.ts:122:1 › ADV-0014-88: las animaciones atadas al scroll llegan al navegador en el build
+  ✓  71 [movil] › v5/author-e2e/journey.spec.ts:134:1 › ADV-0014-92: la pausa sigue a la vista en cualquier capítulo (819ms)
+  ✓  69 [movil] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena (9.4s)
+  ✓  74 [movil] › v5/author-e2e/robustness.spec.ts:37:3 › movimiento reducido › el gabinete 3D no gira solo y no ofrece botón de pausa (7.3s)
+  ✓  75 [movil] › v5/author-e2e/robustness.spec.ts:53:3 › con movimiento › el giro del gabinete se puede pausar (6.0s)
+  ✓  76 [movil] › v5/author-e2e/robustness.spec.ts:64:3 › portada › V-0014-05: la escena de portada se puede pausar (9.1s)
+  ✓  73 [movil] › v5/author-e2e/robustness.spec.ts:10:3 › cabeceras reales de vercel.json › la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes (29.7s)
+  ✓  78 [movil] › v5/author-e2e/site.spec.ts:17:1 › muestra las secciones pedidas, en orden (795ms)
+  ✓  77 [movil] › v5/author-e2e/robustness.spec.ts:82:3 › portada con movimiento reducido › V-0014-05: la escena queda quieta y no ofrece pausa (5.3s)
+  ✓  80 [movil] › v5/author-e2e/site.spec.ts:49:1 › INV-02 en la demostración: perder toda la señal no alerta (2.7s)
+  ✓  81 [movil] › v5/author-e2e/site.spec.ts:58:1 › pánico: el conductor no cierra y sin señal el operador tampoco (19.4s)
+  ✓  79 [movil] › v5/author-e2e/site.spec.ts:36:1 › no hay scroll horizontal ni errores de JavaScript con todas las islas montadas (28.2s)
+  ✓  82 [movil] › v5/author-e2e/site.spec.ts:73:1 › los adaptadores cambian de simulado a físico (4.3s)
+  ✓  84 [movil] › v5/author-e2e/site.spec.ts:97:1 › corte de energía con el camión desatendido abre una alerta (6.8s)
+  ✓  85 [movil] › v5/author-e2e/site.spec.ts:105:1 › los puntos de instalación se eligen desde la lista (597ms)
+  ✓  86 [movil] › v5/author-e2e/site.spec.ts:111:1 › ningún texto visible promete actuar sobre el vehículo (462ms)
+  ✘  83 [movil] › v5/author-e2e/site.spec.ts:81:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida (30.5s)
+contraste p98: que-es h2: 13.52 | que-es .lede: 8.08 | diferencia h2: 15.62 | diferencia .lede: 7.99 | construccion h2: 13.25 | construccion .lede: 7.31 | presupuesto-hardware h2: 14.56 | presupuesto-hardware .lede: 7.65 | costos h2: 14.15 | costos .lede: 8.06 | roadmap h2: 15.36 | roadmap .lede: 8.00 | avance h2: 15.37 | avance .lede: 8.14
+  ✓  72 [movil] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (1.6m)
+  ✓  89 [movil] › v5/author-e2e/site.spec.ts:134:1 › comparación por categoría, con Guardian en la última columna (438ms)
+  ✓  90 [movil] › v5/author-e2e/site.spec.ts:141:1 › hardware: una ilustración por pieza y el presupuesto de compra del MVP (2.7s)
+  ✓  91 [movil] › v5/author-e2e/site.spec.ts:159:1 › el MVP 1 incluye las dos apps Android y la del conductor no cierra incidentes (807ms)
+  ✓  88 [movil] › v5/author-e2e/site.spec.ts:125:1 › V-0014-01: confirmar el cierre con evidencia nueva deja la seguridad en NORMAL (8.2s)
+  ✘  87 [movil] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) (31.0s)
+  ✓  94 [movil] › v5/author-e2e/site.spec.ts:189:1 › el roadmap marca dónde va el proyecto hoy (529ms)
+  ✓  92 [movil] › v5/author-e2e/site.spec.ts:167:1 › cada capítulo abre con su cifra, que termina en el valor real (3.0s)
+  ✓  95 [movil] › v5/author-e2e/site.spec.ts:195:1 › documentos: cinco descargas en PDF y su versión para el navegador (3.6s)
+  ✓  93 [movil] › v5/author-e2e/site.spec.ts:178:1 › el detalle plegado se abre y se cierra (5.0s)
+  ✓  96 [movil] › v5/author-e2e/site.spec.ts:215:1 › el dossier trae todas las partes y las reglas que nunca se rompen (2.3s)
+  ✓  98 [movil] › v5/author-e2e/no-webgl.spec.ts:7:1 › la lista de capas y el resto del sitio siguen funcionando (1.2s)
+  ✓  97 [movil] › v5/author-e2e/site.spec.ts:226:1 › simulador: un caso guiado se reproduce paso a paso y deja su lección (5.8s)
+
+
+  1) [escritorio] › v5/author-e2e/adv4.spec.ts:79:1 › control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS) 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "roadmap: alturas 137 lede.top 18640/17753 textos 15 a 18 meses",
+    + ]
+
+       99 |     if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
+      100 |   }
+    > 101 |   expect(report).toEqual([]);
+          |                  ^
+      102 | });
+      103 |
+      104 | test("ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira", async ({ page }) => {
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/adv4.spec.ts:101:18
+
+    Error Context: test-results/adv4-control-del-adversari-614d9--el-contenido-de-abajo-CLS--escritorio/error-context.md
+
+  2) [escritorio] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: frame.evaluate: Test timeout of 30000ms exceeded.
+
+      118 | test("accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado)", async ({ page }) => {
+      119 |   await hydrateAll(page);
+    > 120 |   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+          |                   ^
+      121 |   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      122 |   expect(serious.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+      123 | });
+        at AxeBuilder.runPartialRecursive (/home/claude/wt-verif5/node_modules/.pnpm/@axe-core+playwright@4.14.0_playwright-core@1.63.0/node_modules/@axe-core/playwright/dist/index.mjs:282:39)
+        at AxeBuilder.analyze (/home/claude/wt-verif5/node_modules/.pnpm/@axe-core+playwright@4.14.0_playwright-core@1.63.0/node_modules/@axe-core/playwright/dist/index.mjs:211:39)
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/site.spec.ts:120:19
+
+    Error Context: test-results/site-accesibilidad-sin-vio-d13ee-WCAG-2-2-AA-todo-hidratado--escritorio/error-context.md
+
+  3) [movil] › v5/author-e2e/site.spec.ts:81:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('#costos').getByRole('button', { name: 'Dólares (USD)' })
+        - locator resolved to <button class="btn" type="button" aria-pressed="false">Dólares (USD)</button>
+      - attempting click action
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+        - performing click action
+        - <div class="cost-bar">…</div> intercepts pointer events
+      - retrying click action
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+        - performing click action
+        - <span class="key-l" aria-hidden="true" data-astro-cid-3f4umu7i="">de pesos por los tres MVP con una firma contratad…</span> from <div class="section-head" data-astro-cid-lcdefpme="">…</div> subtree intercepts pointer events
+      - retrying click action
+        - waiting 20ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - performing click action
+          - <span class="muted">M son millones de pesos. Incluye 15 a 20 % de con…</span> from <div class="cost-total" data-testid="cost-total">…</div> subtree intercepts pointer events
+        - retrying click action
+          - waiting 100ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <a href="#diferencia" data-nav="diferencia" data-astro-cid-lcdefpme="">Diferencia</a> from <header class="topbar" data-astro-cid-lcdefpme="">…</header> subtree intercepts pointer events
+        - retrying click action
+          - waiting 500ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - performing click action
+          - <span class="muted">M son millones de pesos. Incluye 15 a 20 % de con…</span> from <div class="cost-total" data-testid="cost-total">…</div> subtree intercepts pointer events
+        - retrying click action
+          - waiting 500ms
+        2 × waiting for element to be visible, enabled and stable
+          - element is visible, enabled and stable
+          - scrolling into view if needed
+          - done scrolling
+          - <a href="#diferencia" data-nav="diferencia" data-astro-cid-lcdefpme="">Diferencia</a> from <header class="topbar" data-astro-cid-lcdefpme="">…</header> subtree intercepts pointer events
+        - retrying click action
+          - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+        - performing click action
+        - <span class="muted">M son millones de pesos. Incluye 15 a 20 % de con…</span> from <div class="cost-total" data-testid="cost-total">…</div> subtree intercepts pointer events
+      - retrying click action
+        - waiting 500ms
+        - waiting for element to be visible, enabled and stable
+        - element is visible, enabled and stable
+        - scrolling into view if needed
+        - done scrolling
+
+
+      87 |   await rate.fill("4000");
+      88 |   await expect(total).toContainText("$1.558 M");
+    > 89 |   await costs.getByRole("button", { name: "Dólares (USD)" }).click();
+         |                                                              ^
+      90 |   await expect(total).toContainText("US$390 mil");
+      91 |   await rate.fill("0");
+      92 |   await expect(costs.getByText("Escriba una tasa entre 1.000 y 10.000")).toBeVisible();
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/site.spec.ts:89:62
+
+    Error Context: test-results/site-costos-total-en-COP-t-6d945-ista-en-USD-y-tasa-inválida-movil/error-context.md
+
+  4) [movil] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: page.evaluate: Test timeout of 30000ms exceeded.
+     Please check out https://github.com/dequelabs/axe-core-npm/blob/develop/packages/playwright/error-handling.md
+
+      118 | test("accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado)", async ({ page }) => {
+      119 |   await hydrateAll(page);
+    > 120 |   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+          |                   ^
+      121 |   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      122 |   expect(serious.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+      123 | });
+        at AxeBuilder.analyze (/home/claude/wt-verif5/node_modules/.pnpm/@axe-core+playwright@4.14.0_playwright-core@1.63.0/node_modules/@axe-core/playwright/dist/index.mjs:219:13)
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/site.spec.ts:120:19
+    [cause]: Error: page.evaluate: Test timeout of 30000ms exceeded.
+        at AxeBuilder.finishRun (/home/claude/wt-verif5/node_modules/.pnpm/@axe-core+playwright@4.14.0_playwright-core@1.63.0/node_modules/@axe-core/playwright/dist/index.mjs:320:21)
+        at AxeBuilder.analyze (/home/claude/wt-verif5/node_modules/.pnpm/@axe-core+playwright@4.14.0_playwright-core@1.63.0/node_modules/@axe-core/playwright/dist/index.mjs:217:14)
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/site.spec.ts:120:19
+
+    Error Context: test-results/site-accesibilidad-sin-vio-d13ee-WCAG-2-2-AA-todo-hidratado--movil/error-context.md
+
+  4 failed
+    [escritorio] › v5/author-e2e/adv4.spec.ts:79:1 › control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS) 
+    [escritorio] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) 
+    [movil] › v5/author-e2e/site.spec.ts:81:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida 
+    [movil] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) 
+  1 skipped
+  93 passed (4.9m)

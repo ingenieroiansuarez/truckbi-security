@@ -37,7 +37,7 @@ export function highlights(repoFigures: readonly KeyFigure[] = REPO_FIGURES): re
     { section: "que-es", from: String(NEVER.length), label: "cosas que Guardian nunca hace, por diseño: ninguna salida del equipo actúa sobre el vehículo" },
     { section: "beneficios", from: String(BENEFITS.length), label: "actores de la operación ganan algo distinto" },
     { section: "diferencia", from: String(onlyGuardian()), label: `de las ${COMPARISON.length} capacidades comparadas no las cubre por completo ninguna otra categoría de producto` },
-    { section: "arquitectura", from: String(ARCH_NODES.length), label: "piezas, y ninguna puede actuar sobre el motor, las puertas, el CAN ni el Teltonika" },
+    { section: "arquitectura", from: String(ARCH_NODES.length), label: "piezas, y Guardian no tiene ninguna salida que actúe sobre el motor, las puertas, el CAN ni el Teltonika" },
     { section: "construccion", from: String(LEVELS.length), label: "niveles, del software al tornillo" },
     { section: "presupuesto-hardware", from: usd(purchase.low), to: usd(purchase.high), label: "en hardware para lanzar el MVP, puesto en Colombia y sin IVA" },
     { section: "costos", from: formatCopMillions(totals.total.low), to: formatCopMillions(totals.total.high), label: "de pesos por los tres MVP con una firma contratada, antes de IVA" },

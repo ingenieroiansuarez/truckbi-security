@@ -1,0 +1,67 @@
+TruckBI Guardian
+
+Resumen ejecutivo
+Qué es, qué nunca hace, cuánto cuesta y en qué va. Para una primera lectura.
+Documento para inversionistas, 24 de noviembre de 2026. Estado: Sprint 4 del MVP 1 en
+curso. Las cifras de costo son estimaciones con supuestos explícitos; ninguna cifra afirma
+desempeño en campo, que se mide en el piloto.
+
+
+
+
+En una página
+TruckBI Guardian es un equipo para camiones de carga que detecta incidentes y guarda su
+evidencia dentro del vehículo. Está diseñado para decidir en la cabina, sin depender de la
+nube, y avisar a un operador humano (la nube de prueba es la meta del Sprint 4 y la app del
+operador, del Sprint 7B). Lo que pasa en el camión queda registrado, haya señal o no.
+
+    6                                                            4
+    cosas que Guardian nunca hace, por diseño: ninguna
+                                                                 actores de la operación ganan algo distinto
+    salida del equipo actúa sobre el vehículo
+
+
+    5                                                            4
+    de las 7 capacidades comparadas no las cubre por             piezas, y ninguna puede actuar sobre el motor, las
+    completo ninguna otra categoría de producto                  puertas, el CAN ni el Teltonika
+
+
+    US$3.658 a US$9.652                                          $1.548 M a $3.858 M
+    en hardware para lanzar el MVP, puesto en Colombia y         de pesos por los tres MVP con una firma contratada,
+    sin IVA                                                      antes de IVA
+
+
+    15 a 18 meses                                                4 de 26
+    para llegar al informe del piloto con un equipo contratado   sprints terminados entre los tres MVP
+
+
+    4.023
+    tests unitarios y de especificación pasan al cierre del
+    Sprint 3
+
+Lo que Guardian nunca hace
+    No corta el motor ni inhibe el arranque.
+    No bloquea puertas ni impide la salida de nadie.
+    No escribe en el bus CAN ni envía órdenes al Teltonika.
+
+
+TruckBI Guardian · Resumen ejecutivo                                                                                   1 de 2
+    No interfiere señales de radio.
+    No llama robo a una pérdida de señal: solo la registra como conectividad degradada.
+    No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.
+Inversión
+Hardware para lanzar el MVP: US$3.658 a US$9.652, puesto en Colombia y sin IVA. Los tres
+MVP con una firma de ingeniería contratada: $1.548 M a $3.858 M de pesos antes de IVA, en
+15 a 18 meses, con 15 a 20 % de contingencia. M son millones de pesos a 3.500 COP por
+USD.
+Los tres MVP
+ MVP                   Qué es                                    Meses                   Costo, sin contingencia
+ MVP 1                 Software, interfaces y apps                 5a6                         $626 M a $1.485 M
+ MVP 2                 Hardware en banco                           4a5                           $346 M a $868 M
+ MVP 3                 Pruebas en camiones                         6a7                           $374 M a $862 M
+
+
+
+
+TruckBI Guardian · Resumen ejecutivo                                                                         2 de 2
+

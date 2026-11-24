@@ -79,7 +79,7 @@ exports[`texto publicado de los documentos y las cifras > coincide con la instan
     },
     {
       "from": "4",
-      "label": "piezas, y ninguna puede actuar sobre el motor, las puertas, el CAN ni el Teltonika",
+      "label": "piezas, y Guardian no tiene ninguna salida que actúe sobre el motor, las puertas, el CAN ni el Teltonika",
       "section": "arquitectura",
     },
     {

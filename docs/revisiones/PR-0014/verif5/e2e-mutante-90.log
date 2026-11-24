@@ -1,0 +1,76 @@
+
+Running 2 tests using 2 workers
+
+contraste p98: que-es h2: 2.73 | que-es .lede: 6.91 | diferencia h2: 10.54 | diferencia .lede: 5.94 | construccion h2: 2.40 | construccion .lede: 2.51 | presupuesto-hardware h2: 4.11 | presupuesto-hardware .lede: 3.88 | costos h2: 4.06 | costos .lede: 6.91 | roadmap h2: 7.95 | roadmap .lede: 5.84 | avance h2: 8.45 | avance .lede: 7.95
+  ✘  2 [movil] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (1.2m)
+contraste p98: que-es h2: 1.56 | que-es .lede: 2.49 | diferencia h2: 8.03 | diferencia .lede: 5.14 | construccion h2: 1.10 | construccion .lede: 1.38 | presupuesto-hardware h2: 3.00 | presupuesto-hardware .lede: 1.58 | costos h2: 1.30 | costos .lede: 4.36 | roadmap h2: 4.77 | roadmap .lede: 8.05 | avance h2: 4.63 | avance .lede: 5.30
+  ✘  1 [escritorio] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (1.2m)
+
+
+  1) [escritorio] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+    Error: texto con contraste por debajo de 4,5:1
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 10
+
+    - Array []
+    + Array [
+    +   "que-es h2: 1.56:1",
+    +   "que-es .lede: 2.49:1",
+    +   "construccion h2: 1.10:1",
+    +   "construccion .lede: 1.38:1",
+    +   "presupuesto-hardware h2: 3.00:1",
+    +   "presupuesto-hardware .lede: 1.58:1",
+    +   "costos h2: 1.30:1",
+    +   "costos .lede: 4.36:1",
+    + ]
+
+      198 |   }
+      199 |   console.log("contraste p98:", report.join(" | "));
+    > 200 |   expect(low, "texto con contraste por debajo de 4,5:1").toEqual([]);
+          |                                                          ^
+      201 | });
+      202 |
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/journey.spec.ts:200:58
+
+    Error Context: test-results/journey-ADV-0014-90-el-tex-6e5e8-o-más-con-lo-que-hay-detrás-escritorio/error-context.md
+
+  2) [movil] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+    Error: texto con contraste por debajo de 4,5:1
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 8
+
+    - Array []
+    + Array [
+    +   "que-es h2: 2.73:1",
+    +   "construccion h2: 2.40:1",
+    +   "construccion .lede: 2.51:1",
+    +   "presupuesto-hardware h2: 4.11:1",
+    +   "presupuesto-hardware .lede: 3.88:1",
+    +   "costos h2: 4.06:1",
+    + ]
+
+      198 |   }
+      199 |   console.log("contraste p98:", report.join(" | "));
+    > 200 |   expect(low, "texto con contraste por debajo de 4,5:1").toEqual([]);
+          |                                                          ^
+      201 | });
+      202 |
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/journey.spec.ts:200:58
+
+    Error Context: test-results/journey-ADV-0014-90-el-tex-6e5e8-o-más-con-lo-que-hay-detrás-movil/error-context.md
+
+  2 failed
+    [escritorio] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+    [movil] › v5/author-e2e/journey.spec.ts:143:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+real	1m10.455s
+user	0m4.825s
+sys	0m0.763s

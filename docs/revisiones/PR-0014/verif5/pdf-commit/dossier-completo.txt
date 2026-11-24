@@ -1,0 +1,626 @@
+TruckBI Guardian
+
+Dossier completo
+Todo el sitio en un solo documento, para leerlo con calma o reenviarlo.
+Documento para inversionistas, 24 de noviembre de 2026. Estado: Sprint 4 del MVP 1 en
+curso. Las cifras de costo son estimaciones con supuestos explícitos; ninguna cifra afirma
+desempeño en campo, que se mide en el piloto.
+
+
+
+
+En una página
+TruckBI Guardian es un equipo para camiones de carga que detecta incidentes y guarda su
+evidencia dentro del vehículo. Está diseñado para decidir en la cabina, sin depender de la
+nube, y avisar a un operador humano (la nube de prueba es la meta del Sprint 4 y la app del
+operador, del Sprint 7B). Lo que pasa en el camión queda registrado, haya señal o no.
+
+    6                                                            4
+    cosas que Guardian nunca hace, por diseño: ninguna
+                                                                 actores de la operación ganan algo distinto
+    salida del equipo actúa sobre el vehículo
+
+
+    5                                                            4
+    de las 7 capacidades comparadas no las cubre por             piezas, y ninguna puede actuar sobre el motor, las
+    completo ninguna otra categoría de producto                  puertas, el CAN ni el Teltonika
+
+
+    US$3.658 a US$9.652                                          $1.548 M a $3.858 M
+    en hardware para lanzar el MVP, puesto en Colombia y         de pesos por los tres MVP con una firma contratada,
+    sin IVA                                                      antes de IVA
+
+
+    15 a 18 meses                                                4 de 26
+    para llegar al informe del piloto con un equipo contratado   sprints terminados entre los tres MVP
+
+
+    4.023
+    tests unitarios y de especificación pasan al cierre del
+    Sprint 3
+
+Lo que Guardian nunca hace
+    No corta el motor ni inhibe el arranque.
+    No bloquea puertas ni impide la salida de nadie.
+    No escribe en el bus CAN ni envía órdenes al Teltonika.
+
+
+TruckBI Guardian · Dossier completo                                                                                    1 de 17
+    No interfiere señales de radio.
+    No llama robo a una pérdida de señal: solo la registra como conectividad degradada.
+    No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.
+Inversión
+Hardware para lanzar el MVP: US$3.658 a US$9.652, puesto en Colombia y sin IVA. Los tres
+MVP con una firma de ingeniería contratada: $1.548 M a $3.858 M de pesos antes de IVA, en
+15 a 18 meses, con 15 a 20 % de contingencia. M son millones de pesos a 3.500 COP por
+USD.
+Los tres MVP
+  MVP                   Qué es                                   Meses                   Costo, sin contingencia
+  MVP 1                 Software, interfaces y apps                5a6                         $626 M a $1.485 M
+  MVP 2                 Hardware en banco                          4a5                           $346 M a $868 M
+  MVP 3                 Pruebas en camiones                        6a7                           $374 M a $862 M
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                         2 de 17
+Qué es y por qué es diferente
+Un camión de carga pasa horas en carreteras con cobertura irregular. Cuando algo ocurre, la
+flota necesita saber qué pasó, en qué orden y con qué prueba. Guardian convierte cada señal
+del vehículo en un registro que no se pierde, decide con reglas que cualquiera puede auditar y
+entrega el incidente a un operador en cuanto hay red.
+Detecta
+Puertas, pánico, tamper, energía, señal celular y GNSS alimentan cuatro máquinas de estado
+independientes: seguridad, conectividad, energía y salud del equipo.
+Documenta
+Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del
+incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén
+de llaves es simulado).
+Reporta
+Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a
+la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso.
+Lo que Guardian nunca hace
+Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma
+de activarlas por configuración.
+    No corta el motor ni inhibe el arranque.
+    No bloquea puertas ni impide la salida de nadie.
+    No escribe en el bus CAN ni envía órdenes al Teltonika.
+    No interfiere señales de radio.
+    No llama robo a una pérdida de señal: solo la registra como conectividad degradada.
+    No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.
+Beneficios por actor
+Son metas de diseño: el piloto en camiones es el que las mide.
+  Quién                               Qué gana                Cómo
+  La flota                            Saber qué pasó, en      Cada incidente llega con su línea de tiempo, la regla que lo disparó y el clip
+                                      qué orden y con qué     de video, aunque el camión haya estado horas sin señal.
+                                      prueba
+  El conductor                        Pedir ayuda sin que     El pánico es discreto y el conductor no puede cerrar un incidente. Un
+                                      nadie pueda obligarlo   agresor no gana nada forzándolo a apagar la alerta.
+                                      a retirarla
+  El operador de                      Menos falsas alarmas    Perder la señal se registra como conectividad, no como robo. El operador
+  monitoreo                           por zonas sin           recibe incidentes con causa explicada, no ruido.
+                                      cobertura
+
+
+
+TruckBI Guardian · Dossier completo                                                                                                     3 de 17
+  Quién                               Qué gana                Cómo
+  La aseguradora o el                 Evidencia que se        El registro local está encadenado (una clave del dispositivo para que no se
+  cliente de la carga                 puede auditar           pueda reescribir está prevista, con diseño pendiente) y la evidencia irá
+                                                              cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.
+
+Comparación por categoría de producto
+No contra marcas: describe lo típico de cada categoría y puede no aplicar a un producto
+concreto. La columna de Guardian es su diseño.
+  Capacidad                                              Rastreador GPS       Inmovilizador con corte      Cámara de           Guardian
+                                                         típico               remoto                       tablero
+  Decide dentro del camión, sin                          No                   Depende                      No                  Sí
+  depender de la red
+  Guarda los eventos aunque se corte                     Depende              Depende                      Depende             Sí
+  la energía
+  Une sensores, video y ubicación en                     No                   No                           No                  Sí
+  un solo incidente
+  Explica qué regla disparó cada alerta                  No                   No                           No                  Sí
+  No trata la pérdida de señal como                      Depende              Depende                      Sí                  Sí
+  robo
+  No actúa sobre el motor ni las                         Sí                   No                           Sí                  Sí
+  puertas
+  El conductor no puede cerrar la alerta                 Depende              Depende                      No                  Sí
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                                                  4 de 17
+Arquitectura
+Cuatro piezas. Las señales salen del camión; hacia él solo bajan el cierre de un incidente por
+el operador, en dos acciones firmadas (ADR-0010), la configuración de las reglas, firmada y
+versionada, las actualizaciones del software, firmadas (Fase 2). Nada de eso puede actuar
+sobre el vehículo.
+ 1. El camión: Sensores, cámara y Teltonika. Producen señales. El Teltonika instalado se reutiliza solo para
+    leer, si el modelo lo permite.
+    Envía a la siguiente pieza: eventos.
+ 2. Guardian en cabina: Decide y guarda. Computador de borde con reglas deterministas y registro local.
+    La evidencia se cifrará desde el Sprint 7. Funciona sin red.
+    Envía a la siguiente pieza: incidentes, cuando hay red.
+ 3. Nube: Diseñada para recibir una sola vez. Ingesta idempotente con clientes separados. Primero una
+    nube de prueba; luego TruckBI, tras auditar su API.
+    Envía a la siguiente pieza: aviso.
+ 4. Operador humano: Decide y escala. Desde la app Android del operador, que se construye en el Sprint
+    7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.
+Ninguna salida del equipo actúa sobre el vehículo. Son reglas del diseño. No existe ningún
+adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los
+tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el
+Teltonika y del canal con la nube llegan con sus sprints.
+El recorrido de una señal
+ 1. Sensores. Puertas, pánico, tamper, energía, GNSS, cámara
+ 2. Evento normalizado. Mismo contrato en simulación y hardware
+ 3. Journal local. SQLite WAL, sobrevive a cortes
+ 4. Reglas. Reducer determinista y explicable
+ 5. Incidente y evidencia. Clip de video y traza de causalidad
+ 6. Outbox. Diseñado para esperar la red el tiempo que haga falta (Sprint 4)
+ 7. Nube y operador. Diseñada para recibir una sola vez cada evento
+El mismo núcleo en las tres fases
+El núcleo de decisión solo habla con puertos. Pasar de simulación al banco y al camión es
+cambiar adaptadores, no reescribir las reglas.
+  Puerto                      Para qué              En simulación                   En hardware
+  SensorSource                Puertas, tamper y     Fuente simulada por escenario   ESP32-S3 por serial autenticado
+                              pánico
+  VideoSource                 Cámara de cabina      Archivo de video                Camera Module 3 Wide NoIR
+  PowerStatusSource           Energía principal y   Simulada                        Medición de energía y BMS
+                              respaldo
+
+
+
+TruckBI Guardian · Dossier completo                                                                                   5 de 17
+  Puerto                      Para qué                       En simulación                      En hardware
+  PositionSource              Posición del vehículo          Coordenadas marcadas como          GNSS o Teltonika
+                                                             simuladas
+  TelemetrySource             Ignición, velocidad,           Simulada                           Teltonika (si el modelo lo permite) o
+                              RPM                                                               J1939 solo lectura
+  IdentityVerifier            Identidad del conductor        Reto-respuesta simulado            Lector NFC + elemento seguro
+  KeyStore                    Llaves de evidencia e          En software (solo desarrollo)      Elemento seguro o TPM 2.0
+                              identidad
+  EventStore                  Journal de eventos             SQLite WAL                         SQLite WAL en SSD
+  IncidentPublisher           Envío a la nube                Nube mock                          TruckBI, tras la auditoría
+  Clock                       Tiempo                         Reloj virtual determinista         Reloj del sistema + RTC + hora GNSS
+
+Módulos
+  Módulo                              Qué hace                                                  Tecnología            Sprint    Estado
+  Contratos de                        Schema v1 con payload tipado por tipo de evento;          JSON Schema,          1         Hecho
+  eventos                             simulador y hardware emiten lo mismo                      Pydantic v2
+  Reloj virtual e                     Tiempo determinista e IDs reproducibles por semilla       Python 3.12           1         Hecho
+  identidad de
+  eventos
+  Journal local                       Registro append-only que sobrevive a cortes, con          SQLite WAL            2         Hecho
+                                      deduplicación, replay y retención por prioridad
+  Reducer y motor de                  Cuatro máquinas de estado y reglas deterministas con      Python puro           3         Hecho
+  reglas                              traza de causalidad
+  Outbox y                            Meta: cada incidente llega a la nube una sola vez,        FastAPI, backoff      4         En curso
+  sincronización                      aunque la red falle días                                  con jitter
+  Simulador web                       Operar y reproducir escenarios desde el navegador         React,                5         Pendiente
+                                                                                                TypeScript, Vite
+  Identidad y                         NFC + PIN con reto-respuesta, pánico discreto y           argon2id, cadena      6         Pendiente
+  auditoría                           registro encadenado por hash                              de hashes
+  Evidencia cifrada                   Clips de incidente cifrados, recuperables solo por        AES-256-GCM,          7         Pendiente
+                                      personal autorizado                                       llaves envueltas
+  App Android del                     Recibe incidentes, muestra la evidencia y los cierra en   Kotlin, Android       7B        Pendiente
+  operador                            dos pasos firmados
+  App Android del                     Pánico que llega al camión por un enlace local, sin       Kotlin, Android       7B        Pendiente
+  conductor                           depender de la nube, e identidad como complemento de
+                                      NFC + PIN. No puede cerrar ni ocultar un incidente
+                                      (ADR-0019)
+  Imágenes ARM64                      El mismo software listo para el computador de borde       Docker multi-         9         Pendiente
+                                                                                                arquitectura
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                                                     6 de 17
+Del banco al camión
+ 1. Inspección del camión. Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de
+    cabina (H5).
+ 2. Diseño de arnés y protecciones. DC-DC automotriz, fusibles y protección contra transitorios (C0).
+ 3. Ensayo en banco. Instalación y desinstalación probadas con el arnés real antes de tocar un camión.
+ 4. Instalación por técnico calificado. Primero un camión. Checklist posinstalación y simulacros pactados
+    con el conductor.
+ 5. Modo sombra. Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas
+    alarmas.
+ 6. Alertas activas. Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos.
+Cómo se construye
+    Cada línea tiene test. 100 % de líneas y ramas en el núcleo, más mutation testing.
+    El autor nunca se revisa a sí mismo. Revisores adversariales independientes intentan romper cada
+    cambio y sus hallazgos quedan publicados en el repo.
+    Seguridad y carga en cada sprint. Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con
+    umbrales que no se pueden relajar.
+    Todo por pull request. Cada decisión de arquitectura tiene su ADR y cada sprint su informe.
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                      7 de 17
+Hardware del MVP
+Lo que hay que comprar para tener un equipo funcionando en banco y otro instalado en el
+primer camión. Precios de lista públicos en dólares, puestos en Colombia con 15 % a 35 % de
+envío y aranceles, sin IVA.
+  Compra                              Nota                                                                                USD
+  Kit de banco                        Un solo kit para desarrollar y probar en HIL; no incluye repuesto.      US$560 a US$1.106
+                                      En la Fase 2 se pasa a tres, uno por uso
+  Unidad para el primer               Kit de banco sin la caja de banco, más DC-DC automotriz,                US$773 a US$1.821
+  camión                              batería de respaldo con BMS, gabinete sellado y arnés
+  Teléfonos Android y cuenta          Supuesto: dos teléfonos de gama media                                    US$325 a US$725
+  de Google Play
+  Equipo de laboratorio               Supuesto: fuente programable, osciloscopio, relés y caja RF           US$2.000 a US$6.000
+  básico
+  Total para lanzar el MVP                                                                                 US$3.658 a US$9.652
+
+Una unidad, pieza por pieza
+  Componente                                                     Precio de lista, USD     Base
+  Raspberry Pi 5, 8 GB                                              US$175 a US$231 Precio consultado [12] [13]
+  Enfriamiento activo y RTC con batería                               US$10 a US$20 Supuesto
+  SSD USB de 256 GB                                                   US$30 a US$60 Supuesto
+  Camera Module 3 Wide NoIR e iluminación IR                          US$50 a US$95 Consultado en parte, el resto es
+                                                                                    supuesto [14] [15]
+  Placa ESP32-S3                                                      US$15 a US$25 Supuesto
+  Lector NFC clase PN532                                              US$10 a US$40 Supuesto
+  Elemento seguro (ATECC608) o TPM 2.0                                  US$5 a US$30 Supuesto
+  Módem LTE con GNSS (SIM7600G-H)                                   US$112 a US$118 Precio consultado [16] [17]
+  Sensores de puerta, tamper y botón de pánico                        US$20 a US$50 Supuesto
+  Protección de E/S, conectores y cableado                           US$40 a US$100 Supuesto
+  Caja abierta de banco                                               US$20 a US$50 Supuesto
+  Kit de banco puesto en Colombia                               US$560 a US$1.106
+  DC-DC automotriz con protección contra                             US$15 a US$100 Consultado en parte, el resto es
+  transitorios                                                                      supuesto [18]
+  Batería de respaldo certificada, cargador y BMS                   US$130 a US$330 Supuesto
+  Gabinete sellado, arnés y fusibles (reemplaza la                   US$60 a US$150 Supuesto
+  caja de banco)
+
+
+
+TruckBI Guardian · Dossier completo                                                                                         8 de 17
+  Componente                                                                    Precio de lista, USD     Base
+  Unidad automotriz puesta en Colombia                                         US$773 a US$1.821
+
+El objetivo de costo por unidad es USD 350 a 700, sin instalación ni certificación. La
+estimación de hoy lo supera: es el riesgo R11, todavía abierto. La BOM real se cotiza en el
+Sprint H0.
+Lista de materiales candidata
+Cómputo y datos
+  Computador de                       Raspberry Pi 5, 8 GB         Corre el núcleo de decisión. No es de grado automotriz: si falla la prueba
+  borde                                                            térmica o de energía, se evalúa un computador industrial ARM64.
+  Almacenamiento                      SSD USB de 128 a 256         Guarda journal y evidencia. Se valida que respete fsync.
+                                      GB
+  Conectividad                        Módem LTE y GNSS, o          Depende del modelo de Teltonika instalado (U-02).
+                                      datos del Teltonika
+  Enfriamiento                        Activo                       Se valida con la prueba térmica de banco (F2-04).
+
+Sensores y cámara
+  Placa de                    ESP32-S3                                    Antirrebote, supervisión de líneas y protocolo autenticado con la Pi.
+  sensores
+  Sensores                    2 de puerta, 1 tamper de gabinete, 1        Supervisados con resistencia de fin de línea: un cable cortado no se
+  discretos                   botón de pánico                             confunde con una puerta cerrada.
+  Cámara                      Camera Module 3 Wide NoIR + IR              Solo clips de incidente, sin grabación continua ni biometría.
+  IMU (opcional)              Acelerómetro y giróscopo                    Movimiento sin ignición.
+
+Identidad y llaves
+  Lector NFC                 Clase PN532 o lector compatible con DESFire EV3 /       Lee credenciales de reto-respuesta. MIFARE Classic y solo
+                             NTAG 424 DNA                                            UID no se aceptan.
+  Elemento                   ATECC608 o TPM 2.0                                      Llaves de evidencia e identidad del dispositivo fuera del
+  seguro                                                                             disco.
+  Reloj                      RTC con batería                                         Hora confiable aunque no haya señal.
+
+Energía y protección eléctrica
+  Fuente de banco                        5,1 V / 5 A certificada                       Solo en banco. En el camión la reemplaza el DC-DC
+                                                                                       automotriz.
+  Protección de E/S                      Optoacopladores o acondicionamiento           Ninguna señal del vehículo llega directa a un GPIO de 3,3
+                                         protegido                                     V.
+  Alimentación en                        DC-DC automotriz, fusibles, BMS y batería     Protección contra load dump y transitorios (ISO 7637-2,
+  camión                                 certificada                                   ISO 16750-2).
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                                                              9 de 17
+Presupuesto global
+Estimación paramétrica de ejecutar los tres MVP contratando a una empresa de ingeniería
+mecatrónica en Colombia, con el mismo alcance y la misma exigencia de pruebas. No es una
+cotización: es un rango para dimensionar la inversión.
+
+$1.548 M a $3.858 M
+Proyecto completo, 15 a 18 meses. Incluye 15 a 20 % de contingencia ($202 M a $643 M).
+Antes de IVA. M son millones de pesos.
+MVP 1: MVP de software en simulación, 5 a 6 meses
+  Concepto                             Base                                                        Bajo         Alto
+  Gerencia de proyecto                 0.5 tiempo completo                                        $44 M       $109 M
+  Arquitectura y liderazgo técnico     1 tiempo completo                                         $138 M       $292 M
+  Ingeniería de software sénior        2 tiempo completo                                         $190 M       $438 M
+  Ingeniería frontend                  1 tiempo completo                                          $69 M       $175 M
+  Desarrollo móvil Android             1 tiempo completo                                          $69 M       $175 M
+  QA y automatización de pruebas       1 tiempo completo                                          $59 M       $146 M
+  Ingeniería de seguridad              0.3 tiempo completo                                        $30 M        $74 M
+  Revisión externa de seguridad (F1-   Pentest de borde, sincronización y nube simulada; firma    $21 M        $63 M
+  13)                                  especialista [19] [20]
+  CI, runners y nube de pruebas        Supuesto, durante toda la fase supuesto                     $4 M        $10 M
+  Teléfonos Android de prueba y        Supuesto: dos gamas de teléfono para las apps del         $1,1 M       $2,5 M
+  cuenta de Google Play                operador y del conductor supuesto
+  Total de la fase                                                                               $626 M     $1.485 M
+
+MVP 2: Del software al hardware, en banco, 4 a 5 meses
+  Concepto                             Base                                                         Bajo        Alto
+  Gerencia de proyecto                 0.5 tiempo completo                                          $36 M      $91 M
+  Arquitectura y liderazgo técnico     0.5 tiempo completo                                          $55 M     $122 M
+  Ingeniería de software sénior        1 tiempo completo                                            $76 M     $182 M
+  Ingeniería electrónica               1 tiempo completo                                            $40 M     $109 M
+  Ingeniería de firmware               1 tiempo completo                                            $47 M     $122 M
+  QA y automatización de pruebas       1 tiempo completo                                            $47 M     $122 M
+  Ingeniería de seguridad              0.2 tiempo completo                                          $16 M      $41 M
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                             10 de 17
+  Concepto                                       Base                                                           Bajo     Alto
+  Tres kits de banco, uno por uso:               BOM candidata con precios de lista, puesta en Colombia;      $5,9 M    $12 M
+  desarrollo, HIL dedicado y repuesto            varias piezas son supuesto (ver el detalle por pieza) [12]
+                                                 [16] [14]
+  Equipos de laboratorio y banco HIL             Supuesto: fuente programable, osciloscopio, relés, caja        $7 M    $21 M
+                                                 RF supuesto
+  Pruebas térmicas y precumplimiento             2 a 3 días de laboratorio externo [21] [22]                   $11 M    $32 M
+  EMC
+  Revisión eléctrica por persona                 Supuesto; requisito para salir de banco supuesto               $6 M    $15 M
+  calificada (F2-07)
+
+  Total de la fase                                                                                            $346 M   $868 M
+
+MVP 3: Piloto en 2 a 5 camiones, 6 a 7 meses
+  Concepto                            Base                                                                      Bajo     Alto
+  Gerencia de proyecto                0.5 tiempo completo                                                      $53 M   $128 M
+  Arquitectura y liderazgo            0.5 tiempo completo                                                      $83 M   $170 M
+  técnico
+  Ingeniería de software              1 tiempo completo                                                       $114 M   $255 M
+  sénior
+  Ingeniería electrónica              0.5 tiempo completo                                                      $30 M    $77 M
+  QA y automatización de              0.5 tiempo completo                                                      $36 M    $85 M
+  pruebas
+  Técnico instalador                  0.5 tiempo completo                                                      $13 M    $30 M
+  automotriz
+  Equipos automotrices para           Unidad para camión: kit de banco sin la caja de banco, más DC-DC         $14 M    $32 M
+  5 camiones                          automotriz, batería de respaldo con BMS, gabinete sellado y arnés;
+                                      varias piezas son supuesto (ver el detalle por pieza) [12] [16] [18]
+  Instalación y                       Supuesto: materiales y horas de taller supuesto                         $7,5 M    $18 M
+  desinstalación (5
+  camiones)
+  Asesoría legal: datos               Supuesto; Ley 1581 de 2012, consentimientos supuesto                     $12 M    $35 M
+  personales y grabación (U-
+  06)
+  Datos celulares del piloto          Supuesto: 5 SIM durante 6 meses supuesto                                $1,8 M   $3,6 M
+  Nube del piloto y                   Supuesto; si no se usa la nube de TruckBI supuesto                        $3 M     $9 M
+  almacenamiento de
+  evidencia
+  Desplazamientos y viáticos          Supuesto: visitas a camión y simulacros supuesto                          $8 M    $20 M
+  de campo
+  Total de la fase                                                                                            $374 M   $862 M
+
+
+
+TruckBI Guardian · Dossier completo                                                                                      11 de 17
+Tarifas por perfil
+  Perfil                              Salario de mercado                                      Tarifa mensual baja    Alta   Fuente
+  Gerencia de                         $9 M a $15 M. Supuesto: misma banda que el                           $18 M    $36 M supuesto
+  proyecto                            software sénior
+  Arquitectura y                      $14 M a $20 M. Por encima del sénior. La tarifa alta                 $28 M    $49 M [2] [8]
+  liderazgo técnico                   queda por encima de la referencia nearshore de
+                                      arquitecto (USD 55 a 60 por hora)
+  Ingeniería de                       $9,6 M a $15 M. Entre la mediana y el sénior de                      $19 M    $36 M [3] [2] [4]
+  software sénior                     Levels.fyi
+  Ingeniería frontend                 $7 M a $12 M. Semisénior a sénior                                    $14 M    $29 M [3] [4]
+  Desarrollo móvil                    $7 M a $12 M. Supuesto: misma banda que frontend                     $14 M    $29 M [3] [4]
+  Android
+  QA y automatización                 $6 M a $10 M. Supuesto: por debajo del desarrollo                    $12 M    $24 M supuesto
+  de pruebas                          sénior
+  Ingeniería de                       $10 M a $17 M. Especialista; techo igual al sénior de                $20 M    $41 M [2]
+  seguridad                           Levels.fyi
+  Ingeniería                          $5 M a $9 M. Sénior de diseño; el promedio de todos                 $9,9 M    $22 M [7]
+  electrónica                         los niveles es COP 2,2 a 2,6 M
+  Ingeniería de                       $6 M a $10 M. Mediana LATAM de embebidos ≈                           $12 M    $24 M [5] [6]
+  firmware                            COP 8,6 M al mes
+  Técnico instalador                  $2,2 M a $3,5 M. Supuesto: 1,3 a 2 salarios mínimos                 $4,3 M $8,5 M [1]
+  automotriz
+
+Supuestos
+    Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de
+    margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre
+    de 2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90
+    por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que
+    publica Sourcefit (USD 40 a 70).
+    Escenario bajo: menos meses, salario bajo y margen bajo. Escenario alto: más meses, salario alto y
+    margen alto.
+    El MVP 1 incluye una persona de desarrollo Android para las apps del operador y del conductor. Su banda
+    salarial es un supuesto: la misma de frontend.
+    Duración pensada para un equipo contratado de este tamaño: 5 a 6 meses de software, 4 a 5 de banco y 6
+    a 7 de piloto con 5 camiones durante 60 a 90 días.
+    Hardware con precios de lista públicos de la BOM candidata (Raspberry Pi 5, cámara, módem LTE con
+    GNSS), más 15 a 35 % de envío y aranceles. Los componentes sin precio consultado están marcados
+    como supuesto. La BOM real se cotiza en el Sprint H0 (U-04).
+    Compras en el exterior en dólares, a 3.500 COP por USD (TRM del 24 de noviembre de 2026: 3.505,92).
+No incluye
+    IVA del 19 % sobre servicios.
+
+
+TruckBI Guardian · Dossier completo                                                                                              12 de 17
+    La integración con TruckBI, que depende de auditar su repositorio y su API.
+    Certificación automotriz y escala más allá de 5 camiones.
+    La operación del monitoreo 24/7 durante el piloto.
+Fuentes
+ 1. Salario mínimo 2026: COP 1.750.905; costo para el empleador ≈ 1,58 veces. https://blog.alegra.com/colombia/costo-de-contratar-
+    un-empleado-con-salario-minimo/
+ 2. Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,3 M al mes. https://www.levels.fyi/es/t/software-
+    engineer/levels/senior/locations/colombia
+ 3. 4Geeks, mediana de ingeniero de software en Colombia: ≈ COP 9,6 M al mes. https://4geeks.com/es/blog/cuanto-gana-un-
+    programador/cuanto-gana-un-programador-en-colombia
+ 4. Indeed Colombia, ingeniero de software, todos los niveles: COP 5,05 M al mes en promedio.
+    https://co.indeed.com/career/ingeniero-de-software/salaries
+ 5. Levels.fyi, software de sistemas embebidos en LATAM: mediana USD 29.376 al año. https://www.levels.fyi/es/t/software-
+    engineer/title/embedded-systems/locations/latam
+ 6. beBee, ingeniero de sistemas embebidos en Colombia: COP 29,1 a 46,3 M al año. https://bebee.com/co/jobs/role/ingeniero-de-
+    sistemas-embebidos
+ 7. Computrabajo, ingeniero electrónico en Colombia: COP 2,2 a 2,6 M al mes en promedio.
+    https://co.computrabajo.com/salarios/ingeniero-electronico
+ 8. DX Cloudive 2026: sénior USD 45 a 50 por hora; líder o arquitecto USD 55 a 60. https://dxclouditive.com/es/blog/tarifas-
+    desarrolladores-nearshore-2026
+ 9. Sourcefit 2026: nearshore sénior USD 40 a 70 por hora. https://sourcefit.com/blog/nearshore-vs-offshore-en-el-desarrollo-de-
+    software-cual-realmente-te-ahorra-mas-dinero-en-2026/
+10. Kore BPO 2026: sénior en Colombia USD 50 a 90 por hora. https://korebpo.com/latin-america-staffing-pricing/
+11. Dólar en Colombia el 24 de noviembre de 2026: COP 3.505,92. https://www.dolar-colombia.com/
+12. CanaKit, Raspberry Pi 5 de 8 GB: USD 175. https://www.canakit.com/raspberry-pi-5-8gb.html
+13. Didácticas Electrónicas (Medellín), Raspberry Pi 5 de 8 GB: COP 809.200. https://www.didacticaselectronicas.com/shop/rpi5-8gb-
+    tarjeta-raspberry-pi-5-8gb-33167
+14. Adafruit, Camera Module 3 Wide NoIR: USD 38,50. https://www.adafruit.com/product/5660
+15. Platinum Micro, Camera Module 3 Wide NoIR: USD 68,99. https://platinummicro.com/products/raspberry-pi-camera-module-3-
+    wide-noir-sc0875
+16. Waveshare, SIM7600G-H 4G HAT con GNSS: USD 111,99. https://www.waveshare.com/sim7600g-h-4g-hat.htm
+17. RobotShop, SIM7600G-H 4G HAT (B): USD 117,67. https://www.robotshop.com/products/sim7600g-h-4g-hat-b-raspberry-pi-lte-
+    cat-4-4g-3g2g-support-gnss-global
+18. Amazon, convertidores sellados 12/24 V a 5 V de consumo: USD 8 a 14. Solo da el piso; un DC-DC automotriz con protección
+    contra transitorios cuesta más (techo supuesto). https://www.amazon.com/clp/B09DGDQ48H
+19. DragonJAR (Colombia): pentest típico de USD 2.000 a 20.000 según alcance. https://www.dragonjar.org/costo-de-
+    pentesting.xhtml
+20. TI Rescue (Colombia): pentest desde COP 5 M más IVA. https://tirescue.com/servicio-de-pentesting/
+21. Integratr 2026: precumplimiento EMC de EUR 1.250 a 2.500 por día de cámara, 2 a 3 días. https://integratr.tech/blog/pre-
+    compliance-testing/
+22. Com-Power: 2 a 3 días de laboratorio y documentación, USD 3.000 a 8.000. https://www.com-power.com/blog/top-benefits-pre-
+    compliance-emc-testing
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                                         13 de 17
+Roadmap
+Tres MVP en secuencia y, solo si el piloto lo justifica, tres etapas de escala. No se pasa al
+siguiente MVP sin cumplir todos los criterios de salida medibles del actual. Cada sprint dura
+de 1 a 2 semanas.
+MVP 1: Software, interfaces y apps
+Dónde: Simulación en Windows + WSL2, Docker y CI. Demostrar con evidencia reproducible
+que detección, persistencia, evidencia y sincronización funcionan sin hardware ni nube real.
+Entregables
+    Núcleo de borde: contratos, journal, reglas, outbox e identidad
+    Nube de prueba con ingesta idempotente y acciones firmadas
+    Simulador web para operar y reproducir escenarios
+    App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados
+    App Android del conductor: identidad y pánico por enlace local al camión, sin poder cerrar incidentes
+    (ADR-0019)
+    21 escenarios de amenaza y falla, revisión externa de seguridad
+  Sprint                   Qué                                                             Estado
+  S0                       Fundación: metodología, ADRs, contratos                         Hecho
+  S1                       Esqueleto, contratos y reloj virtual                            Hecho
+  S2                       Journal SQLite, inbox y replay                                  Hecho
+  S3                       Reducer de estados y motor de reglas                            Hecho
+  S4                       Outbox, sincronización y nube mock                              En curso
+  S5                       Simulador web                                                   Pendiente
+  S6                       Identidad, pánico, tamper y auditoría                           Pendiente
+  S7                       Evidencia: clips de video cifrados                              Pendiente
+  S7B                      Apps Android del operador y del conductor                       Pendiente
+  S8                       21 escenarios y campaña de fallas                               Pendiente
+  S9                       Empaquetado ARM64 y endurecimiento                              Pendiente
+  S10                      Experimento de visión (no bloquea)                              Pendiente
+  S11                      Cierre de Fase 1                                                Pendiente
+
+Para salir del MVP 1
+    Los 21 escenarios pasan y son deterministas (3 replays con hash idéntico)
+    Pérdida de señal nunca produce alerta ni robo
+    1.000 kill -9 sin perder un solo evento confirmado
+
+
+TruckBI Guardian · Dossier completo                                                                         14 de 17
+    72 h offline sin pérdidas ni duplicados
+    Revisión externa de seguridad por especialista
+MVP 2: Hardware en banco
+Dónde: Banco de pruebas de laboratorio. Correr el mismo software sobre el computador de
+borde con sensores reales y medir lo que la simulación no mide: energía, temperatura, cortes
+y latencia.
+Entregables
+    BOM comprada y banco armado
+    El mismo software sobre Raspberry Pi 5 con sensores reales vía ESP32
+    Energía, RTC, GNSS, LTE, NFC, elemento seguro y cámara reales
+    Inspección del camión y lectura del Teltonika si el modelo lo permite, sin enviarle órdenes
+    Actualización OTA firmada y prueba térmica
+  Sprint                     Qué                                                          Estado
+  H0                         BOM, compra y armado del banco                               Pendiente
+  H1                         Plataforma Raspberry Pi y despliegue                         Pendiente
+  H2                         Sensores vía ESP32 y banco HIL                               Pendiente
+  H3                         Energía, RTC, GNSS y celular                                 Pendiente
+  H4                         NFC real, elemento seguro y cámara                           Pendiente
+  H5                         Teltonika e inspección del camión                            Pendiente
+  H6                         OTA firmado, térmica y cierre                                Pendiente
+
+Para salir del MVP 2
+    Mismas transiciones de estado en banco que en simulación
+    500 cortes abruptos de energía sin journals corruptos
+    8 h a 60 °C de cabina sin degradar el rendimiento (provisional)
+    1.000 clips con al menos 99 % de captura
+    BOM validada con costos y proveedores en Colombia
+MVP 3: Pruebas en camiones
+Dónde: Kenworth T880 y Peterbilt en Colombia. Instalar en camiones reales, operar de forma
+segura y medir el desempeño durante un piloto de 2 a 5 camiones por 60 a 90 días.
+Entregables
+    Revisión legal, consentimiento de conductores y protocolo con el operador
+    Camión 1 en modo sombra por al menos dos semanas
+    Ajuste de reglas y alertas activas
+    Piloto de 2 a 5 camiones durante 60 a 90 días
+    Informe del piloto y decisión de escalar
+
+
+TruckBI Guardian · Dossier completo                                                                   15 de 17
+  Sprint                 Qué                                                                                        Estado
+  C0                     Preparación legal, operativa y de instalación                                              Pendiente
+  C1                     Camión 1 en modo sombra (2 semanas o más)                                                  Pendiente
+  C2                     Ajuste de reglas y alertas activas                                                         Pendiente
+  C3                     Expansión a 2 a 5 camiones                                                                 Pendiente
+  C4                     Operación del piloto, 60 a 90 días                                                         Pendiente
+  C5                     Informe del piloto y decisión                                                              Pendiente
+
+Para salir del MVP 3
+    0 incidentes de seguridad causados por el sistema
+    Dispositivo operativo al menos 99 % del tiempo con el camión encendido
+    0 eventos confirmados perdidos entre camión y nube
+    100 % de los simulacros pactados detectados con evidencia
+    Informe del piloto y decisión de escalar
+Después del piloto
+Referencia, no planificado: se diseña solo con los datos medidos en campo.
+  5 a 50 camiones              Enrolamiento seguro de dispositivos, certificados, OTA canario y flujos de soporte
+  50 a 250 camiones            Ingesta durable en la nube, colas, almacenamiento de objetos, control de acceso por roles y consola de
+                               flota
+  250 a 1.000                  Autoescalado, cuotas por cliente, objetivos de servicio, recuperación regional y guardias de respuesta
+  camiones
+
+Cualquier proyecto de inhibición de arranque sería un proyecto aparte, con su propio caso de
+seguridad (ADR-0007). No hace parte de este roadmap.
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                                               16 de 17
+Desarrollo actual
+    4.023                                                                   100 %
+    tests unitarios y de especificación pasan al cierre del                 de líneas y ramas cubiertas en el núcleo. Fuente:
+    Sprint 3. Fuente: docs/sprints/SPRINT-03.md                             Compuertas G06 y G07
+
+
+    18                                                                      21
+    decisiones de arquitectura registradas. Fuente:                         escenarios de amenaza y falla definidos. Fuente:
+    docs/arquitectura/adr                                                   docs/simulador/ESCENARIOS.md
+
+
+  Fecha              Hito                                                                                               Referencia
+  2026-11-13         Sprint 0: metodología, decisiones de arquitectura, contratos y CI de documentación                 PR #1
+  2026-11-13         Sprint 1: esqueleto del monorepo, contratos de eventos y reloj virtual                             PR #2
+  2026-11-17         Sprint 2: journal SQLite, inbox, replay y retención por prioridad                                  PR #3 a #9
+  2026-11-18         Sprint 3: reducer de estados y motor de reglas, con 10 rondas de verificación                      PR #10 a #12
+  En revisión        Sprint 4: outbox, sincronización y nube de prueba                                                  PR #13
+
+  En revisión        Este sitio para inversionistas                                                                     PR #14
+
+
+
+
+TruckBI Guardian · Dossier completo                                                                                                  17 de 17
+

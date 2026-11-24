@@ -1,0 +1,17 @@
+
+Running 6 tests using 2 workers
+
+[]
+  ✓  2 [escritorio] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 1 (23.0s)
+[]
+  ✓  1 [escritorio] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 0 (24.6s)
+[]
+  ✓  3 [escritorio] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 2 (23.8s)
+[]
+  ✓  4 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 0 (24.8s)
+[]
+  ✓  5 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 1 (27.2s)
+[]
+  ✓  6 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 2 (26.1s)
+
+  6 passed (1.3m)

@@ -1,0 +1,145 @@
+TruckBI Guardian
+
+Roadmap y MVP
+Los tres MVP, sus sprints, sus criterios de salida y el avance real del repositorio.
+Documento para inversionistas, 24 de noviembre de 2026. Estado: Sprint 4 del MVP 1 en
+curso. Las cifras de costo son estimaciones con supuestos explícitos; ninguna cifra afirma
+desempeño en campo, que se mide en el piloto.
+
+
+
+
+Roadmap
+Tres MVP en secuencia y, solo si el piloto lo justifica, tres etapas de escala. No se pasa al
+siguiente MVP sin cumplir todos los criterios de salida medibles del actual. Cada sprint dura
+de 1 a 2 semanas.
+MVP 1: Software, interfaces y apps
+Dónde: Simulación en Windows + WSL2, Docker y CI. Demostrar con evidencia reproducible
+que detección, persistencia, evidencia y sincronización funcionan sin hardware ni nube real.
+Entregables
+    Núcleo de borde: contratos, journal, reglas, outbox e identidad
+    Nube de prueba con ingesta idempotente y acciones firmadas
+    Simulador web para operar y reproducir escenarios
+    App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados
+    App Android del conductor: identidad y pánico por enlace local al camión, sin poder cerrar incidentes
+    (ADR-0019)
+    21 escenarios de amenaza y falla, revisión externa de seguridad
+
+ Sprint                 Qué                                                                Estado
+ S0                     Fundación: metodología, ADRs, contratos                            Hecho
+ S1                     Esqueleto, contratos y reloj virtual                               Hecho
+ S2                     Journal SQLite, inbox y replay                                     Hecho
+ S3                     Reducer de estados y motor de reglas                               Hecho
+ S4                     Outbox, sincronización y nube mock                                 En curso
+ S5                     Simulador web                                                      Pendiente
+ S6                     Identidad, pánico, tamper y auditoría                              Pendiente
+ S7                     Evidencia: clips de video cifrados                                 Pendiente
+
+
+
+TruckBI Guardian · Roadmap y MVP                                                                            1 de 4
+ Sprint                 Qué                                                                 Estado
+ S7B                    Apps Android del operador y del conductor                           Pendiente
+ S8                     21 escenarios y campaña de fallas                                   Pendiente
+ S9                     Empaquetado ARM64 y endurecimiento                                  Pendiente
+ S10                    Experimento de visión (no bloquea)                                  Pendiente
+ S11                    Cierre de Fase 1                                                    Pendiente
+
+Para salir del MVP 1
+    Los 21 escenarios pasan y son deterministas (3 replays con hash idéntico)
+    Pérdida de señal nunca produce alerta ni robo
+    1.000 kill -9 sin perder un solo evento confirmado
+    72 h offline sin pérdidas ni duplicados
+    Revisión externa de seguridad por especialista
+MVP 2: Hardware en banco
+Dónde: Banco de pruebas de laboratorio. Correr el mismo software sobre el computador de
+borde con sensores reales y medir lo que la simulación no mide: energía, temperatura, cortes
+y latencia.
+Entregables
+    BOM comprada y banco armado
+    El mismo software sobre Raspberry Pi 5 con sensores reales vía ESP32
+    Energía, RTC, GNSS, LTE, NFC, elemento seguro y cámara reales
+    Inspección del camión y lectura del Teltonika si el modelo lo permite, sin enviarle órdenes
+    Actualización OTA firmada y prueba térmica
+
+ Sprint                   Qué                                                             Estado
+ H0                       BOM, compra y armado del banco                                  Pendiente
+ H1                       Plataforma Raspberry Pi y despliegue                            Pendiente
+ H2                       Sensores vía ESP32 y banco HIL                                  Pendiente
+ H3                       Energía, RTC, GNSS y celular                                    Pendiente
+ H4                       NFC real, elemento seguro y cámara                              Pendiente
+ H5                       Teltonika e inspección del camión                               Pendiente
+ H6                       OTA firmado, térmica y cierre                                   Pendiente
+
+Para salir del MVP 2
+    Mismas transiciones de estado en banco que en simulación
+    500 cortes abruptos de energía sin journals corruptos
+
+
+
+TruckBI Guardian · Roadmap y MVP                                                                        2 de 4
+    8 h a 60 °C de cabina sin degradar el rendimiento (provisional)
+    1.000 clips con al menos 99 % de captura
+    BOM validada con costos y proveedores en Colombia
+MVP 3: Pruebas en camiones
+Dónde: Kenworth T880 y Peterbilt en Colombia. Instalar en camiones reales, operar de forma
+segura y medir el desempeño durante un piloto de 2 a 5 camiones por 60 a 90 días.
+Entregables
+    Revisión legal, consentimiento de conductores y protocolo con el operador
+    Camión 1 en modo sombra por al menos dos semanas
+    Ajuste de reglas y alertas activas
+    Piloto de 2 a 5 camiones durante 60 a 90 días
+    Informe del piloto y decisión de escalar
+ Sprint                Qué                                                                                        Estado
+ C0                    Preparación legal, operativa y de instalación                                              Pendiente
+ C1                    Camión 1 en modo sombra (2 semanas o más)                                                  Pendiente
+ C2                    Ajuste de reglas y alertas activas                                                         Pendiente
+ C3                    Expansión a 2 a 5 camiones                                                                 Pendiente
+ C4                    Operación del piloto, 60 a 90 días                                                         Pendiente
+ C5                    Informe del piloto y decisión                                                              Pendiente
+
+Para salir del MVP 3
+    0 incidentes de seguridad causados por el sistema
+    Dispositivo operativo al menos 99 % del tiempo con el camión encendido
+    0 eventos confirmados perdidos entre camión y nube
+    100 % de los simulacros pactados detectados con evidencia
+    Informe del piloto y decisión de escalar
+Después del piloto
+Referencia, no planificado: se diseña solo con los datos medidos en campo.
+ 5 a 50 camiones             Enrolamiento seguro de dispositivos, certificados, OTA canario y flujos de soporte
+ 50 a 250 camiones           Ingesta durable en la nube, colas, almacenamiento de objetos, control de acceso por roles y consola de
+                             flota
+ 250 a 1.000                 Autoescalado, cuotas por cliente, objetivos de servicio, recuperación regional y guardias de respuesta
+ camiones
+
+Cualquier proyecto de inhibición de arranque sería un proyecto aparte, con su propio caso de
+seguridad (ADR-0007). No hace parte de este roadmap.
+
+
+
+TruckBI Guardian · Roadmap y MVP                                                                                                  3 de 4
+Desarrollo actual
+   4.023                                                                   100 %
+   tests unitarios y de especificación pasan al cierre del                 de líneas y ramas cubiertas en el núcleo. Fuente:
+   Sprint 3. Fuente: docs/sprints/SPRINT-03.md                             Compuertas G06 y G07
+
+
+   18                                                                      21
+   decisiones de arquitectura registradas. Fuente:                         escenarios de amenaza y falla definidos. Fuente:
+   docs/arquitectura/adr                                                   docs/simulador/ESCENARIOS.md
+
+
+ Fecha              Hito                                                                                               Referencia
+ 2026-11-13         Sprint 0: metodología, decisiones de arquitectura, contratos y CI de documentación                 PR #1
+ 2026-11-13         Sprint 1: esqueleto del monorepo, contratos de eventos y reloj virtual                             PR #2
+ 2026-11-17         Sprint 2: journal SQLite, inbox, replay y retención por prioridad                                  PR #3 a #9
+ 2026-11-18         Sprint 3: reducer de estados y motor de reglas, con 10 rondas de verificación                      PR #10 a #12
+ En revisión        Sprint 4: outbox, sincronización y nube de prueba                                                  PR #13
+
+ En revisión        Este sitio para inversionistas                                                                     PR #14
+
+
+
+
+TruckBI Guardian · Roadmap y MVP                                                                                                    4 de 4
+

@@ -1,0 +1,35 @@
+diff --git a/apps/investor-site/src/components/Assembly3D.tsx b/apps/investor-site/src/components/Assembly3D.tsx
+index d343582..efe40f5 100644
+--- a/apps/investor-site/src/components/Assembly3D.tsx
++++ b/apps/investor-site/src/components/Assembly3D.tsx
+@@ -114,7 +114,7 @@ export default function Assembly3D() {
+   const [paused, setPaused] = useState(false);
+   const reduced = usePrefersReducedMotion();
+   // Si la pausa de la página se pulsó antes de que cargara la escena, se respeta (ADV-0014-99, como ADV-0014-70).
+-  const [pagePaused, setPagePaused] = useState(() => typeof document !== "undefined" && document.documentElement.hasAttribute("data-motion-paused"));
++  const [pagePaused, setPagePaused] = useState(false);
+   useEffect(() => {
+     const onMotion = (e: Event) => setPagePaused(Boolean((e as CustomEvent<{ paused: boolean }>).detail?.paused));
+     window.addEventListener("guardian:hero-motion", onMotion);
+diff --git a/apps/investor-site/src/components/JourneyScene.tsx b/apps/investor-site/src/components/JourneyScene.tsx
+index 6519c8e..6dab2b4 100644
+--- a/apps/investor-site/src/components/JourneyScene.tsx
++++ b/apps/investor-site/src/components/JourneyScene.tsx
+@@ -730,7 +730,7 @@ function AdaptiveQuality() {
+   const dpr = useRef(Math.min(window.devicePixelRatio, 1.5));
+   const acc = useRef({ t: 0, n: 0 });
+   useFrame((_, delta) => {
+-    if (delta > 0.1) return;
++
+     const a = acc.current;
+     a.t += delta;
+     a.n += 1;
+@@ -765,7 +765,7 @@ function SceneContent({ travel }: { travel: boolean }) {
+       <Gates />
+       <Dust />
+       <CameraRig travel={travel} />
+-      {moving && <AdaptiveQuality />}
++      <AdaptiveQuality />
+     </>
+   );
+ }

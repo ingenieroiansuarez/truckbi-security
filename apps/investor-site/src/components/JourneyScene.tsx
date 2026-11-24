@@ -21,8 +21,8 @@ import {
 /**
  * Escena de fondo de todo el sitio: un tractocamión avanza de noche y la cámara viaja con el scroll.
  * En cada capítulo la escena explica una idea: el camión se vuelve holograma para ver los sensores,
- * una cúpula muestra que todo se decide dentro del vehículo, los datos suben a la nube y al operador
- * (y ninguna flecha vuelve), el gabinete sale de la cabina y se separa en capas, y tres arcos sobre
+ * una cúpula muestra que todo se decide dentro del vehículo, los datos suben a la nube y al operador,
+ * el gabinete sale de la cabina y se separa en capas, y tres arcos sobre
  * la vía marcan los MVP. El guion de cámara está en src/lib/journey.ts. Todo se dibuja con primitivas:
  * no se carga ningún modelo, textura ni fuente externa.
  */

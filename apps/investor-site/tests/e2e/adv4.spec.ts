@@ -7,8 +7,10 @@ import { expect, test, type Page } from "@playwright/test";
 const HEADERS = "http://localhost:4322";
 
 /** Píxeles que cambian más de 15 niveles de gris entre dos capturas (el lienzo pausado tiene ~100 de ruido). */
-async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
-  return page.evaluate(async ([x, y]) => {
+// Tipo de la captura sin depender de @types/node (el sitio no lo instala); el cuerpo y las aserciones son los del adversario.
+type Shot = Awaited<ReturnType<Page["screenshot"]>>;
+async function changed(page: Page, a: Shot, b: Shot): Promise<number> {
+  return page.evaluate(async ([x, y]: [string, string]) => {
     const load = async (d: string) => { const i = new Image(); i.src = d; await i.decode(); return i; };
     const [ia, ib] = [await load(x), await load(y)];
     const c = document.createElement("canvas"); c.width = ia.width; c.height = ia.height;
@@ -21,7 +23,7 @@ async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
       if (Math.abs(la - lb) > 15) n++;
     }
     return n;
-  }, [`data:image/png;base64,${a.toString("base64")}`, `data:image/png;base64,${b.toString("base64")}`]);
+  }, [`data:image/png;base64,${a.toString("base64")}`, `data:image/png;base64,${b.toString("base64")}`] as [string, string]);
 }
 
 

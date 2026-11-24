@@ -342,6 +342,7 @@ export const NEVER_NOTE =
 export const INBOUND_SIGNED: readonly string[] = [
   "el cierre de un incidente por el operador, en dos acciones firmadas (ADR-0010)",
   "la configuración de las reglas, firmada y versionada",
+  "la apertura de una ventana de mantenimiento, firmada por el operador",
   "las actualizaciones del software, firmadas (Fase 2)",
 ];
 

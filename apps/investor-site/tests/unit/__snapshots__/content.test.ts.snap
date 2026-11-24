@@ -251,6 +251,7 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
   "INBOUND_SIGNED": [
     "el cierre de un incidente por el operador, en dos acciones firmadas (ADR-0010)",
     "la configuración de las reglas, firmada y versionada",
+    "la apertura de una ventana de mantenimiento, firmada por el operador",
     "las actualizaciones del software, firmadas (Fase 2)",
   ],
   "INSTALL": [

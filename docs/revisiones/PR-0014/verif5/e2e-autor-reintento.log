@@ -1,0 +1,37 @@
+
+Running 6 tests using 1 worker
+
+  ✓  1 [escritorio] › v5/author-e2e/adv4.spec.ts:79:1 › control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS) (12.0s)
+  ✓  2 [escritorio] › v5/author-e2e/site.spec.ts:81:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida (2.9s)
+  ✓  3 [escritorio] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) (9.9s)
+  ✓  4 [movil] › v5/author-e2e/adv4.spec.ts:79:1 › control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS) (11.7s)
+  ✓  5 [movil] › v5/author-e2e/site.spec.ts:81:1 › costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida (5.6s)
+  ✘  6 [movil] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) (3.7s)
+
+
+  1) [movil] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "color-contrast: 1",
+    + ]
+
+      120 |   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      121 |   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    > 122 |   expect(serious.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+          |                                                            ^
+      123 | });
+      124 |
+      125 | test("V-0014-01: confirmar el cierre con evidencia nueva deja la seguridad en NORMAL", async ({ page }) => {
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/site.spec.ts:122:60
+
+    Error Context: test-results/site-accesibilidad-sin-vio-d13ee-WCAG-2-2-AA-todo-hidratado--movil/error-context.md
+
+  1 failed
+    [movil] › v5/author-e2e/site.spec.ts:118:1 › accesibilidad: sin violaciones serias de axe (WCAG 2.2 AA, todo hidratado) 
+  5 passed (47.1s)

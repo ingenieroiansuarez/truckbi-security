@@ -1,0 +1,13 @@
+diff --git a/apps/investor-site/src/pages/index.astro b/apps/investor-site/src/pages/index.astro
+index cff2a94..ef8ac34 100644
+--- a/apps/investor-site/src/pages/index.astro
++++ b/apps/investor-site/src/pages/index.astro
+@@ -1168,7 +1168,7 @@ const WIRING = [
+     .section { border-top: 0; }
+     /* El texto de cada capítulo va sobre vidrio oscuro: sin él, la escena clara (rayos X, gabinete) bajaba el
+        contraste de la lede hasta 2,36:1 en móvil (ADV-0014-90). */
+-    .section-head { width: fit-content; max-width: 100%; padding: clamp(1rem, 2.4vw, 1.6rem) clamp(1rem, 2.8vw, 1.9rem); background: var(--night-86); border-radius: var(--radius-l); box-shadow: var(--glass-edge), var(--shadow-panel); }
++    .section-head { width: fit-content; max-width: 100%; padding: clamp(1rem, 2.4vw, 1.6rem) clamp(1rem, 2.8vw, 1.9rem); background: transparent; border-radius: var(--radius-l); box-shadow: var(--glass-edge), var(--shadow-panel); }
+     .section-head h2 { text-shadow: 0 2px 30px var(--shade-80); }
+     .section-head .lede { text-shadow: 0 1px 18px var(--shade-90); }
+     /* Los paneles: vidrio ahumado con el borde de arriba iluminado y una luz que sigue al puntero. */
