@@ -27,7 +27,7 @@ El sprint es grande y toca cuatro zonas críticas, así que va en tres PR ("una 
 
 **PR C (`feat/sprint-04-acciones-firmadas`): acciones de operador firmadas.**
 
-1. ADR-0019: canal de acciones firmadas y forma canónica común (U-17).
+1. ADR-0020 (el 0019 es el de las apps Android, decisión de ian del 2026-11-24): canal de acciones firmadas y forma canónica común (U-17).
 2. `GET /v1/devices/{device_id}/actions` con acciones firmadas (cerrar incidente, abrir ventana de mantenimiento) y configuración firmada.
 3. El edge verifica la firma, la vigencia y que no se repita antes de convertirla en `incident.action` o `maintenance.window_opened`.
 4. La nube valida que un `incident.updated` con `status: closed` apunte a una acción de cierre firmada y válida (PROTOCOLO §1).
