@@ -415,3 +415,15 @@ export const INSTALL: readonly Step[] = [
   { t: "Modo sombra", s: "Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas alarmas." },
   { t: "Alertas activas", s: "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos." },
 ];
+
+/** Capas del gabinete Guardian en el orden de armado. Las usan la vista 3D y su lugar en el HTML del servidor. */
+export const ASSEMBLY_LAYERS = [
+  { name: "Base del gabinete", detail: "Carcasa metálica con interruptor de tamper y entradas de arnés" },
+  { name: "Batería de respaldo y BMS", detail: "Pensada para mantener el equipo con el camión apagado; la autonomía se mide en banco (F2-06)" },
+  { name: "Fuente DC-DC automotriz", detail: "Protección contra load dump y transitorios, fusibles" },
+  { name: "Placa de E/S aislada + ESP32-S3", detail: "Optoacopladores, antirrebote y supervisión de líneas" },
+  { name: "Raspberry Pi 5 + RTC + elemento seguro", detail: "El núcleo de decisión; las llaves irán en el elemento seguro, no en el disco" },
+  { name: "SSD de datos", detail: "Journal y clips (cifrado previsto en el Sprint 7)" },
+  { name: "Módem LTE y GNSS", detail: "O datos del Teltonika, según su modelo" },
+  { name: "Tapa con sensor de apertura", detail: "Abrirla genera un evento de tamper" },
+] as const;

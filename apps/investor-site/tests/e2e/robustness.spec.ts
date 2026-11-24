@@ -36,6 +36,9 @@ test.describe("movimiento reducido", () => {
 
   test("el gabinete 3D no gira solo y no ofrece botón de pausa", async ({ page }) => {
     await page.goto("/");
+    // El HTML del servidor trae el lugar del gabinete (ADV-0014-110) y la isla lo reemplaza al cargar: se espera a
+    // la vista 3D para no tomar el marcador que está por desaparecer.
+    await expect(page.locator("#ensamblaje .asm-stage canvas")).toBeAttached({ timeout: 20_000 });
     const stage = page.locator("#ensamblaje .asm-stage");
     await stage.scrollIntoViewIfNeeded();
     const canvas = stage.locator("canvas");
@@ -52,6 +55,9 @@ test.describe("movimiento reducido", () => {
 test.describe("con movimiento", () => {
   test("el giro del gabinete se puede pausar", async ({ page }) => {
     await page.goto("/");
+    // El HTML del servidor trae el lugar del gabinete (ADV-0014-110) y la isla lo reemplaza al cargar: se espera a
+    // la vista 3D para no tomar el marcador que está por desaparecer.
+    await expect(page.locator("#ensamblaje .asm-stage canvas")).toBeAttached({ timeout: 20_000 });
     const stage = page.locator("#ensamblaje .asm-stage");
     await stage.scrollIntoViewIfNeeded();
     const pause = stage.getByRole("button", { name: "Pausar giro" });

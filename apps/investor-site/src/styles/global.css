@@ -49,6 +49,8 @@
   --lens-ring: rgb(167 176 244 / 0.22);
   --void: #080a11;
   --mask-solid: linear-gradient(#000 0 0);
+  /* Alto de la barra de mando: cápsula de 3,6 rem más el margen superior. Lo usan la barra, la portada y los saltos (ADV-0014-115). */
+  --bar-h: calc(3.6rem + max(10px, env(safe-area-inset-top, 0px)));
   --hud-corner: rgb(167 176 244 / 0.7);
   --selection: rgb(167 176 244 / 0.35);
   --secure: #9ed0b1;
@@ -89,7 +91,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 5.75rem;
+  scroll-padding-top: calc(var(--bar-h) + 1rem);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -293,3 +295,24 @@ p {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Gabinete 3D (Assembly3D.tsx) y su lugar en el HTML del servidor (AssemblyShell.astro): los dos usan estas reglas,
+   así ocupan exactamente lo mismo (ADV-0014-110). */
+.asm { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .asm { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; } }
+.asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: var(--asphalt); touch-action: pan-y; }
+.asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: var(--night-86); font-size: var(--step--1); }
+.asm-slider input { flex: 1; min-width: 0; accent-color: var(--marking); min-height: 32px; }
+.asm-pause { font: inherit; font-size: var(--step--1); min-height: 32px; padding: .3rem .7rem; border-radius: var(--radius-s); border: 1px solid var(--asphalt-line); background: var(--asphalt-raised); color: var(--fog); cursor: pointer; white-space: nowrap; }
+.asm-pause[aria-pressed="true"] { border-color: var(--marking); }
+.asm-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; margin: 0; text-align: center; color: var(--fog-dim); }
+.asm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.asm-list button { width: 100%; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .75rem; text-align: left; padding: .6rem .7rem; background: none; border: 1px solid transparent; border-radius: var(--radius-s); color: var(--fog); font: inherit; cursor: pointer; }
+.asm-list button:hover, .asm-list button[data-highlight="true"], .asm-list button[aria-pressed="true"] { border-color: var(--asphalt-line); background: var(--asphalt-raised); }
+.asm-list strong { display: block; font-weight: 650; }
+.asm-list .muted { display: block; font-size: var(--step--1); line-height: 1.45; }
+.asm-n { color: var(--marking); font-size: var(--step-1); line-height: 1.2; }
+.asm-tag { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .5rem; border-radius: 999px; background: var(--night-86); border: 1px solid var(--asphalt-line); color: var(--marking); font-size: .75rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.asm-tag[data-on="true"] { border-color: var(--marking); color: var(--fog); }
+.asm-tag-name { font-weight: 600; }
+      

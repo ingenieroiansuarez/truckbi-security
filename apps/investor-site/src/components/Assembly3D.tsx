@@ -2,6 +2,7 @@ import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { WebGLGuard, usePrefersReducedMotion } from "./webgl";
+import { ASSEMBLY_LAYERS } from "../data/content";
 import * as THREE from "three";
 import { BaseTray, Battery, DcDc, IoBoard, Lid, Modem, Pi5, Ssd } from "./asm-parts";
 
@@ -19,16 +20,19 @@ interface Layer {
   readonly model: (live: boolean) => ReactNode;
 }
 
-export const LAYERS: readonly Layer[] = [
-  { name: "Base del gabinete", detail: "Carcasa metálica con interruptor de tamper y entradas de arnés", size: [4.6, 0.55, 3.0], model: () => <BaseTray /> },
-  { name: "Batería de respaldo y BMS", detail: "Pensada para mantener el equipo con el camión apagado; la autonomía se mide en banco (F2-06)", size: [3.4, 0.8, 1.6], model: () => <Battery /> },
-  { name: "Fuente DC-DC automotriz", detail: "Protección contra load dump y transitorios, fusibles", size: [3.0, 0.55, 1.4], model: () => <DcDc /> },
-  { name: "Placa de E/S aislada + ESP32-S3", detail: "Optoacopladores, antirrebote y supervisión de líneas", size: [3.4, 0.3, 2.2], model: (live) => <IoBoard live={live} /> },
-  { name: "Raspberry Pi 5 + RTC + elemento seguro", detail: "El núcleo de decisión; las llaves irán en el elemento seguro, no en el disco", size: [2.7, 0.45, 1.8], model: (live) => <Pi5 live={live} /> },
-  { name: "SSD de datos", detail: "Journal y clips (cifrado previsto en el Sprint 7)", size: [1.7, 0.12, 0.9], model: () => <Ssd /> },
-  { name: "Módem LTE y GNSS", detail: "O datos del Teltonika, según su modelo", size: [1.6, 1.3, 1.05], model: (live) => <Modem live={live} /> },
-  { name: "Tapa con sensor de apertura", detail: "Abrirla genera un evento de tamper", size: [4.4, 0.12, 3.0], model: () => <Lid /> },
+/** Huella, alto y modelo de cada capa, en el orden de ASSEMBLY_LAYERS (src/data/content.ts). */
+const SHAPES: readonly Pick<Layer, "size" | "model">[] = [
+  { size: [4.6, 0.55, 3.0], model: () => <BaseTray /> },
+  { size: [3.4, 0.8, 1.6], model: () => <Battery /> },
+  { size: [3.0, 0.55, 1.4], model: () => <DcDc /> },
+  { size: [3.4, 0.3, 2.2], model: (live) => <IoBoard live={live} /> },
+  { size: [2.7, 0.45, 1.8], model: (live) => <Pi5 live={live} /> },
+  { size: [1.7, 0.12, 0.9], model: () => <Ssd /> },
+  { size: [1.6, 1.3, 1.05], model: (live) => <Modem live={live} /> },
+  { size: [4.4, 0.12, 3.0], model: () => <Lid /> },
 ];
+
+export const LAYERS: readonly Layer[] = ASSEMBLY_LAYERS.map((l, i) => ({ ...l, ...SHAPES[i]! }));
 
 const GAP = 0.95;
 
@@ -205,25 +209,6 @@ export default function Assembly3D() {
           </li>
         ))}
       </ol>
-      <style>{`
-        .asm { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
-        @media (min-width: 900px) { .asm { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; } }
-        .asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: var(--asphalt); touch-action: pan-y; }
-        .asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: var(--night-86); font-size: var(--step--1); }
-        .asm-slider input { flex: 1; min-width: 0; accent-color: var(--marking); min-height: 32px; }
-        .asm-pause { font: inherit; font-size: var(--step--1); min-height: 32px; padding: .3rem .7rem; border-radius: var(--radius-s); border: 1px solid var(--asphalt-line); background: var(--asphalt-raised); color: var(--fog); cursor: pointer; white-space: nowrap; }
-        .asm-pause[aria-pressed="true"] { border-color: var(--marking); }
-        .asm-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; margin: 0; text-align: center; color: var(--fog-dim); }
-        .asm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
-        .asm-list button { width: 100%; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .75rem; text-align: left; padding: .6rem .7rem; background: none; border: 1px solid transparent; border-radius: var(--radius-s); color: var(--fog); font: inherit; cursor: pointer; }
-        .asm-list button:hover, .asm-list button[data-highlight="true"], .asm-list button[aria-pressed="true"] { border-color: var(--asphalt-line); background: var(--asphalt-raised); }
-        .asm-list strong { display: block; font-weight: 650; }
-        .asm-list .muted { display: block; font-size: var(--step--1); line-height: 1.45; }
-        .asm-n { color: var(--marking); font-size: var(--step-1); line-height: 1.2; }
-        .asm-tag { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .5rem; border-radius: 999px; background: var(--night-86); border: 1px solid var(--asphalt-line); color: var(--marking); font-size: .75rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
-        .asm-tag[data-on="true"] { border-color: var(--marking); color: var(--fog); }
-        .asm-tag-name { font-weight: 600; }
-      `}</style>
     </div>
   );
 }

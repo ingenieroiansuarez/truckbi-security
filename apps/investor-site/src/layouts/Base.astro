@@ -22,6 +22,11 @@ const { title, description } = Astro.props;
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Modo del menú antes de pintar: índice a pantalla completa por debajo de 80 em, que sigue la letra base del
+         usuario. El módulo de la página lo corrige si los capítulos no caben (ADV-0014-112). -->
+    <script is:inline>document.documentElement.toggleAttribute("data-index", matchMedia("(max-width: 79.99em)").matches);</script>
+    <!-- Sin script: el menú es una fila que se desliza bajo la cápsula y la barra crece para contenerla (ADV-0014-111). -->
+    <noscript><style>@media (max-width: 79.99em) { .topbar { height: auto !important; padding-bottom: 6px !important; } .dock { flex-wrap: wrap; } .topbar nav { order: 5; width: 100%; margin-left: 0 !important; overflow-x: auto; } }</style></noscript>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

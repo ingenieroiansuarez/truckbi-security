@@ -21,8 +21,8 @@ Pedido de ian: el menú superior tenía que verse ultra moderno, "como si vinier
 - **Lente:** un cristal con un trazo de luz se desliza al capítulo actual, al que tiene el puntero o al que tiene el foco.
 - **Anillo de avance** alrededor del escudo y una línea de luz en el borde inferior de la cápsula, ambos con el avance de lectura (`--p`).
 - **Pausa** como botón de ícono que se transforma de dos barras en triángulo; su etiqueta es el nombre accesible y aparece como globo.
-- **Pantallas angostas (menos de 1280 px):** al bajar, el nombre de la marca da paso al capítulo actual. El botón Índice abre los once capítulos a pantalla completa, desde el botón, como un portal; Esc cierra y el foco vuelve; lo de atrás queda inerte. Sin script, el menú es una fila que se desliza.
-- La barra tiene alto fijo: al compactarse no mueve el contenido.
+- **Modo índice (`html[data-index]`):** por debajo de 80 em (1.280 px con la letra normal; el corte sigue la letra base del usuario) o cuando los once capítulos no caben en la barra (ADV-0014-112). Al bajar, el nombre de la marca da paso al capítulo actual. El botón Índice abre los once capítulos a pantalla completa, desde el botón, como un portal; Esc cierra y el foco vuelve; lo de atrás queda inerte. Sin script, una regla en `<noscript>` deja el menú como una fila que se desliza y la barra crece para contenerla (ADV-0014-111).
+- La barra tiene alto fijo (`--bar-h`, que también usan la portada y los saltos): al compactarse no mueve el contenido.
 
 ### El mismo lenguaje en toda la página
 
@@ -31,7 +31,7 @@ Pedido de ian: el menú superior tenía que verse ultra moderno, "como si vinier
 - **Paneles que se encienden:** anillo de luz y halo al pasar el puntero; la raya superior es holográfica.
 - **Botón principal** como placa de luz con un brillo que lo cruza; foco con halo; selección de texto en periwinkle.
 - **Indicador lateral** con una marca por capítulo. **Pie** con la línea de luz de la barra.
-- **Gabinete 3D sin salto:** su lugar se reserva con el alto medido a cada ancho (`.asm-slot`, unidades de contenedor), porque se dibuja solo en el navegador y empujaba 1.024 px el contenido de abajo en móvil.
+- **Gabinete 3D sin salto:** se dibuja solo en el navegador y empujaba 1.024 px el contenido de abajo en móvil. Ahora el HTML del servidor trae su misma estructura (`AssemblyShell.astro`, con las reglas en `global.css`), así que ocupa lo mismo a cualquier ancho (ADV-0014-110).
 
 ## Tokens
 
