@@ -13,9 +13,13 @@ export function copMillionsToUsdThousands(millions: number, copPerUsd: number): 
   return (millions * 1_000_000) / copPerUsd / 1_000;
 }
 
-/** Miles de dólares, p. ej. 423.1 → "US$423 mil". */
+const millionsUsd = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Miles de dólares, p. ej. 423.1 → "US$423 mil"; desde mil, 1039 → "US$1,04 millones". */
 export function formatUsdThousands(thousands: number): string {
-  return `US$${grouping.format(Math.round(thousands))} mil`;
+  const rounded = Math.round(thousands);
+  if (rounded >= 1000) return `US$${millionsUsd.format(rounded / 1000)} millones`;
+  return `US$${grouping.format(rounded)} mil`;
 }
 
 export function formatMoney(millionsCop: number, currency: Currency, copPerUsd: number): string {

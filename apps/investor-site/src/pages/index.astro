@@ -434,11 +434,22 @@ const INSTALL = [
         <div class="assume">
           <h3>Supuestos</h3>
           <ul>
-            <li>Tarifas de empresa en Colombia, 2026: lo que factura la firma por mes de tiempo completo, incluidas prestaciones y margen. No son salarios.</li>
-            <li>Escenario bajo: menos meses y tarifas bajas. Escenario alto: más meses y tarifas altas. La realidad suele caer entre ambos.</li>
-            <li>Alcance idéntico al roadmap: 12 sprints de software, 7 de banco y 6 de piloto con 5 camiones durante 60 a 90 días.</li>
-            <li>Hardware a precios de lista de la BOM candidata; la BOM real se cotiza en el Sprint H0.</li>
-            <li>Tasa de cambio supuesta de 4.000 COP por USD, editable arriba.</li>
+            <li>
+              Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de
+              margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre de
+              2026). El techo coincide con las tarifas nearshore publicadas para sénior en Colombia, USD 40 a 70 por hora.
+            </li>
+            <li>Escenario bajo: menos meses, salario bajo y margen bajo. Escenario alto: más meses, salario alto y margen alto.</li>
+            <li>
+              Duración pensada para un equipo contratado de este tamaño: 5 a 6 meses de software, 4 a 5 de banco y 6 a 7 de
+              piloto con 5 camiones durante 60 a 90 días.
+            </li>
+            <li>
+              Hardware con precios de lista públicos de la BOM candidata (Raspberry Pi 5, cámara, módem LTE con GNSS), más
+              15 a 35 % de envío y aranceles. Los componentes sin precio consultado están marcados como supuesto. La BOM real
+              se cotiza en el Sprint H0 (U-04).
+            </li>
+            <li>Compras en el exterior en dólares, a 3.500 COP por USD (TRM del 24 de noviembre de 2026: 3.505,92), editable arriba.</li>
           </ul>
           <h3>No incluye</h3>
           <ul>

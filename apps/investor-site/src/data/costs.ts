@@ -1,17 +1,221 @@
 /**
  * Modelo de costos: qué costaría ejecutar las tres fases contratando una empresa de
- * mecatrónica / ingeniería en Colombia. Es una estimación paramétrica con rangos, no una
- * cotización. Todas las cifras están en millones de COP, antes de IVA.
+ * mecatrónica o ingeniería en Colombia. Es una estimación paramétrica con rangos, no una
+ * cotización. Las cifras de mano de obra están en millones de COP; las compras en el exterior,
+ * en USD, y se convierten con la tasa elegida. Todo antes de IVA.
  *
- * Supuestos y fuentes: apps/investor-site/README.md, sección "Modelo de costos".
+ * Cada número sale de una fuente pública consultada el 24 de noviembre de 2026 (SOURCES) o está
+ * marcado como supuesto del autor. Detalle en apps/investor-site/README.md, "Modelo de costos".
  */
+
+export type SourceId =
+  | "smmlv"
+  | "levels-sw"
+  | "geeks-sw"
+  | "indeed-sw"
+  | "levels-embedded"
+  | "bebee-embedded"
+  | "computrabajo-ee"
+  | "nearshore-dx"
+  | "nearshore-sourcefit"
+  | "nearshore-kore"
+  | "trm"
+  | "pi5-canakit"
+  | "pi5-colombia"
+  | "cam3-adafruit"
+  | "cam3-platinum"
+  | "sim7600-waveshare"
+  | "sim7600-robotshop"
+  | "dcdc-amazon"
+  | "pentest-dragonjar"
+  | "pentest-tirescue"
+  | "emc-integratr"
+  | "emc-compower";
+
+export interface Source {
+  readonly id: SourceId;
+  readonly label: string;
+  readonly url: string;
+}
+
+/** Fuentes consultadas el 24 de noviembre de 2026. */
+export const SOURCES: readonly Source[] = [
+  { id: "smmlv", label: "Salario mínimo 2026: COP 1.750.905; costo para el empleador ≈ 1,58 veces", url: "https://blog.alegra.com/colombia/costo-de-contratar-un-empleado-con-salario-minimo/" },
+  { id: "levels-sw", label: "Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,0 M al mes", url: "https://www.levels.fyi/es/t/software-engineer/levels/senior/locations/colombia" },
+  { id: "geeks-sw", label: "4Geeks, mediana de ingeniero de software en Colombia: ≈ COP 9,6 M al mes", url: "https://4geeks.com/es/blog/cuanto-gana-un-programador/cuanto-gana-un-programador-en-colombia" },
+  { id: "indeed-sw", label: "Indeed Colombia, ingeniero de software, todos los niveles: COP 5,05 M al mes en promedio", url: "https://co.indeed.com/career/ingeniero-de-software/salaries" },
+  { id: "levels-embedded", label: "Levels.fyi, software de sistemas embebidos en LATAM: mediana USD 29.376 al año", url: "https://www.levels.fyi/es/t/software-engineer/title/embedded-systems/locations/latam" },
+  { id: "bebee-embedded", label: "beBee, ingeniero de sistemas embebidos en Colombia: COP 29,1 a 46,3 M al año", url: "https://bebee.com/co/jobs/role/ingeniero-de-sistemas-embebidos" },
+  { id: "computrabajo-ee", label: "Computrabajo, ingeniero electrónico en Colombia: COP 2,2 a 2,6 M al mes en promedio", url: "https://co.computrabajo.com/salarios/ingeniero-electronico" },
+  { id: "nearshore-dx", label: "DX Cloudive 2026: sénior USD 45 a 50 por hora; líder o arquitecto USD 55 a 60", url: "https://dxclouditive.com/es/blog/tarifas-desarrolladores-nearshore-2026" },
+  { id: "nearshore-sourcefit", label: "Sourcefit 2026: nearshore sénior USD 40 a 70 por hora", url: "https://sourcefit.com/blog/nearshore-vs-offshore-en-el-desarrollo-de-software-cual-realmente-te-ahorra-mas-dinero-en-2026/" },
+  { id: "nearshore-kore", label: "Kore BPO 2026: sénior en Colombia USD 50 a 90 por hora", url: "https://korebpo.com/latin-america-staffing-pricing/" },
+  { id: "trm", label: "Dólar en Colombia el 24 de noviembre de 2026: COP 3.505,92", url: "https://www.dolar-colombia.com/" },
+  { id: "pi5-canakit", label: "CanaKit, Raspberry Pi 5 de 8 GB: USD 175", url: "https://www.canakit.com/raspberry-pi-5-8gb.html" },
+  { id: "pi5-colombia", label: "Didácticas Electrónicas (Medellín), Raspberry Pi 5 de 8 GB: COP 809.200", url: "https://www.didacticaselectronicas.com/shop/rpi5-8gb-tarjeta-raspberry-pi-5-8gb-33167" },
+  { id: "cam3-adafruit", label: "Adafruit, Camera Module 3 Wide NoIR: USD 38,50", url: "https://www.adafruit.com/product/5660" },
+  { id: "cam3-platinum", label: "Platinum Micro, Camera Module 3 Wide NoIR: USD 68,99", url: "https://platinummicro.com/products/raspberry-pi-camera-module-3-wide-noir-sc0875" },
+  { id: "sim7600-waveshare", label: "Waveshare, SIM7600G-H 4G HAT con GNSS: USD 111,99", url: "https://www.waveshare.com/sim7600g-h-4g-hat.htm" },
+  { id: "sim7600-robotshop", label: "RobotShop, SIM7600G-H 4G HAT (B): USD 117,67", url: "https://www.robotshop.com/products/sim7600g-h-4g-hat-b-raspberry-pi-lte-cat-4-4g-3g2g-support-gnss-global" },
+  { id: "dcdc-amazon", label: "Amazon, convertidores 12/24 V a 5 V sellados: USD 8 a 14", url: "https://www.amazon.com/clp/B09DGDQ48H" },
+  { id: "pentest-dragonjar", label: "DragonJAR (Colombia): pentest típico de USD 2.000 a 20.000 según alcance", url: "https://www.dragonjar.org/costo-de-pentesting.xhtml" },
+  { id: "pentest-tirescue", label: "TI Rescue (Colombia): pentest desde COP 5 M más IVA", url: "https://tirescue.com/servicio-de-pentesting/" },
+  { id: "emc-integratr", label: "Integratr 2026: precumplimiento EMC de EUR 1.250 a 2.500 por día de cámara, 2 a 3 días", url: "https://integratr.tech/blog/pre-compliance-testing/" },
+  { id: "emc-compower", label: "Com-Power: 2 a 3 días de laboratorio y documentación, USD 3.000 a 8.000", url: "https://www.com-power.com/blog/top-benefits-pre-compliance-emc-testing" },
+];
+
+export interface Range {
+  readonly low: number;
+  readonly high: number;
+}
+
+/**
+ * Factor prestacional en Colombia para un contrato laboral ordinario: prestaciones sociales
+ * (≈ 21,8 %), seguridad social del empleador (≈ 20,5 %) y parafiscales (9 %). Con el salario
+ * mínimo el costo es ≈ 1,58 veces (fuente smmlv) porque se suma el auxilio de transporte.
+ */
+export const PRESTACIONAL = 1.52;
+
+/** Margen de la firma sobre su costo de nómina: cubre gerencia, sede, riesgo y utilidad. Supuesto. */
+export const FIRM_MARGIN: Range = { low: 1.3, high: 1.6 };
 
 export interface Profile {
   readonly id: string;
   readonly name: string;
-  /** Tarifa facturada por la empresa, millones de COP por mes de tiempo completo. */
+  /** Salario de mercado del perfil sénior, millones de COP por mes. */
+  readonly salary: Range;
+  readonly basis: string;
+  readonly sources: readonly SourceId[];
+}
+
+export const PROFILES: readonly Profile[] = [
+  {
+    id: "pm",
+    name: "Gerencia de proyecto",
+    salary: { low: 9, high: 15 },
+    basis: "Supuesto: misma banda que el software sénior",
+    sources: [],
+  },
+  {
+    id: "arch",
+    name: "Arquitectura y liderazgo técnico",
+    salary: { low: 14, high: 20 },
+    basis: "Por encima del sénior; contrastado con la tarifa nearshore de arquitecto",
+    sources: ["levels-sw", "nearshore-dx"],
+  },
+  {
+    id: "sw",
+    name: "Ingeniería de software sénior",
+    salary: { low: 9.6, high: 15 },
+    basis: "Entre la mediana y el sénior de Levels.fyi",
+    sources: ["geeks-sw", "levels-sw", "indeed-sw"],
+  },
+  {
+    id: "fe",
+    name: "Ingeniería frontend",
+    salary: { low: 7, high: 12 },
+    basis: "Semisénior a sénior",
+    sources: ["geeks-sw", "indeed-sw"],
+  },
+  {
+    id: "qa",
+    name: "QA y automatización de pruebas",
+    salary: { low: 6, high: 10 },
+    basis: "Supuesto: por debajo del desarrollo sénior",
+    sources: [],
+  },
+  {
+    id: "sec",
+    name: "Ingeniería de seguridad",
+    salary: { low: 10, high: 17 },
+    basis: "Especialista; techo igual al sénior de Levels.fyi",
+    sources: ["levels-sw"],
+  },
+  {
+    id: "ee",
+    name: "Ingeniería electrónica",
+    salary: { low: 5, high: 9 },
+    basis: "Sénior de diseño; el promedio de todos los niveles es COP 2,2 a 2,6 M",
+    sources: ["computrabajo-ee"],
+  },
+  {
+    id: "fw",
+    name: "Ingeniería de firmware",
+    salary: { low: 6, high: 10 },
+    basis: "Mediana LATAM de embebidos ≈ COP 8,6 M al mes",
+    sources: ["levels-embedded", "bebee-embedded"],
+  },
+  {
+    id: "tech",
+    name: "Técnico instalador automotriz",
+    salary: { low: 2.2, high: 3.5 },
+    basis: "Supuesto: 1,3 a 2 salarios mínimos",
+    sources: ["smmlv"],
+  },
+];
+
+/**
+ * Contraste: tarifas nearshore publicadas para un sénior en Colombia (fuentes nearshore-dx,
+ * nearshore-sourcefit y nearshore-kore). La tarifa alta del software sénior debe caer dentro.
+ */
+export const NEARSHORE_SENIOR_USD_PER_HOUR: Range = { low: 40, high: 90 };
+
+/** Horas facturables por mes de tiempo completo. */
+export const BILLABLE_HOURS_PER_MONTH = 160;
+
+/** Tarifa que factura la firma por mes de tiempo completo: salario × factor prestacional × margen. */
+export function profileRate(profile: Profile): Range {
+  return {
+    low: profile.salary.low * PRESTACIONAL * FIRM_MARGIN.low,
+    high: profile.salary.high * PRESTACIONAL * FIRM_MARGIN.high,
+  };
+}
+
+export interface HardwareItem {
+  readonly name: string;
+  /** USD por unidad, precio de lista. */
   readonly low: number;
   readonly high: number;
+  readonly sources: readonly SourceId[];
+}
+
+/** Kit de banco de la BOM candidata (docs/hardware/HARDWARE.md §2). Sin fuente = supuesto del autor. */
+export const BENCH_KIT: readonly HardwareItem[] = [
+  { name: "Raspberry Pi 5, 8 GB", low: 175, high: 231, sources: ["pi5-canakit", "pi5-colombia"] },
+  { name: "Enfriamiento activo y RTC con batería", low: 10, high: 20, sources: [] },
+  { name: "SSD USB de 256 GB", low: 30, high: 60, sources: [] },
+  { name: "Camera Module 3 Wide NoIR e iluminación IR", low: 50, high: 95, sources: ["cam3-adafruit", "cam3-platinum"] },
+  { name: "Placa ESP32-S3", low: 15, high: 25, sources: [] },
+  { name: "Lector NFC clase PN532", low: 10, high: 40, sources: [] },
+  { name: "Elemento seguro (ATECC608) o TPM 2.0", low: 5, high: 30, sources: [] },
+  { name: "Módem LTE con GNSS (SIM7600G-H)", low: 112, high: 118, sources: ["sim7600-waveshare", "sim7600-robotshop"] },
+  { name: "Sensores de puerta, tamper y botón de pánico", low: 20, high: 50, sources: [] },
+  { name: "Protección de E/S, conectores, cableado y gabinete", low: 60, high: 150, sources: [] },
+];
+
+/** Lo que añade una unidad para camión sobre el kit de banco. */
+export const AUTOMOTIVE_ADDONS: readonly HardwareItem[] = [
+  { name: "DC-DC automotriz con protección contra transitorios", low: 15, high: 100, sources: ["dcdc-amazon"] },
+  { name: "Gabinete sellado, arnés y fusibles", low: 60, high: 150, sources: [] },
+];
+
+/** Envío, aranceles y manejo para traer componentes a Colombia, sin IVA. Supuesto. */
+export const IMPORT_FACTOR: Range = { low: 1.15, high: 1.35 };
+
+export function sumItems(items: readonly HardwareItem[]): Range {
+  return items.reduce((acc, i) => ({ low: acc.low + i.low, high: acc.high + i.high }), { low: 0, high: 0 });
+}
+
+/** Costo puesto en Colombia de un kit de banco, USD. */
+export function benchKitUsd(): Range {
+  const s = sumItems(BENCH_KIT);
+  return { low: s.low * IMPORT_FACTOR.low, high: s.high * IMPORT_FACTOR.high };
+}
+
+/** Costo puesto en Colombia de una unidad para camión, USD. */
+export function automotiveUnitUsd(): Range {
+  const s = sumItems([...BENCH_KIT, ...AUTOMOTIVE_ADDONS]);
+  return { low: s.low * IMPORT_FACTOR.low, high: s.high * IMPORT_FACTOR.high };
 }
 
 export interface TeamSlot {
@@ -22,9 +226,12 @@ export interface TeamSlot {
 
 export interface Extra {
   readonly name: string;
+  /** "COP": millones de pesos. "USD": dólares, se convierten con la tasa elegida. */
+  readonly currency: "COP" | "USD";
   readonly low: number;
   readonly high: number;
   readonly note: string;
+  readonly sources: readonly SourceId[];
 }
 
 export interface PhaseCost {
@@ -35,17 +242,12 @@ export interface PhaseCost {
   readonly extras: readonly Extra[];
 }
 
-export const PROFILES: readonly Profile[] = [
-  { id: "pm", name: "Gerencia de proyecto", low: 18, high: 28 },
-  { id: "arch", name: "Arquitectura y liderazgo técnico", low: 28, high: 42 },
-  { id: "sw", name: "Ingeniería de software sénior", low: 20, high: 32 },
-  { id: "fe", name: "Ingeniería frontend", low: 16, high: 26 },
-  { id: "qa", name: "QA y automatización de pruebas", low: 14, high: 22 },
-  { id: "sec", name: "Ingeniería de seguridad", low: 26, high: 40 },
-  { id: "ee", name: "Ingeniería electrónica", low: 18, high: 30 },
-  { id: "fw", name: "Ingeniería de firmware", low: 20, high: 32 },
-  { id: "tech", name: "Técnico instalador automotriz", low: 7, high: 12 },
-];
+function scaled(r: Range, n: number): Range {
+  return { low: r.low * n, high: r.high * n };
+}
+
+const KITS = scaled(benchKitUsd(), 3);
+const UNITS = scaled(automotiveUnitUsd(), 5);
 
 export const PHASES: readonly PhaseCost[] = [
   {
@@ -61,8 +263,15 @@ export const PHASES: readonly PhaseCost[] = [
       { profile: "sec", fte: 0.3 },
     ],
     extras: [
-      { name: "Revisión externa de seguridad (F1-13)", low: 25, high: 60, note: "Persona o firma especialista, no un agente" },
-      { name: "CI, runners y nube de pruebas", low: 4, high: 10, note: "Durante toda la fase" },
+      {
+        name: "Revisión externa de seguridad (F1-13)",
+        currency: "USD",
+        low: 6000,
+        high: 18000,
+        note: "Pentest de borde, sincronización y nube simulada; firma especialista",
+        sources: ["pentest-dragonjar", "pentest-tirescue"],
+      },
+      { name: "CI, runners y nube de pruebas", currency: "COP", low: 4, high: 10, note: "Supuesto, durante toda la fase", sources: [] },
     ],
   },
   {
@@ -79,10 +288,38 @@ export const PHASES: readonly PhaseCost[] = [
       { profile: "sec", fte: 0.2 },
     ],
     extras: [
-      { name: "Tres kits de banco (desarrollo, HIL y repuesto)", low: 7.2, high: 12, note: "USD 600 a 1.000 por kit, BOM candidata" },
-      { name: "Equipos de laboratorio y banco HIL", low: 20, high: 45, note: "Fuente programable, relés, atenuador RF, instrumentos" },
-      { name: "Pruebas térmicas y precumplimiento EMC", low: 15, high: 50, note: "Laboratorio externo" },
-      { name: "Revisión eléctrica por persona calificada (F2-07)", low: 6, high: 15, note: "Requisito para salir de banco" },
+      {
+        name: "Tres kits de banco (desarrollo, HIL y repuesto)",
+        currency: "USD",
+        low: KITS.low,
+        high: KITS.high,
+        note: "BOM candidata con precios de lista, puesta en Colombia",
+        sources: ["pi5-canakit", "sim7600-waveshare", "cam3-adafruit"],
+      },
+      {
+        name: "Equipos de laboratorio y banco HIL",
+        currency: "USD",
+        low: 2000,
+        high: 6000,
+        note: "Supuesto: fuente programable, osciloscopio, relés, caja RF",
+        sources: [],
+      },
+      {
+        name: "Pruebas térmicas y precumplimiento EMC",
+        currency: "USD",
+        low: 3000,
+        high: 9000,
+        note: "2 a 3 días de laboratorio externo",
+        sources: ["emc-integratr", "emc-compower"],
+      },
+      {
+        name: "Revisión eléctrica por persona calificada (F2-07)",
+        currency: "COP",
+        low: 6,
+        high: 15,
+        note: "Supuesto; requisito para salir de banco",
+        sources: [],
+      },
     ],
   },
   {
@@ -98,12 +335,47 @@ export const PHASES: readonly PhaseCost[] = [
       { profile: "tech", fte: 0.5 },
     ],
     extras: [
-      { name: "Equipos automotrices para 5 camiones", low: 12, high: 24, note: "USD 600 a 1.200 por unidad a bajo volumen" },
-      { name: "Instalación y desinstalación (5 camiones)", low: 7.5, high: 17.5, note: "Materiales, arnés y horas de taller" },
-      { name: "Asesoría legal: datos personales y grabación (U-06)", low: 12, high: 35, note: "Ley 1581 de 2012, consentimientos" },
-      { name: "Datos celulares del piloto", low: 1.8, high: 3.6, note: "5 SIM durante 6 meses" },
-      { name: "Nube del piloto y almacenamiento de evidencia", low: 3, high: 9, note: "Si no se usa la nube de TruckBI" },
-      { name: "Desplazamientos y viáticos de campo", low: 8, high: 20, note: "Visitas a camión y simulacros" },
+      {
+        name: "Equipos automotrices para 5 camiones",
+        currency: "USD",
+        low: UNITS.low,
+        high: UNITS.high,
+        note: "Kit de banco más DC-DC automotriz, gabinete sellado y arnés",
+        sources: ["pi5-canakit", "sim7600-waveshare", "dcdc-amazon"],
+      },
+      {
+        name: "Instalación y desinstalación (5 camiones)",
+        currency: "COP",
+        low: 7.5,
+        high: 17.5,
+        note: "Supuesto: materiales y horas de taller",
+        sources: [],
+      },
+      {
+        name: "Asesoría legal: datos personales y grabación (U-06)",
+        currency: "COP",
+        low: 12,
+        high: 35,
+        note: "Supuesto; Ley 1581 de 2012, consentimientos",
+        sources: [],
+      },
+      { name: "Datos celulares del piloto", currency: "COP", low: 1.8, high: 3.6, note: "Supuesto: 5 SIM durante 6 meses", sources: [] },
+      {
+        name: "Nube del piloto y almacenamiento de evidencia",
+        currency: "COP",
+        low: 3,
+        high: 9,
+        note: "Supuesto; si no se usa la nube de TruckBI",
+        sources: [],
+      },
+      {
+        name: "Desplazamientos y viáticos de campo",
+        currency: "COP",
+        low: 8,
+        high: 20,
+        note: "Supuesto: visitas a camión y simulacros",
+        sources: [],
+      },
     ],
   },
 ];
@@ -111,13 +383,8 @@ export const PHASES: readonly PhaseCost[] = [
 /** Reserva para imprevistos sobre el subtotal: 15 % en el escenario bajo, 20 % en el alto. */
 export const CONTINGENCY = { low: 0.15, high: 0.2 } as const;
 
-/** Tasa de cambio supuesta por defecto (COP por USD). El visitante puede cambiarla. */
-export const DEFAULT_COP_PER_USD = 4000;
-
-export interface Range {
-  readonly low: number;
-  readonly high: number;
-}
+/** Tasa de cambio por defecto (COP por USD), redondeada de la del 24 de noviembre de 2026. */
+export const DEFAULT_COP_PER_USD = 3500;
 
 export interface PhaseTotals {
   readonly id: PhaseCost["id"];
@@ -134,23 +401,37 @@ export function findProfile(id: string, profiles: readonly Profile[] = PROFILES)
   return profile;
 }
 
+/** Un extra en millones de COP con la tasa dada. */
+export function extraCop(extra: Extra, copPerUsd: number): Range {
+  if (extra.currency === "COP") return { low: extra.low, high: extra.high };
+  if (!(copPerUsd > 0)) throw new RangeError("La tasa de cambio debe ser un número positivo");
+  return { low: (extra.low * copPerUsd) / 1_000_000, high: (extra.high * copPerUsd) / 1_000_000 };
+}
+
 /** Costo mensual del equipo de una fase (millones COP/mes). */
 export function monthlyBurn(phase: PhaseCost, profiles: readonly Profile[] = PROFILES): Range {
   let low = 0;
   let high = 0;
   for (const slot of phase.team) {
-    const profile = findProfile(slot.profile, profiles);
-    low += slot.fte * profile.low;
-    high += slot.fte * profile.high;
+    const rate = profileRate(findProfile(slot.profile, profiles));
+    low += slot.fte * rate.low;
+    high += slot.fte * rate.high;
   }
   return { low, high };
 }
 
-export function phaseTotals(phase: PhaseCost, profiles: readonly Profile[] = PROFILES): PhaseTotals {
+export function phaseTotals(
+  phase: PhaseCost,
+  copPerUsd: number = DEFAULT_COP_PER_USD,
+  profiles: readonly Profile[] = PROFILES,
+): PhaseTotals {
   const burn = monthlyBurn(phase, profiles);
   const labor = { low: burn.low * phase.months[0], high: burn.high * phase.months[1] };
   const extras = phase.extras.reduce(
-    (acc, e) => ({ low: acc.low + e.low, high: acc.high + e.high }),
+    (acc, e) => {
+      const c = extraCop(e, copPerUsd);
+      return { low: acc.low + c.low, high: acc.high + c.high };
+    },
     { low: 0, high: 0 },
   );
   return {
@@ -172,10 +453,11 @@ export interface ProjectTotals {
 }
 
 export function projectTotals(
+  copPerUsd: number = DEFAULT_COP_PER_USD,
   phases: readonly PhaseCost[] = PHASES,
   profiles: readonly Profile[] = PROFILES,
 ): ProjectTotals {
-  const rows = phases.map((p) => phaseTotals(p, profiles));
+  const rows = phases.map((p) => phaseTotals(p, copPerUsd, profiles));
   const subtotal = rows.reduce(
     (acc, r) => ({ low: acc.low + r.total.low, high: acc.high + r.total.high }),
     { low: 0, high: 0 },

@@ -1,8 +1,36 @@
 import { useMemo, useState } from "react";
-import { DEFAULT_COP_PER_USD, PHASES, PROFILES, findProfile, monthlyBurn, projectTotals } from "../data/costs";
+import {
+  DEFAULT_COP_PER_USD,
+  FIRM_MARGIN,
+  PHASES,
+  PRESTACIONAL,
+  PROFILES,
+  SOURCES,
+  extraCop,
+  findProfile,
+  monthlyBurn,
+  profileRate,
+  projectTotals,
+  type SourceId,
+} from "../data/costs";
 import { formatMoney, type Currency } from "../lib/format";
 
 const PHASE_COLORS = ["var(--secure)", "var(--state-recovery)", "var(--marking)"] as const;
+const SOURCE_NUMBER = new Map<SourceId, number>(SOURCES.map((s, i) => [s.id, i + 1]));
+const decimal = (n: number) => n.toLocaleString("es-CO", { maximumFractionDigits: 2 });
+
+function Refs({ ids }: { ids: readonly SourceId[] }) {
+  if (ids.length === 0) return <span className="cost-assumed">supuesto</span>;
+  return (
+    <span className="cost-refs">
+      {ids.map((id) => (
+        <a key={id} href={`#fuente-${id}`} aria-label={`Fuente ${SOURCE_NUMBER.get(id)}`}>
+          [{SOURCE_NUMBER.get(id)}]
+        </a>
+      ))}
+    </span>
+  );
+}
 
 export default function CostExplorer() {
   const [currency, setCurrency] = useState<Currency>("COP");
@@ -10,7 +38,7 @@ export default function CostExplorer() {
   const rate = Number(rateText);
   const rateValid = Number.isFinite(rate) && rate >= 1000 && rate <= 10000;
   const effectiveRate = rateValid ? rate : DEFAULT_COP_PER_USD;
-  const totals = useMemo(() => projectTotals(), []);
+  const totals = useMemo(() => projectTotals(effectiveRate), [effectiveRate]);
   const money = (m: number) => formatMoney(m, currency, effectiveRate);
   const max = totals.total.high;
   const pct = (v: number) => `${(v / max) * 100}%`;
@@ -36,7 +64,9 @@ export default function CostExplorer() {
             onChange={(e) => setRateText(e.target.value.replace(/[^\d]/g, ""))}
           />
           <span id="cost-rate-help" className="muted">
-            {rateValid ? "Cambie la tasa para recalcular en dólares." : "Escriba una tasa entre 1.000 y 10.000. Mientras tanto se usa 4.000."}
+            {rateValid
+              ? "Las compras en dólares y la vista en USD se recalculan con esta tasa."
+              : `Escriba una tasa entre 1.000 y 10.000. Mientras tanto se usa ${DEFAULT_COP_PER_USD.toLocaleString("es-CO")}.`}
           </span>
         </div>
       </div>
@@ -46,7 +76,10 @@ export default function CostExplorer() {
         <strong>
           {money(totals.total.low)} <span className="muted">a</span> {money(totals.total.high)}
         </strong>
-        <span className="muted">M son millones de pesos. Incluye 15 a 20 % de contingencia. Antes de IVA (19 % sobre servicios).</span>
+        <span className="muted">
+          M son millones de pesos. Incluye 15 a 20 % de contingencia y la Fase 1 completa, aunque los Sprints 0 a 3 ya
+          están hechos. Antes de IVA (19 % sobre servicios).
+        </span>
       </div>
 
       <figure className="cost-chart" aria-label="Rango de costo por fase">
@@ -104,25 +137,36 @@ export default function CostExplorer() {
                   <tbody>
                     {phase.team.map((slot) => {
                       const prof = findProfile(slot.profile);
+                      const rate = profileRate(prof);
                       return (
                         <tr key={slot.profile}>
                           <td>{prof.name}</td>
                           <td className="muted">
-                            {slot.fte.toLocaleString("es-CO")} × {money(prof.low)} a {money(prof.high)} por mes
+                            {slot.fte.toLocaleString("es-CO")} × {money(rate.low)} a {money(rate.high)} por mes
                           </td>
-                          <td className="data">{money(slot.fte * prof.low * phase.months[0])}</td>
-                          <td className="data">{money(slot.fte * prof.high * phase.months[1])}</td>
+                          <td className="data">{money(slot.fte * rate.low * phase.months[0])}</td>
+                          <td className="data">{money(slot.fte * rate.high * phase.months[1])}</td>
                         </tr>
                       );
                     })}
-                    {phase.extras.map((e) => (
-                      <tr key={e.name}>
-                        <td>{e.name}</td>
-                        <td className="muted">{e.note}</td>
-                        <td className="data">{money(e.low)}</td>
-                        <td className="data">{money(e.high)}</td>
-                      </tr>
-                    ))}
+                    {phase.extras.map((e) => {
+                      const c = extraCop(e, effectiveRate);
+                      const usd =
+                        e.currency === "USD"
+                          ? ` (USD ${Math.round(e.low).toLocaleString("es-CO")} a ${Math.round(e.high).toLocaleString("es-CO")})`
+                          : "";
+                      return (
+                        <tr key={e.name}>
+                          <td>{e.name}</td>
+                          <td className="muted">
+                            {e.note}
+                            {usd} {e.sources.length > 0 || !/supuesto/i.test(e.note) ? <Refs ids={e.sources} /> : null}
+                          </td>
+                          <td className="data">{money(c.low)}</td>
+                          <td className="data">{money(c.high)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   <tfoot>
                     <tr>
@@ -144,7 +188,10 @@ export default function CostExplorer() {
         <summary>
           <span>
             <strong>Tarifas por perfil</strong>
-            <span className="muted">Lo que factura la empresa por mes de tiempo completo, no el salario</span>
+            <span className="muted">
+              Tarifa mensual = salario sénior de mercado × {decimal(PRESTACIONAL)} (factor prestacional) × {decimal(FIRM_MARGIN.low)} a{" "}
+              {decimal(FIRM_MARGIN.high)} (margen de la firma)
+            </span>
           </span>
         </summary>
         <div className="scroll-x" tabIndex={0}>
@@ -152,21 +199,46 @@ export default function CostExplorer() {
             <thead>
               <tr>
                 <th scope="col">Perfil</th>
-                <th scope="col">Bajo</th>
-                <th scope="col">Alto</th>
+                <th scope="col">Salario de mercado por mes</th>
+                <th scope="col">Tarifa baja</th>
+                <th scope="col">Tarifa alta</th>
               </tr>
             </thead>
             <tbody>
-              {PROFILES.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td className="data">{money(p.low)}</td>
-                  <td className="data">{money(p.high)}</td>
-                </tr>
-              ))}
+              {PROFILES.map((p) => {
+                const rate = profileRate(p);
+                return (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td className="muted">
+                      {money(p.salary.low)} a {money(p.salary.high)}. {p.basis} {p.sources.length > 0 || !/supuesto/i.test(p.basis) ? <Refs ids={p.sources} /> : null}
+                    </td>
+                    <td className="data">{money(rate.low)}</td>
+                    <td className="data">{money(rate.high)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+      </details>
+
+      <details className="cost-detail">
+        <summary>
+          <span>
+            <strong>Fuentes</strong>
+            <span className="muted">Consultadas el 24 de noviembre de 2026. Lo que no tiene fuente está marcado como supuesto.</span>
+          </span>
+        </summary>
+        <ol className="cost-sources">
+          {SOURCES.map((s) => (
+            <li key={s.id} id={`fuente-${s.id}`}>
+              <a href={s.url} rel="noopener noreferrer" target="_blank">
+                {s.label}
+              </a>
+            </li>
+          ))}
+        </ol>
       </details>
 
       <style>{`
@@ -200,6 +272,11 @@ export default function CostExplorer() {
         .cost-detail td.data, .cost-detail th:nth-last-child(-n+2) { white-space: nowrap; }
         .cost-detail thead th { color: var(--fog-dim); font-weight: 600; }
         .cost-detail tfoot th, .cost-detail tfoot td { font-weight: 700; color: var(--fog); }
+        .cost-refs { display: inline-flex; gap: .2rem; }
+        .cost-refs a { color: var(--secure); }
+        .cost-assumed { color: var(--marking); font-size: .9em; }
+        .cost-sources { margin: 0; padding: .5rem 1.25rem 1.25rem 2.75rem; display: grid; gap: .4rem; font-size: var(--step--1); }
+        .cost-sources a { color: var(--fog); }
       `}</style>
     </div>
   );

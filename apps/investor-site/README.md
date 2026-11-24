@@ -48,42 +48,59 @@ La protección de despliegues de Vercel (Vercel Authentication) está activa por
 
 ## Modelo de costos
 
-`src/data/costs.ts`. Estimación paramétrica de ejecutar las tres fases contratando una empresa de ingeniería mecatrónica en Colombia. **No es una cotización.**
+`src/data/costs.ts`. Estimación paramétrica de ejecutar las tres fases contratando una empresa de ingeniería mecatrónica en Colombia. **No es una cotización.** Cada cifra sale de una fuente pública consultada el 24 de noviembre de 2026 (lista `SOURCES` en el código y sección *Fuentes* del sitio) o está marcada como supuesto del autor.
 
-### Supuestos
+### Tarifas de la firma
 
-- **Tarifas facturadas por la empresa** (no salarios), en millones de COP por mes de tiempo completo, Colombia 2026, antes de IVA:
+Tarifa mensual por perfil = **salario sénior de mercado × 1,52 (factor prestacional) × 1,3 a 1,6 (margen de la firma)**.
 
-  | Perfil | Bajo | Alto |
-  |---|---|---|
-  | Gerencia de proyecto | 18 | 28 |
-  | Arquitectura y liderazgo técnico | 28 | 42 |
-  | Ingeniería de software sénior | 20 | 32 |
-  | Ingeniería frontend | 16 | 26 |
-  | QA y automatización de pruebas | 14 | 22 |
-  | Ingeniería de seguridad | 26 | 40 |
-  | Ingeniería electrónica | 18 | 30 |
-  | Ingeniería de firmware | 20 | 32 |
-  | Técnico instalador automotriz | 7 | 12 |
+- **Factor prestacional 1,52**: prestaciones (≈ 21,8 %), seguridad social del empleador (≈ 20,5 %) y parafiscales (9 %). Con el salario mínimo de 2026 (COP 1.750.905) el costo para el empleador es ≈ 1,58 veces porque se suma el auxilio de transporte (Alegra).
+- **Margen 1,3 a 1,6**: supuesto. Cubre gerencia, sede, riesgo y utilidad.
+- **Contraste**: la tarifa alta del software sénior (COP 36,5 M al mes) equivale a ≈ USD 65 por hora a 3.500, dentro de las tarifas nearshore publicadas para un sénior en Colombia (USD 40 a 90 por hora: Sourcefit, DX Cloudive, Kore BPO). Un test lo verifica.
 
-  Se construyen como salario de mercado × factor prestacional (≈ 1,5) × margen de la firma (1,3 a 1,6). Son supuestos del autor, no cotizaciones: se reemplazan cuando ian tenga propuestas reales.
+| Perfil | Salario de mercado (M COP/mes) | Tarifa baja | Tarifa alta | Base |
+|---|---|---|---|---|
+| Gerencia de proyecto | 9 a 15 | 17,8 | 36,5 | Supuesto: banda del software sénior |
+| Arquitectura y liderazgo técnico | 14 a 20 | 27,7 | 48,6 | Levels.fyi sénior, DX Cloudive |
+| Ingeniería de software sénior | 9,6 a 15 | 19,0 | 36,5 | 4Geeks (mediana 9,6), Levels.fyi (sénior 17,0), Indeed (promedio 5,05) |
+| Ingeniería frontend | 7 a 12 | 13,8 | 29,2 | 4Geeks, Indeed |
+| QA y automatización | 6 a 10 | 11,9 | 24,3 | Supuesto |
+| Ingeniería de seguridad | 10 a 17 | 19,8 | 41,3 | Levels.fyi sénior como techo |
+| Ingeniería electrónica | 5 a 9 | 9,9 | 21,9 | Computrabajo (promedio de todos los niveles 2,2 a 2,6) |
+| Ingeniería de firmware | 6 a 10 | 11,9 | 24,3 | Levels.fyi LATAM embebidos (mediana USD 29.376/año ≈ 8,6 M/mes), beBee |
+| Técnico instalador automotriz | 2,2 a 3,5 | 4,3 | 8,5 | Supuesto: 1,3 a 2 salarios mínimos |
 
-- **Duración**: Fase 1, 5 a 6 meses (12 sprints de 1 a 2 semanas); Fase 2, 4 a 5 meses (7 sprints, con compras); Fase 3, 6 a 7 meses (preparación, modo sombra y 60 a 90 días de piloto).
-- **Escenario bajo** = meses bajos × tarifas bajas; **alto** = meses altos × tarifas altas.
+Las tarifas de electrónica y firmware bajaron frente a la versión anterior (antes 18–30 y 20–32): el mercado colombiano paga esos perfiles muy por debajo del software.
+
+### Hardware y servicios externos
+
+- **Kit de banco**, precios de lista: Raspberry Pi 5 de 8 GB USD 175 (CanaKit) a 231 (COP 809.200 en Didácticas Electrónicas), Camera Module 3 Wide NoIR USD 38,50 a 68,99 (Adafruit, Platinum Micro), módem SIM7600G-H con GNSS USD 112 a 118 (Waveshare, RobotShop) y el resto de la BOM candidata como supuesto. Más 15 a 35 % de envío y aranceles: **USD 560 a 1.106 por kit** puesto en Colombia.
+- **Unidad para camión**: el kit más DC-DC automotriz (USD 15 a 100), gabinete sellado y arnés (USD 60 a 150).
+- **Revisión externa de seguridad (F1-13)**: USD 6.000 a 18.000. DragonJAR publica proyectos típicos de USD 2.000 a 20.000 según alcance; este tiene borde, sincronización y nube.
+- **Precumplimiento EMC y térmico**: USD 3.000 a 9.000, es decir 2 a 3 días de laboratorio (Integratr: EUR 1.250 a 2.500 por día; Com-Power: USD 3.000 a 8.000).
+- Las compras en el exterior se guardan en USD y se convierten con la tasa que elija el visitante.
+- **Tasa por defecto**: 3.500 COP por USD (dólar del 24 de noviembre de 2026: COP 3.505,92).
+- **Supuestos sin fuente**: equipos de laboratorio (USD 2.000 a 6.000), CI, revisión eléctrica, instalación, asesoría legal, SIM, nube del piloto y viáticos. El sitio los rotula como supuesto.
+
+### Duración y escenarios
+
+- Fase 1, 5 a 6 meses; Fase 2, 4 a 5 meses; Fase 3, 6 a 7 meses (preparación, modo sombra y 60 a 90 días de piloto). Es la duración pensada para un equipo contratado de este tamaño, no el ritmo de sprints del repositorio.
+- **Bajo** = meses bajos × salario bajo × margen bajo; **alto** = meses altos × salario alto × margen alto.
 - **Contingencia**: 15 % sobre el subtotal bajo y 20 % sobre el alto.
-- **Hardware**: BOM candidata de `docs/hardware/HARDWARE.md`, USD 600 a 1.000 por kit de banco y USD 600 a 1.200 por unidad automotriz a bajo volumen. La meta de USD 350 a 700 por unidad a escala sigue sin validar (R11).
-- **Tasa de cambio**: 4.000 COP por USD por defecto; el visitante la puede cambiar.
+- El total incluye la Fase 1 completa, aunque los Sprints 0 a 3 ya están hechos.
 
-### Resultado (calculado por el código y fijado por test)
+### Resultado a 3.500 COP por USD (calculado por el código; el total lo fija un test)
 
 | | Bajo | Alto |
 |---|---|---|
-| Fase 1 | $603 M | $1.150 M |
-| Fase 2 | $449 M | $917 M |
-| Fase 3 | $419 M | $802 M |
-| Subtotal | $1.471 M | $2.869 M |
-| Contingencia | $221 M | $574 M |
-| **Total** | **$1.692 M (≈ USD 423 mil)** | **$3.443 M (≈ USD 861 mil)** |
+| Fase 1 | $556 M | $1.307 M |
+| Fase 2 | $346 M | $868 M |
+| Fase 3 | $372 M | $855 M |
+| Subtotal | $1.274 M | $3.031 M |
+| Contingencia | $191 M | $606 M |
+| **Total** | **$1.465 M (≈ USD 419 mil)** | **$3.637 M (≈ USD 1,04 millones)** |
+
+Cada cifra está redondeada por separado, así que la suma de las fases puede diferir en un millón del subtotal.
 
 ### No incluye
 

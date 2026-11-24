@@ -63,18 +63,20 @@ test("los adaptadores cambian de simulado a físico", async ({ page }) => {
   await expect(arch.getByRole("cell", { name: "ESP32-S3 por serial autenticado" })).toBeVisible();
 });
 
-test("costos: total en COP, cambio a USD y tasa inválida", async ({ page }) => {
+test("costos: total en COP, tasa que mueve las compras en dólares, vista en USD y tasa inválida", async ({ page }) => {
   const costs = await hydrated(page, "costos");
   const total = costs.getByTestId("cost-total");
-  await expect(total).toContainText("$1.692 M");
-  await expect(total).toContainText("$3.443 M");
+  const rate = costs.getByLabel("Tasa de cambio supuesta, COP por USD");
+  await expect(total).toContainText("$1.465 M");
+  await expect(total).toContainText("$3.637 M");
+  await rate.fill("4000");
+  await expect(total).toContainText("$1.474 M");
   await costs.getByRole("button", { name: "Dólares (USD)" }).click();
-  await expect(total).toContainText("US$423 mil");
-  await costs.getByLabel("Tasa de cambio supuesta, COP por USD").fill("3500");
-  await expect(total).toContainText("US$483 mil");
-  await costs.getByLabel("Tasa de cambio supuesta, COP por USD").fill("0");
+  await expect(total).toContainText("US$369 mil");
+  await rate.fill("0");
   await expect(costs.getByText("Escriba una tasa entre 1.000 y 10.000")).toBeVisible();
-  await expect(total).toContainText("US$423 mil");
+  await expect(total).toContainText("US$419 mil");
+  await expect(total).toContainText("US$1,04 millones");
 });
 
 test("ningún texto visible promete actuar sobre el vehículo", async ({ page }) => {
