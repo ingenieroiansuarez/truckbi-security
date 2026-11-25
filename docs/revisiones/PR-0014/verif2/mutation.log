@@ -1,0 +1,286 @@
+
+> @truckbi-guardian/investor-site@0.1.0 mutation /home/claude/verif2-0014/apps/investor-site
+> stryker run
+
+[32m18:04:04 (6817) INFO ProjectReader[39m Found 4 of 69 file(s) to be mutated.
+[32m18:04:05 (6817) INFO Instrumenter[39m Instrumented 4 source file(s) with 1280 mutant(s)
+[32m18:04:05 (6817) INFO ConcurrencyTokenProvider[39m Creating 4 test runner process(es).
+[32m18:04:06 (6817) INFO BroadcastReporter[39m Detected that current console does not support the "progress" reporter, downgrading to "progress-append-only" reporter
+[32m18:04:06 (6817) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m18:04:08 (6817) INFO DryRunExecutor[39m Initial test run succeeded. Ran 105 tests in 1 second (net 509.04471999999873 ms, overhead 739.9552800000013 ms).
+[33m18:04:08 (6817) WARN MutantTestPlanner[39m Detected 1110 static mutants (87% of total) that are estimated to take 100% of the time running the tests!
+  You might want to enable "ignoreStatic" to ignore these static mutants for your next run. 
+  For more information about static mutants visit: https://stryker-mutator.io/docs/mutation-testing-elements/static-mutants
+  (disable "warnings.slow" to ignore this warning)
+Mutation testing 1% (elapsed: <1m, remaining: ~10m) 187/1280 tested (11 survived, 0 timed out)
+Mutation testing 18% (elapsed: <1m, remaining: ~1m) 373/1280 tested (11 survived, 0 timed out)
+Mutation testing 35% (elapsed: <1m, remaining: <1m) 569/1280 tested (11 survived, 0 timed out)
+Mutation testing 52% (elapsed: <1m, remaining: <1m) 753/1280 tested (11 survived, 0 timed out)
+Mutation testing 67% (elapsed: <1m, remaining: <1m) 920/1280 tested (11 survived, 0 timed out)
+Mutation testing 83% (elapsed: ~1m, remaining: <1m) 1093/1280 tested (13 survived, 0 timed out)
+Mutation testing 93% (elapsed: ~1m, remaining: <1m) 1210/1280 tested (13 survived, 0 timed out)
+
+All tests
+  content.test.ts
+    ✓ contenido del sitio > hay tres fases en orden con sprints únicos [line 19] (killed 4)
+    ✓ contenido del sitio > hay exactamente un sprint activo y ninguno hecho después de él [line 25] (killed 53)
+    ✘ contenido del sitio > ningún puerto es de actuación (ADR-0007) [line 33] (covered 0)
+    ✘ contenido del sitio > ningún texto promete corte de motor, bloqueo de puertas ni escritura CAN [line 38] (covered 0)
+    ✓ contenido del sitio > cada cifra del repo cita su fuente [line 43] (killed 8)
+    ✓ contenido del sitio > hay tres MVP, uno por fase y en orden [line 47] (killed 10)
+    ✓ contenido del sitio > el MVP 1 tiene las dos apps Android, en módulos, sprints y entregables (decisión de ian, 2026-11-24) [line 56] (killed 19)
+    ✓ contenido del sitio > regla 3: la app del conductor nunca cierra incidentes, y ningún texto se lo atribuye [line 64] (killed 1)
+    ✓ contenido del sitio > la comparación solo usa los tres valores y Guardian cumple todas las filas de su diseño [line 70] (killed 35)
+    ✓ contenido del sitio > los hitos fusionados tienen fecha ISO y los demás están en revisión [line 78] (killed 20)
+    ✓ contenido del sitio > la BOM cubre los cuatro grupos [line 84] (killed 29)
+    ✓ texto publicado > coincide con la instantánea revisada [line 91] (killed 301)
+  costs.test.ts
+    ✓ datos del modelo > cada perfil tiene un salario positivo con bajo ≤ alto [line 46] (killed 20)
+    ✓ datos del modelo > cada fase usa perfiles existentes, meses válidos y extras con rango ordenado [line 53] (killed 97)
+    ✘ datos del modelo > no hay perfiles ni fuentes duplicados [line 61] (covered 0)
+    ✓ datos del modelo > toda fuente citada existe y toda fuente es un enlace https [line 66] (killed 114)
+    ✓ datos del modelo > lo que no cita fuente lo dice: los extras sin fuente se rotulan como supuesto [line 77] (killed 11)
+    ✓ datos del modelo > la tarifa alta del software sénior cae dentro de las tarifas nearshore publicadas [line 83] (killed 7)
+    ✓ datos del modelo > el kit de banco puesto en Colombia queda en el orden de la BOM consultada [line 90] (killed 8)
+    ✓ cálculo > profileRate es salario × factor prestacional × margen [line 115] (killed 2)
+    ✓ cálculo > monthlyBurn suma dedicación × tarifa [line 119] (killed 8)
+    ✓ cálculo > extraCop deja los pesos igual y convierte los dólares con la tasa [line 125] (killed 16)
+    ✓ cálculo > extraCop rechaza una tasa inválida en dólares (0) [line 131] (killed 6)
+    ~ cálculo > extraCop rechaza una tasa inválida en dólares (-1) [line 131] (covered 16)
+    ~ cálculo > extraCop rechaza una tasa inválida en dólares (NaN) [line 131] (covered 13)
+    ✓ cálculo > phaseTotals multiplica por los meses del escenario y suma extras convertidos [line 136] (killed 14)
+    ~ cálculo > subir la tasa encarece solo lo que se compra en dólares [line 145] (covered 57)
+    ✓ cálculo > projectTotals aplica la contingencia de cada escenario [line 152] (killed 18)
+    ~ cálculo > sumItems y el factor de importación [line 162] (covered 10)
+    ✓ cálculo > el MVP 1 incluye desarrollo Android y los teléfonos de prueba de las dos apps [line 171] (killed 8)
+    ✘ cálculo > cada pieza de hardware tiene una ilustración propia [line 180] (covered 0)
+    ✓ cálculo > la compra del MVP suma kit de banco, unidad del camión, teléfonos y laboratorio [line 185] (killed 17)
+    ✓ cálculo > findProfile falla con un perfil desconocido [line 199] (killed 3)
+    ✓ cálculo > el total del proyecto real es el documentado en el README [line 203] (killed 14)
+    ✓ formato de moneda > formatea millones de COP con separador colombiano [line 213] (killed 5)
+    ✓ formato de moneda > convierte COP a miles de USD [line 219] (killed 6)
+    ✓ formato de moneda > rechaza una tasa inválida (0) [line 224] (killed 2)
+    ~ formato de moneda > rechaza una tasa inválida (-1) [line 224] (covered 12)
+    ~ formato de moneda > rechaza una tasa inválida (NaN) [line 224] (covered 9)
+    ~ formato de moneda > rechaza una tasa inválida (Infinity) [line 224] (covered 9)
+    ✓ formato de moneda > no esconde montos pequeños: bajo 10 muestra un decimal [line 229] (killed 10)
+    ~ formato de moneda > redondea, no trunca [line 238] (covered 13)
+    ✓ formato de moneda > formatea miles de USD y pasa a millones desde mil [line 243] (killed 5)
+    ✓ formato de moneda > parseRate lee "3500" como 3500 [line 260] (killed 16)
+    ✓ formato de moneda > parseRate lee "3.500" como 3500 [line 260] (killed 6)
+    ✓ formato de moneda > parseRate lee "3.505,92" como 3505.92 [line 260] (killed 11)
+    ~ formato de moneda > parseRate lee "4012,35" como 4012.35 [line 260] (covered 42)
+    ✓ formato de moneda > parseRate lee "4012.35" como 4012.35 [line 260] (killed 3)
+    ✓ formato de moneda > parseRate lee " 4 000 " como 4000 [line 260] (killed 1)
+    ✓ formato de moneda > parseRate lee "1000" como 1000 [line 260] (killed 1)
+    ✓ formato de moneda > parseRate lee "10000" como 10000 [line 260] (killed 1)
+    ✓ formato de moneda > parseRate lee "10.000" como 10000 [line 260] (killed 1)
+    ~ formato de moneda > parseRate rechaza "" [line 264] (covered 11)
+    ~ formato de moneda > parseRate rechaza "abc" [line 264] (covered 11)
+    ✓ formato de moneda > parseRate rechaza "999" [line 264] (killed 3)
+    ✓ formato de moneda > parseRate rechaza "10001" [line 264] (killed 1)
+    ~ formato de moneda > parseRate rechaza "999.9" [line 264] (covered 40)
+    ~ formato de moneda > parseRate rechaza "0" [line 264] (covered 40)
+    ~ formato de moneda > parseRate rechaza "4,0,1" [line 264] (covered 20)
+    ~ formato de moneda > parseRate rechaza "1.2.3" [line 264] (covered 34)
+    ~ formato de moneda > parseRate rechaza "3.5e3" [line 264] (covered 11)
+    ~ formato de moneda > parseRate rechaza "-3500" [line 264] (covered 11)
+    ~ formato de moneda > parseRate rechaza "," [line 264] (covered 33)
+    ~ formato de moneda > parseRate rechaza "." [line 264] (covered 34)
+    ✘ formato de moneda > los límites de la tasa son 1.000 y 10.000 [line 271] (covered 0)
+    ✓ formato de moneda > formatMoney elige la moneda [line 275] (killed 2)
+    ✓ datos publicados del modelo > coinciden con la instantánea revisada [line 283] (killed 118)
+  guardian-sim.test.ts
+    ✓ estado inicial > parte en línea, con energía principal, sin conductor ni incidente [line 49] (killed 6)
+    ✓ estado inicial > recuperar cada enlace restablece solo ese enlace [line 61] (killed 6)
+    ✓ connectivity > deriva ONLINE, DEGRADED y OFFLINE de los dos enlaces [line 69] (killed 12)
+    ✓ INV-02 y ADR-0016: un evento de señal cambia solo la conectividad > la búsqueda alcanza estados en todos los niveles de seguridad [line 78] (killed 26)
+    ~ INV-02 y ADR-0016: un evento de señal cambia solo la conectividad > desde cualquier estado alcanzable (5 pasos), una acción de señal no cambia nada más que los enlaces [line 83] (covered 40)
+    ✓ INV-02 y ADR-0016: un evento de señal cambia solo la conectividad > la evidencia previa no se amplifica al caer la señal [line 92] (killed 2)
+    ✓ INV-02 y ADR-0016: un evento de señal cambia solo la conectividad > explica que perder señal no es un robo, y que recuperarla no cambia la seguridad [line 98] (killed 6)
+    ✓ energía (R-005 y R-003) > el corte con el vehículo desatendido lleva a ALERT y abre un incidente de corte de energía [line 107] (killed 7)
+    ✓ energía (R-005 y R-003) > el corte con el conductor presente es una sospecha [line 115] (killed 4)
+    ✓ energía (R-005 y R-003) > un segundo corte con el conductor presente no duplica la evidencia ni cambia la seguridad [line 122] (killed 6)
+    ✓ energía (R-005 y R-003) > restablecer la energía conserva la evidencia [line 130] (killed 2)
+    ✓ energía (R-005 y R-003) > con un incidente abierto, el corte desatendido queda como evidencia de ese incidente [line 136] (killed 7)
+    ✓ puertas e identidad (R-002) > puerta con el vehículo desatendido abre ALERT y un incidente de entrada no autorizada [line 146] (killed 7)
+    ✓ puertas e identidad (R-002) > puerta con conductor autenticado no alerta [line 153] (killed 4)
+    ✓ puertas e identidad (R-002) > abrir la puerta dos veces deja un solo incidente en ALERT [line 161] (killed 2)
+    ✓ puertas e identidad (R-002) > puerta durante un incidente de pánico conserva INCIDENT y su tipo [line 168] (killed 1)
+    ~ puertas e identidad (R-002) > puerta desde SUSPICIOUS sube a ALERT [line 175] (covered 66)
+    ✓ puertas e identidad (R-002) > puerta en RECOVERY abre un incidente nuevo de su clase [line 180] (killed 1)
+    ~ puertas e identidad (R-002) > corte desatendido en RECOVERY abre un incidente nuevo de corte de energía [line 188] (covered 75)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > pánico con enlace abre INCIDENT silencioso y el aviso sale al operador [line 196] (killed 2)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > pánico sin enlace celular no promete entrega: el aviso queda guardado en el camión [line 204] (killed 5)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > el conductor no puede cerrar un incidente [line 211] (killed 5)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > la solicitud del conductor sin incidente lo indica [line 218] (killed 2)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > sin enlace celular la orden del operador no llega y el incidente sigue abierto [line 222] (killed 4)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > el operador cierra a RECOVERY, archiva la evidencia y confirma a NORMAL [line 229] (killed 6)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > V-0014-01: confirmar con evidencia nueva lleva a NORMAL (R-008) y la evidencia no se borra [line 238] (killed 8)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > cerrar una sospecha no la convierte en RECOVERY [line 251] (killed 7)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > cerrar en NORMAL no cambia nada [line 261] (killed 2)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > cerrar en RECOVERY no cambia nada [line 261] (killed 1)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > confirmar sin cierre previo no cambia nada [line 267] (killed 4)
+    ✓ pánico y cierre (R-001, R-007, R-008, R-010) > confirmar sin enlace celular no cambia nada [line 274] (killed 4)
+    ~ propiedades sobre todos los estados alcanzables (5 pasos) > V-0014-01: todo cambio de seguridad alcanzable está en la tabla de reglas del dominio [line 299] (covered 217)
+    ~ propiedades sobre todos los estados alcanzables (5 pasos) > solo el pánico produce INCIDENT [line 308] (covered 217)
+    ✘ propiedades sobre todos los estados alcanzables (5 pasos) > RECOVERY, ALERT e INCIDENT siempre tienen un incidente; NORMAL nunca [line 317] (covered 0)
+    ~ propiedades sobre todos los estados alcanzables (5 pasos) > solo el operador saca la seguridad de INCIDENT, y solo con enlace celular [line 324] (covered 168)
+    ~ propiedades sobre todos los estados alcanzables (5 pasos) > el conductor nunca saca la seguridad de INCIDENT (exhaustivo hasta 5 pasos sin operador) [line 336] (covered 132)
+    ✓ propiedades sobre todos los estados alcanzables (5 pasos) > cada paso devuelve una entrada de registro con la acción [line 346] (killed 11)
+    ✓ textos de la demostración > coinciden con la instantánea revisada [line 358] (killed 18)
+
+[Survived] EqualityOperator
+src/lib/format.ts:9:10
+-     return Math.abs(n) < 10 ? oneDecimal.format(Math.round(n * 10) / 10) : grouping.format(Math.round(n));
++     return Math.abs(n) <= 10 ? oneDecimal.format(Math.round(n * 10) / 10) : grouping.format(Math.round(n));
+Tests ran:
+    formato de moneda > formatea millones de COP con separador colombiano
+    formato de moneda > no esconde montos pequeños: bajo 10 muestra un decimal
+    formato de moneda > redondea, no trunca
+  and 2 more tests!
+
+
+[Survived] ConditionalExpression
+src/lib/format.ts:49:7
+-     if (!/^[\d.,]+$/.test(t)) return null;
++     if (false) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+  and 18 more tests!
+
+
+[Survived] Regex
+src/lib/format.ts:49:8
+-     if (!/^[\d.,]+$/.test(t)) return null;
++     if (!/^[\d.,]+/.test(t)) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+  and 18 more tests!
+
+
+[Survived] Regex
+src/lib/format.ts:49:8
+-     if (!/^[\d.,]+$/.test(t)) return null;
++     if (!/[\d.,]+$/.test(t)) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+  and 18 more tests!
+
+
+[Survived] ConditionalExpression
+src/lib/format.ts:53:9
+-       if (t.indexOf(",") !== t.lastIndexOf(",")) return null;
++       if (false) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+    formato de moneda > parseRate lee "4012,35" como 4012.35
+    formato de moneda > parseRate rechaza "4,0,1"
+  and 1 more test!
+
+
+[Survived] Regex
+src/lib/format.ts:55:14
+-     } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
++     } else if (/\d{1,3}(\.\d{3})+$/.test(t)) {
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "4012.35" como 4012.35
+  and 10 more tests!
+
+
+[Survived] Regex
+src/lib/format.ts:55:14
+-     } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
++     } else if (/^\d{1,3}(\.\d{3})+/.test(t)) {
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "4012.35" como 4012.35
+  and 10 more tests!
+
+
+[Survived] Regex
+src/lib/format.ts:55:14
+-     } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
++     } else if (/^\d{1,3}(\.\d{3})$/.test(t)) {
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "4012.35" como 4012.35
+  and 10 more tests!
+
+
+[Survived] ConditionalExpression
+src/lib/format.ts:60:7
+-     if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
++     if (false) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+  and 13 more tests!
+
+
+[Survived] Regex
+src/lib/format.ts:60:8
+-     if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
++     if (!/\d+(\.\d+)?$/.test(normalized)) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+  and 13 more tests!
+
+
+[Survived] Regex
+src/lib/format.ts:60:8
+-     if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
++     if (!/^\d+(\.\d+)?/.test(normalized)) return null;
+Tests ran:
+    formato de moneda > parseRate lee "3500" como 3500
+    formato de moneda > parseRate lee "3.500" como 3500
+    formato de moneda > parseRate lee "3.505,92" como 3505.92
+  and 13 more tests!
+
+
+[Survived] ObjectLiteral
+src/lib/format.ts:1:49
+-   const grouping = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
++   const grouping = new Intl.NumberFormat("es-CO", {});
+Ran all tests for this mutant.
+
+[Survived] ObjectLiteral
+src/lib/format.ts:2:51
+-   const oneDecimal = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
++   const oneDecimal = new Intl.NumberFormat("es-CO", {});
+Ran all tests for this mutant.
+
+[Survived] ConditionalExpression
+src/lib/guardian-sim.ts:210:11
+-         if (state.incident === null || !isOpen(state.security)) {
++         if (false || !isOpen(state.security)) {
+Ran all tests for this mutant.
+
+Ran 12.75 tests per mutant on average.
+------------------|------------------|----------|-----------|------------|----------|----------|
+                  | % Mutation score |          |           |            |          |          |
+File              |  total | covered | # killed | # timeout | # survived | # no cov | # errors |
+------------------|--------|---------|----------|-----------|------------|----------|----------|
+All files         |  98.86 |   98.86 |     1213 |         0 |         14 |        0 |       53 |
+ data             | 100.00 |  100.00 |      954 |         0 |          0 |        0 |        5 |
+  content.ts      | 100.00 |  100.00 |      480 |         0 |          0 |        0 |        0 |
+  costs.ts        | 100.00 |  100.00 |      474 |         0 |          0 |        0 |        5 |
+ lib              |  94.87 |   94.87 |      259 |         0 |         14 |        0 |       48 |
+  format.ts       |  86.17 |   86.17 |       81 |         0 |         13 |        0 |        3 |
+  guardian-sim.ts |  99.44 |   99.44 |      178 |         0 |          1 |        0 |       45 |
+------------------|--------|---------|----------|-----------|------------|----------|----------|
+[32m18:05:23 (6817) INFO MutationTestReportHelper[39m Final mutation score of 98.86 is greater than or equal to break threshold 80
+[32m18:05:23 (6817) INFO MutationTestExecutor[39m Done in 1 minute and 18 seconds.

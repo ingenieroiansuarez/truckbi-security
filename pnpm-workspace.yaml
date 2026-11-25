@@ -1,3 +1,5 @@
 # Workspace TypeScript (ADR-0006). Sprint 1: solo estructura, sin dependencias.
+# apps/investor-site: sitio informativo para inversionistas (no es parte del sistema Guardian).
 packages:
   - "apps/simulator"
+  - "apps/investor-site"

@@ -1,0 +1,59 @@
+
+Running 6 tests using 2 workers
+
+hero en movimiento: 44249 px distintos en 0,5 s
+  ✓  1 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (21.5s)
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 39060
+  ✘  3 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (19.6s)
+hero pausado: px distintos = 0, 0, 0
+hero reanudado: 27186 px
+  ✓  2 [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:43:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (57.8s)
+  ✓  4 [movil] › tests/e2e-v2/verif2-0014.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (26.3s)
+hero en movimiento: 65317 px distintos en 0,5 s
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 70836
+  ✘  6 [movil] › tests/e2e-v2/verif2-0014.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (28.2s)
+hero pausado: px distintos = 0, 0, 0
+hero reanudado: 22800 px
+  ✓  5 [movil] › tests/e2e-v2/verif2-0014.spec.ts:43:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (1.3m)
+
+
+  1) [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 39060
+
+      79 |     const f = await frames(page, sel);
+      80 |     console.log(`pausa previa a la hidratación: botón=${await btn.getAttribute("aria-pressed")} texto="${await btn.textContent()}"; px distintos en 0,5 s = ${f.n}`);
+    > 81 |     expect(f.n).toBe(0);
+         |                 ^
+      82 |   });
+      83 | });
+      84 |
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:81:17
+
+    Error Context: test-results/verif2-0014-V-0014-05-con--4eea5-e-cargar-también-la-detiene-escritorio/error-context.md
+
+  2) [movil] › tests/e2e-v2/verif2-0014.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 70836
+
+      79 |     const f = await frames(page, sel);
+      80 |     console.log(`pausa previa a la hidratación: botón=${await btn.getAttribute("aria-pressed")} texto="${await btn.textContent()}"; px distintos en 0,5 s = ${f.n}`);
+    > 81 |     expect(f.n).toBe(0);
+         |                 ^
+      82 |   });
+      83 | });
+      84 |
+        at /home/claude/verif2-0014/apps/investor-site/tests/e2e-v2/verif2-0014.spec.ts:81:17
+
+    Error Context: test-results/verif2-0014-V-0014-05-con--4eea5-e-cargar-también-la-detiene-movil/error-context.md
+
+  2 failed
+    [escritorio] › tests/e2e-v2/verif2-0014.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+    [movil] › tests/e2e-v2/verif2-0014.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene 
+  4 passed (2.3m)

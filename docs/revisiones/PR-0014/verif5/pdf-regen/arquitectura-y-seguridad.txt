@@ -1,0 +1,186 @@
+TruckBI Guardian
+
+Arquitectura y seguridad
+Cómo está construido, por qué no puede actuar sobre el camión y cómo se prueba.
+Documento para inversionistas, 24 de noviembre de 2026. Estado: Sprint 4 del MVP 1 en
+curso. Las cifras de costo son estimaciones con supuestos explícitos; ninguna cifra afirma
+desempeño en campo, que se mide en el piloto.
+
+
+
+
+Qué es y por qué es diferente
+Un camión de carga pasa horas en carreteras con cobertura irregular. Cuando algo ocurre, la
+flota necesita saber qué pasó, en qué orden y con qué prueba. Guardian convierte cada señal
+del vehículo en un registro que no se pierde, decide con reglas que cualquiera puede auditar y
+entrega el incidente a un operador en cuanto hay red.
+Detecta
+Puertas, pánico, tamper, energía, señal celular y GNSS alimentan cuatro máquinas de estado
+independientes: seguridad, conectividad, energía y salud del equipo.
+Documenta
+Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del
+incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén
+de llaves es simulado).
+Reporta
+Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a
+la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso.
+Lo que Guardian nunca hace
+Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma
+de activarlas por configuración.
+     No corta el motor ni inhibe el arranque.
+     No bloquea puertas ni impide la salida de nadie.
+     No escribe en el bus CAN ni envía órdenes al Teltonika.
+     No interfiere señales de radio.
+     No llama robo a una pérdida de señal: solo la registra como conectividad degradada.
+     No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.
+
+
+
+
+TruckBI Guardian · Arquitectura y seguridad                                                             1 de 5
+Beneficios por actor
+Son metas de diseño: el piloto en camiones es el que las mide.
+  Quién                               Qué gana                Cómo
+  La flota                            Saber qué pasó, en      Cada incidente llega con su línea de tiempo, la regla que lo disparó y el clip
+                                      qué orden y con qué     de video, aunque el camión haya estado horas sin señal.
+                                      prueba
+  El conductor                        Pedir ayuda sin que     El pánico es discreto y el conductor no puede cerrar un incidente. Un
+                                      nadie pueda obligarlo   agresor no gana nada forzándolo a apagar la alerta.
+                                      a retirarla
+  El operador de                      Menos falsas alarmas    Perder la señal se registra como conectividad, no como robo. El operador
+  monitoreo                           por zonas sin           recibe incidentes con causa explicada, no ruido.
+                                      cobertura
+  La aseguradora o el                 Evidencia que se        El registro local está encadenado (una clave del dispositivo para que no se
+  cliente de la carga                 puede auditar           pueda reescribir está prevista, con diseño pendiente) y la evidencia irá
+                                                              cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.
+
+Comparación por categoría de producto
+No contra marcas: describe lo típico de cada categoría y puede no aplicar a un producto
+concreto. La columna de Guardian es su diseño.
+  Capacidad                                              Rastreador GPS       Inmovilizador con corte         Cámara de           Guardian
+                                                         típico               remoto                          tablero
+  Decide dentro del camión, sin                          No                   Depende                         No                  Sí
+  depender de la red
+  Guarda los eventos aunque se corte                     Depende              Depende                         Depende             Sí
+  la energía
+  Une sensores, video y ubicación en                     No                   No                              No                  Sí
+  un solo incidente
+  Explica qué regla disparó cada alerta                  No                   No                              No                  Sí
+  No trata la pérdida de señal como                      Depende              Depende                         Sí                  Sí
+  robo
+  No actúa sobre el motor ni las                         Sí                   No                              Sí                  Sí
+  puertas
+  El conductor no puede cerrar la alerta                 Depende              Depende                         No                  Sí
+
+
+
+
+TruckBI Guardian · Arquitectura y seguridad                                                                                              2 de 5
+Arquitectura
+Cuatro piezas. Las señales salen del camión; hacia él solo bajan el cierre de un incidente por
+el operador, en dos acciones firmadas (ADR-0010), la configuración de las reglas, firmada y
+versionada, las actualizaciones del software, firmadas (Fase 2). Nada de eso puede actuar
+sobre el vehículo.
+ 1. El camión: Sensores, cámara y Teltonika. Producen señales. El Teltonika instalado se reutiliza solo para
+    leer, si el modelo lo permite.
+     Envía a la siguiente pieza: eventos.
+ 2. Guardian en cabina: Decide y guarda. Computador de borde con reglas deterministas y registro local.
+    La evidencia se cifrará desde el Sprint 7. Funciona sin red.
+     Envía a la siguiente pieza: incidentes, cuando hay red.
+ 3. Nube: Diseñada para recibir una sola vez. Ingesta idempotente con clientes separados. Primero una
+    nube de prueba; luego TruckBI, tras auditar su API.
+     Envía a la siguiente pieza: aviso.
+ 4. Operador humano: Decide y escala. Desde la app Android del operador, que se construye en el Sprint
+    7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.
+Ninguna salida del equipo actúa sobre el vehículo. Son reglas del diseño. No existe ningún
+adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los
+tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el
+Teltonika y del canal con la nube llegan con sus sprints.
+El recorrido de una señal
+ 1. Sensores. Puertas, pánico, tamper, energía, GNSS, cámara
+ 2. Evento normalizado. Mismo contrato en simulación y hardware
+ 3. Journal local. SQLite WAL, sobrevive a cortes
+ 4. Reglas. Reducer determinista y explicable
+ 5. Incidente y evidencia. Clip de video y traza de causalidad
+ 6. Outbox. Diseñado para esperar la red el tiempo que haga falta (Sprint 4)
+ 7. Nube y operador. Diseñada para recibir una sola vez cada evento
+El mismo núcleo en las tres fases
+El núcleo de decisión solo habla con puertos. Pasar de simulación al banco y al camión es
+cambiar adaptadores, no reescribir las reglas.
+  Puerto                       Para qué              En simulación                   En hardware
+  SensorSource                 Puertas, tamper y     Fuente simulada por escenario   ESP32-S3 por serial autenticado
+                               pánico
+  VideoSource                  Cámara de cabina      Archivo de video                Camera Module 3 Wide NoIR
+  PowerStatusSource            Energía principal y   Simulada                        Medición de energía y BMS
+                               respaldo
+
+
+
+TruckBI Guardian · Arquitectura y seguridad                                                                            3 de 5
+  Puerto                       Para qué                      En simulación                      En hardware
+  PositionSource               Posición del vehículo         Coordenadas marcadas como          GNSS o Teltonika
+                                                             simuladas
+  TelemetrySource              Ignición, velocidad,          Simulada                           Teltonika (si el modelo lo permite) o
+                               RPM                                                              J1939 solo lectura
+  IdentityVerifier             Identidad del conductor       Reto-respuesta simulado            Lector NFC + elemento seguro
+  KeyStore                     Llaves de evidencia e         En software (solo desarrollo)      Elemento seguro o TPM 2.0
+                               identidad
+  EventStore                   Journal de eventos            SQLite WAL                         SQLite WAL en SSD
+  IncidentPublisher            Envío a la nube               Nube mock                          TruckBI, tras la auditoría
+  Clock                        Tiempo                        Reloj virtual determinista         Reloj del sistema + RTC + hora GNSS
+
+Módulos
+  Módulo                              Qué hace                                                  Tecnología            Sprint    Estado
+  Contratos de                        Schema v1 con payload tipado por tipo de evento;          JSON Schema,          1         Hecho
+  eventos                             simulador y hardware emiten lo mismo                      Pydantic v2
+  Reloj virtual e                     Tiempo determinista e IDs reproducibles por semilla       Python 3.12           1         Hecho
+  identidad de
+  eventos
+  Journal local                       Registro append-only que sobrevive a cortes, con          SQLite WAL            2         Hecho
+                                      deduplicación, replay y retención por prioridad
+  Reducer y motor de                  Cuatro máquinas de estado y reglas deterministas con      Python puro           3         Hecho
+  reglas                              traza de causalidad
+  Outbox y                            Meta: cada incidente llega a la nube una sola vez,        FastAPI, backoff      4         En curso
+  sincronización                      aunque la red falle días                                  con jitter
+  Simulador web                       Operar y reproducir escenarios desde el navegador         React,                5         Pendiente
+                                                                                                TypeScript, Vite
+  Identidad y                         NFC + PIN con reto-respuesta, pánico discreto y           argon2id, cadena      6         Pendiente
+  auditoría                           registro encadenado por hash                              de hashes
+  Evidencia cifrada                   Clips de incidente cifrados, recuperables solo por        AES-256-GCM,          7         Pendiente
+                                      personal autorizado                                       llaves envueltas
+  App Android del                     Recibe incidentes, muestra la evidencia y los cierra en   Kotlin, Android       7B        Pendiente
+  operador                            dos pasos firmados
+  App Android del                     Pánico que llega al camión por un enlace local, sin       Kotlin, Android       7B        Pendiente
+  conductor                           depender de la nube, e identidad como complemento de
+                                      NFC + PIN. No puede cerrar ni ocultar un incidente
+                                      (ADR-0019)
+  Imágenes ARM64                      El mismo software listo para el computador de borde       Docker multi-         9         Pendiente
+                                                                                                arquitectura
+
+
+
+
+TruckBI Guardian · Arquitectura y seguridad                                                                                             4 de 5
+Del banco al camión
+ 1. Inspección del camión. Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de
+    cabina (H5).
+ 2. Diseño de arnés y protecciones. DC-DC automotriz, fusibles y protección contra transitorios (C0).
+ 3. Ensayo en banco. Instalación y desinstalación probadas con el arnés real antes de tocar un camión.
+ 4. Instalación por técnico calificado. Primero un camión. Checklist posinstalación y simulacros pactados
+    con el conductor.
+ 5. Modo sombra. Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas
+    alarmas.
+ 6. Alertas activas. Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos.
+Cómo se construye
+     Cada línea tiene test. 100 % de líneas y ramas en el núcleo, más mutation testing.
+     El autor nunca se revisa a sí mismo. Revisores adversariales independientes intentan romper cada
+     cambio y sus hallazgos quedan publicados en el repo.
+     Seguridad y carga en cada sprint. Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con
+     umbrales que no se pueden relajar.
+     Todo por pull request. Cada decisión de arquitectura tiene su ADR y cada sprint su informe.
+
+
+
+
+TruckBI Guardian · Arquitectura y seguridad                                                                   5 de 5
+

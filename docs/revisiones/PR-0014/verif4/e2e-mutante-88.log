@@ -1,0 +1,35 @@
+
+Running 1 test using 1 worker
+
+  ✘  1 [escritorio] › v4/author/journey.spec.ts:105:1 › ADV-0014-88: las animaciones atadas al scroll llegan al navegador en el build (5.6s)
+
+
+  1) [escritorio] › v4/author/journey.spec.ts:105:1 › ADV-0014-88: las animaciones atadas al scroll llegan al navegador en el build 
+
+    Error: expect(locator).toHaveCSS(expected) failed
+
+    Locator:  locator('#beneficios-title')
+    Expected: "head-wipe"
+    Received: "none"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveCSS" locator('#beneficios-title') with timeout 5000ms
+      - waiting for locator('#beneficios-title')
+        12 × locator resolved to <h2 id="beneficios-title" data-astro-cid-lcdefpme="">Qué beneficios trae</h2>
+           - unexpected value "none"
+
+
+      108 |   const supported = await page.evaluate(() => CSS.supports("animation-timeline: view()"));
+      109 |   test.skip(!supported || width < 640, "solo aplican con animation-timeline y desde 40rem");
+    > 110 |   await expect(page.locator("#beneficios-title")).toHaveCSS("animation-name", "head-wipe");
+          |                                                   ^
+      111 |   await expect(page.locator("#beneficios .section-head .lede")).toHaveCSS("animation-name", "lede-in");
+      112 |   await expect(page.locator(".benefits li").first()).toHaveCSS("animation-name", "panel-in");
+      113 |   await expect(page.locator("#beneficios-title")).toHaveCSS("animation-timeline", "view()");
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:110:51
+
+    Error Context: test-results/author-journey-ADV-0014-88-904ae-an-al-navegador-en-el-build-escritorio/error-context.md
+
+  1 failed
+    [escritorio] › v4/author/journey.spec.ts:105:1 › ADV-0014-88: las animaciones atadas al scroll llegan al navegador en el build 

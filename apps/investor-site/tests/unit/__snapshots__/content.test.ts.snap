@@ -1,0 +1,760 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`texto publicado > coincide con la instantánea revisada 1`] = `
+{
+  "ARCH_LINKS": [
+    "eventos",
+    "incidentes, cuando hay red",
+    "aviso",
+  ],
+  "ARCH_NODES": [
+    {
+      "kicker": "El camión",
+      "text": "Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite.",
+      "title": "Sensores, cámara y Teltonika",
+    },
+    {
+      "kicker": "Guardian en cabina",
+      "text": "Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red.",
+      "title": "Decide y guarda",
+    },
+    {
+      "kicker": "Nube",
+      "text": "Ingesta idempotente con clientes separados. Primero una nube de prueba; luego TruckBI, tras auditar su API.",
+      "title": "Diseñada para recibir una sola vez",
+    },
+    {
+      "kicker": "Operador humano",
+      "text": "Desde la app Android del operador, que se construye en el Sprint 7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.",
+      "title": "Decide y escala",
+    },
+  ],
+  "BENEFITS": [
+    {
+      "detail": "Cada incidente llega con su línea de tiempo, la regla que lo disparó y el clip de video, aunque el camión haya estado horas sin señal.",
+      "gain": "Saber qué pasó, en qué orden y con qué prueba",
+      "who": "La flota",
+    },
+    {
+      "detail": "El pánico es discreto y el conductor no puede cerrar un incidente. Un agresor no gana nada forzándolo a apagar la alerta.",
+      "gain": "Pedir ayuda sin que nadie pueda obligarlo a retirarla",
+      "who": "El conductor",
+    },
+    {
+      "detail": "Perder la señal se registra como conectividad, no como robo. El operador recibe incidentes con causa explicada, no ruido.",
+      "gain": "Menos falsas alarmas por zonas sin cobertura",
+      "who": "El operador de monitoreo",
+    },
+    {
+      "detail": "El registro local está encadenado (una clave del dispositivo para que no se pueda reescribir está prevista, con diseño pendiente) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.",
+      "gain": "Evidencia que se puede auditar",
+      "who": "La aseguradora o el cliente de la carga",
+    },
+  ],
+  "BOM": [
+    {
+      "art": "pi5",
+      "candidate": "Raspberry Pi 5, 8 GB",
+      "group": "computo",
+      "name": "Computador de borde",
+      "why": "Corre el núcleo de decisión. No es de grado automotriz: si falla la prueba térmica o de energía, se evalúa un computador industrial ARM64.",
+    },
+    {
+      "art": "ssd",
+      "candidate": "SSD USB de 128 a 256 GB",
+      "group": "computo",
+      "name": "Almacenamiento",
+      "why": "Guarda journal y evidencia. Se valida que respete fsync.",
+    },
+    {
+      "art": "modem",
+      "candidate": "Módem LTE y GNSS, o datos del Teltonika",
+      "group": "computo",
+      "name": "Conectividad",
+      "why": "Depende del modelo de Teltonika instalado (U-02).",
+    },
+    {
+      "art": "esp32",
+      "candidate": "ESP32-S3",
+      "group": "sensado",
+      "name": "Placa de sensores",
+      "why": "Antirrebote, supervisión de líneas y protocolo autenticado con la Pi.",
+    },
+    {
+      "art": "sensors",
+      "candidate": "2 de puerta, 1 tamper de gabinete, 1 botón de pánico",
+      "group": "sensado",
+      "name": "Sensores discretos",
+      "why": "Supervisados con resistencia de fin de línea: un cable cortado no se confunde con una puerta cerrada.",
+    },
+    {
+      "art": "camera",
+      "candidate": "Camera Module 3 Wide NoIR + IR",
+      "group": "sensado",
+      "name": "Cámara",
+      "why": "Solo clips de incidente, sin grabación continua ni biometría.",
+    },
+    {
+      "candidate": "Acelerómetro y giróscopo",
+      "group": "sensado",
+      "name": "IMU (opcional)",
+      "why": "Movimiento sin ignición.",
+    },
+    {
+      "art": "nfc",
+      "candidate": "Clase PN532 o lector compatible con DESFire EV3 / NTAG 424 DNA",
+      "group": "seguridad",
+      "name": "Lector NFC",
+      "why": "Lee credenciales de reto-respuesta. MIFARE Classic y solo UID no se aceptan.",
+    },
+    {
+      "art": "secure-element",
+      "candidate": "ATECC608 o TPM 2.0",
+      "group": "seguridad",
+      "name": "Elemento seguro",
+      "why": "Llaves de evidencia e identidad del dispositivo fuera del disco.",
+    },
+    {
+      "art": "cooling-rtc",
+      "candidate": "RTC con batería",
+      "group": "seguridad",
+      "name": "Reloj",
+      "why": "Hora confiable aunque no haya señal.",
+    },
+    {
+      "art": "cooling-rtc",
+      "candidate": "Activo",
+      "group": "computo",
+      "name": "Enfriamiento",
+      "why": "Se valida con la prueba térmica de banco (F2-04).",
+    },
+    {
+      "candidate": "5,1 V / 5 A certificada",
+      "group": "energia",
+      "name": "Fuente de banco",
+      "why": "Solo en banco. En el camión la reemplaza el DC-DC automotriz.",
+    },
+    {
+      "art": "io-protection",
+      "candidate": "Optoacopladores o acondicionamiento protegido",
+      "group": "energia",
+      "name": "Protección de E/S",
+      "why": "Ninguna señal del vehículo llega directa a un GPIO de 3,3 V.",
+    },
+    {
+      "art": "dcdc",
+      "candidate": "DC-DC automotriz, fusibles, BMS y batería certificada",
+      "group": "energia",
+      "name": "Alimentación en camión",
+      "why": "Protección contra load dump y transitorios (ISO 7637-2, ISO 16750-2).",
+    },
+  ],
+  "COMPARISON": [
+    {
+      "dashcam": "no",
+      "feature": "Decide dentro del camión, sin depender de la red",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "no",
+    },
+    {
+      "dashcam": "varies",
+      "feature": "Guarda los eventos aunque se corte la energía",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "varies",
+    },
+    {
+      "dashcam": "no",
+      "feature": "Une sensores, video y ubicación en un solo incidente",
+      "guardian": "yes",
+      "immobilizer": "no",
+      "tracker": "no",
+    },
+    {
+      "dashcam": "no",
+      "feature": "Explica qué regla disparó cada alerta",
+      "guardian": "yes",
+      "immobilizer": "no",
+      "tracker": "no",
+    },
+    {
+      "dashcam": "yes",
+      "feature": "No trata la pérdida de señal como robo",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "varies",
+    },
+    {
+      "dashcam": "yes",
+      "feature": "No actúa sobre el motor ni las puertas",
+      "guardian": "yes",
+      "immobilizer": "no",
+      "tracker": "yes",
+    },
+    {
+      "dashcam": "no",
+      "feature": "El conductor no puede cerrar la alerta",
+      "guardian": "yes",
+      "immobilizer": "varies",
+      "tracker": "varies",
+    },
+  ],
+  "COMPARISON_COLUMNS": [
+    {
+      "id": "tracker",
+      "name": "Rastreador GPS típico",
+    },
+    {
+      "id": "immobilizer",
+      "name": "Inmovilizador con corte remoto",
+    },
+    {
+      "id": "dashcam",
+      "name": "Cámara de tablero",
+    },
+    {
+      "id": "guardian",
+      "name": "Guardian",
+    },
+  ],
+  "FLOW": [
+    {
+      "s": "Puertas, pánico, tamper, energía, GNSS, cámara",
+      "t": "Sensores",
+    },
+    {
+      "s": "Mismo contrato en simulación y hardware",
+      "t": "Evento normalizado",
+    },
+    {
+      "s": "SQLite WAL, sobrevive a cortes",
+      "t": "Journal local",
+    },
+    {
+      "s": "Reducer determinista y explicable",
+      "t": "Reglas",
+    },
+    {
+      "s": "Clip de video y traza de causalidad",
+      "t": "Incidente y evidencia",
+    },
+    {
+      "s": "Diseñado para esperar la red el tiempo que haga falta (Sprint 4)",
+      "t": "Outbox",
+    },
+    {
+      "s": "Diseñada para recibir una sola vez cada evento",
+      "t": "Nube y operador",
+    },
+  ],
+  "INBOUND_SIGNED": [
+    "el cierre de un incidente por el operador, en dos acciones firmadas (ADR-0010)",
+    "la configuración de las reglas, firmada y versionada",
+    "la apertura de una ventana de mantenimiento, firmada por el operador",
+    "las actualizaciones del software, firmadas (Fase 2)",
+  ],
+  "INSTALL": [
+    {
+      "s": "Voltajes, puntos de conexión, J1939 de solo lectura, antenas y temperatura de cabina (H5).",
+      "t": "Inspección del camión",
+    },
+    {
+      "s": "DC-DC automotriz, fusibles y protección contra transitorios (C0).",
+      "t": "Diseño de arnés y protecciones",
+    },
+    {
+      "s": "Instalación y desinstalación probadas con el arnés real antes de tocar un camión.",
+      "t": "Ensayo en banco",
+    },
+    {
+      "s": "Primero un camión. Checklist posinstalación y simulacros pactados con el conductor.",
+      "t": "Instalación por técnico calificado",
+    },
+    {
+      "s": "Al menos dos semanas detectando y registrando sin enviar alertas, para medir falsas alarmas.",
+      "t": "Modo sombra",
+    },
+    {
+      "s": "Con el objetivo de falsas alarmas acordado, el operador empieza a recibir avisos.",
+      "t": "Alertas activas",
+    },
+  ],
+  "LEVELS": [
+    "El software: el mismo núcleo en las tres fases",
+    "Módulos",
+    "El hardware que se compra",
+    "Cómo se conecta",
+    "El gabinete, capa por capa",
+    "Dónde va cada pieza en el camión",
+  ],
+  "METHOD": [
+    {
+      "text": "100 % de líneas y ramas en el núcleo, más mutation testing.",
+      "title": "Cada línea tiene test.",
+    },
+    {
+      "text": "Revisores adversariales independientes intentan romper cada cambio y sus hallazgos quedan publicados en el repo.",
+      "title": "El autor nunca se revisa a sí mismo.",
+    },
+    {
+      "text": "Fuzzing, tests de abuso, inyección de fallas y perfiles de carga con umbrales que no se pueden relajar.",
+      "title": "Seguridad y carga en cada sprint.",
+    },
+    {
+      "text": "Cada decisión de arquitectura tiene su ADR y cada sprint su informe.",
+      "title": "Todo por pull request.",
+    },
+  ],
+  "MILESTONES": [
+    {
+      "date": "2026-11-13",
+      "ref": "PR #1",
+      "what": "Sprint 0: metodología, decisiones de arquitectura, contratos y CI de documentación",
+    },
+    {
+      "date": "2026-11-13",
+      "ref": "PR #2",
+      "what": "Sprint 1: esqueleto del monorepo, contratos de eventos y reloj virtual",
+    },
+    {
+      "date": "2026-11-17",
+      "ref": "PR #3 a #9",
+      "what": "Sprint 2: journal SQLite, inbox, replay y retención por prioridad",
+    },
+    {
+      "date": "2026-11-18",
+      "ref": "PR #10 a #12",
+      "what": "Sprint 3: reducer de estados y motor de reglas, con 10 rondas de verificación",
+    },
+    {
+      "date": "En revisión",
+      "ref": "PR #13",
+      "what": "Sprint 4: outbox, sincronización y nube de prueba",
+    },
+    {
+      "date": "En revisión",
+      "ref": "PR #14",
+      "what": "Este sitio para inversionistas",
+    },
+  ],
+  "MODULES": [
+    {
+      "name": "Contratos de eventos",
+      "sprint": "1",
+      "status": "done",
+      "tech": "JSON Schema, Pydantic v2",
+      "what": "Schema v1 con payload tipado por tipo de evento; simulador y hardware emiten lo mismo",
+    },
+    {
+      "name": "Reloj virtual e identidad de eventos",
+      "sprint": "1",
+      "status": "done",
+      "tech": "Python 3.12",
+      "what": "Tiempo determinista e IDs reproducibles por semilla",
+    },
+    {
+      "name": "Journal local",
+      "sprint": "2",
+      "status": "done",
+      "tech": "SQLite WAL",
+      "what": "Registro append-only que sobrevive a cortes, con deduplicación, replay y retención por prioridad",
+    },
+    {
+      "name": "Reducer y motor de reglas",
+      "sprint": "3",
+      "status": "done",
+      "tech": "Python puro",
+      "what": "Cuatro máquinas de estado y reglas deterministas con traza de causalidad",
+    },
+    {
+      "name": "Outbox y sincronización",
+      "sprint": "4",
+      "status": "active",
+      "tech": "FastAPI, backoff con jitter",
+      "what": "Meta: cada incidente llega a la nube una sola vez, aunque la red falle días",
+    },
+    {
+      "name": "Simulador web",
+      "sprint": "5",
+      "status": "pending",
+      "tech": "React, TypeScript, Vite",
+      "what": "Operar y reproducir escenarios desde el navegador",
+    },
+    {
+      "name": "Identidad y auditoría",
+      "sprint": "6",
+      "status": "pending",
+      "tech": "argon2id, cadena de hashes",
+      "what": "NFC + PIN con reto-respuesta, pánico discreto y registro encadenado por hash",
+    },
+    {
+      "name": "Evidencia cifrada",
+      "sprint": "7",
+      "status": "pending",
+      "tech": "AES-256-GCM, llaves envueltas",
+      "what": "Clips de incidente cifrados, recuperables solo por personal autorizado",
+    },
+    {
+      "name": "App Android del operador",
+      "sprint": "7B",
+      "status": "pending",
+      "tech": "Kotlin, Android",
+      "what": "Recibe incidentes, muestra la evidencia y los cierra en dos pasos firmados",
+    },
+    {
+      "name": "App Android del conductor",
+      "sprint": "7B",
+      "status": "pending",
+      "tech": "Kotlin, Android",
+      "what": "Pánico que llega al camión por un enlace local, sin depender de la nube, e identidad como complemento de NFC + PIN. No puede cerrar ni ocultar un incidente (ADR-0019)",
+    },
+    {
+      "name": "Imágenes ARM64",
+      "sprint": "9",
+      "status": "pending",
+      "tech": "Docker multi-arquitectura",
+      "what": "El mismo software listo para el computador de borde",
+    },
+  ],
+  "MVPS": [
+    {
+      "deliverables": [
+        "Núcleo de borde: contratos, journal, reglas, outbox e identidad",
+        "Nube de prueba con ingesta idempotente y acciones firmadas",
+        "Simulador web para operar y reproducir escenarios",
+        "App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados",
+        "App Android del conductor: identidad y pánico por enlace local al camión, sin poder cerrar incidentes (ADR-0019)",
+        "21 escenarios de amenaza y falla, revisión externa de seguridad",
+      ],
+      "id": "MVP 1",
+      "name": "Software, interfaces y apps",
+      "phase": 1,
+    },
+    {
+      "deliverables": [
+        "BOM comprada y banco armado",
+        "El mismo software sobre Raspberry Pi 5 con sensores reales vía ESP32",
+        "Energía, RTC, GNSS, LTE, NFC, elemento seguro y cámara reales",
+        "Inspección del camión y lectura del Teltonika si el modelo lo permite, sin enviarle órdenes",
+        "Actualización OTA firmada y prueba térmica",
+      ],
+      "id": "MVP 2",
+      "name": "Hardware en banco",
+      "phase": 2,
+    },
+    {
+      "deliverables": [
+        "Revisión legal, consentimiento de conductores y protocolo con el operador",
+        "Camión 1 en modo sombra por al menos dos semanas",
+        "Ajuste de reglas y alertas activas",
+        "Piloto de 2 a 5 camiones durante 60 a 90 días",
+        "Informe del piloto y decisión de escalar",
+      ],
+      "id": "MVP 3",
+      "name": "Pruebas en camiones",
+      "phase": 3,
+    },
+  ],
+  "NEVER": [
+    "No corta el motor ni inhibe el arranque.",
+    "No bloquea puertas ni impide la salida de nadie.",
+    "No escribe en el bus CAN ni envía órdenes al Teltonika.",
+    "No interfiere señales de radio.",
+    "No llama robo a una pérdida de señal: solo la registra como conectividad degradada.",
+    "No deja que el conductor cierre un incidente, para que nadie pueda obligarlo a borrar la alerta.",
+  ],
+  "NEVER_NOTE": [
+    "Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.",
+  ],
+  "PHASES": [
+    {
+      "exit": [
+        "Los 21 escenarios pasan y son deterministas (3 replays con hash idéntico)",
+        "Pérdida de señal nunca produce alerta ni robo",
+        "1.000 kill -9 sin perder un solo evento confirmado",
+        "72 h offline sin pérdidas ni duplicados",
+        "Revisión externa de seguridad por especialista",
+      ],
+      "goal": "Demostrar con evidencia reproducible que detección, persistencia, evidencia y sincronización funcionan sin hardware ni nube real.",
+      "name": "MVP de software",
+      "number": 1,
+      "sprints": [
+        {
+          "id": "0",
+          "name": "Fundación: metodología, ADRs, contratos",
+          "status": "done",
+        },
+        {
+          "id": "1",
+          "name": "Esqueleto, contratos y reloj virtual",
+          "status": "done",
+        },
+        {
+          "id": "2",
+          "name": "Journal SQLite, inbox y replay",
+          "status": "done",
+        },
+        {
+          "id": "3",
+          "name": "Reducer de estados y motor de reglas",
+          "status": "done",
+        },
+        {
+          "id": "4",
+          "name": "Outbox, sincronización y nube mock",
+          "status": "active",
+        },
+        {
+          "id": "5",
+          "name": "Simulador web",
+          "status": "pending",
+        },
+        {
+          "id": "6",
+          "name": "Identidad, pánico, tamper y auditoría",
+          "status": "pending",
+        },
+        {
+          "id": "7",
+          "name": "Evidencia: clips de video cifrados",
+          "status": "pending",
+        },
+        {
+          "id": "7B",
+          "name": "Apps Android del operador y del conductor",
+          "status": "pending",
+        },
+        {
+          "id": "8",
+          "name": "21 escenarios y campaña de fallas",
+          "status": "pending",
+        },
+        {
+          "id": "9",
+          "name": "Empaquetado ARM64 y endurecimiento",
+          "status": "pending",
+        },
+        {
+          "id": "10",
+          "name": "Experimento de visión (no bloquea)",
+          "status": "pending",
+        },
+        {
+          "id": "11",
+          "name": "Cierre de Fase 1",
+          "status": "pending",
+        },
+      ],
+      "where": "Simulación en Windows + WSL2, Docker y CI",
+    },
+    {
+      "exit": [
+        "Mismas transiciones de estado en banco que en simulación",
+        "500 cortes abruptos de energía sin journals corruptos",
+        "8 h a 60 °C de cabina sin degradar el rendimiento (provisional)",
+        "1.000 clips con al menos 99 % de captura",
+        "BOM validada con costos y proveedores en Colombia",
+      ],
+      "goal": "Correr el mismo software sobre el computador de borde con sensores reales y medir lo que la simulación no mide: energía, temperatura, cortes y latencia.",
+      "name": "Del software al hardware",
+      "number": 2,
+      "sprints": [
+        {
+          "id": "H0",
+          "name": "BOM, compra y armado del banco",
+          "status": "pending",
+        },
+        {
+          "id": "H1",
+          "name": "Plataforma Raspberry Pi y despliegue",
+          "status": "pending",
+        },
+        {
+          "id": "H2",
+          "name": "Sensores vía ESP32 y banco HIL",
+          "status": "pending",
+        },
+        {
+          "id": "H3",
+          "name": "Energía, RTC, GNSS y celular",
+          "status": "pending",
+        },
+        {
+          "id": "H4",
+          "name": "NFC real, elemento seguro y cámara",
+          "status": "pending",
+        },
+        {
+          "id": "H5",
+          "name": "Teltonika e inspección del camión",
+          "status": "pending",
+        },
+        {
+          "id": "H6",
+          "name": "OTA firmado, térmica y cierre",
+          "status": "pending",
+        },
+      ],
+      "where": "Banco de pruebas de laboratorio",
+    },
+    {
+      "exit": [
+        "0 incidentes de seguridad causados por el sistema",
+        "Dispositivo operativo al menos 99 % del tiempo con el camión encendido",
+        "0 eventos confirmados perdidos entre camión y nube",
+        "100 % de los simulacros pactados detectados con evidencia",
+        "Informe del piloto y decisión de escalar",
+      ],
+      "goal": "Instalar en camiones reales, operar de forma segura y medir el desempeño durante un piloto de 2 a 5 camiones por 60 a 90 días.",
+      "name": "Del hardware al camión",
+      "number": 3,
+      "sprints": [
+        {
+          "id": "C0",
+          "name": "Preparación legal, operativa y de instalación",
+          "status": "pending",
+        },
+        {
+          "id": "C1",
+          "name": "Camión 1 en modo sombra (2 semanas o más)",
+          "status": "pending",
+        },
+        {
+          "id": "C2",
+          "name": "Ajuste de reglas y alertas activas",
+          "status": "pending",
+        },
+        {
+          "id": "C3",
+          "name": "Expansión a 2 a 5 camiones",
+          "status": "pending",
+        },
+        {
+          "id": "C4",
+          "name": "Operación del piloto, 60 a 90 días",
+          "status": "pending",
+        },
+        {
+          "id": "C5",
+          "name": "Informe del piloto y decisión",
+          "status": "pending",
+        },
+      ],
+      "where": "Kenworth T880 y Peterbilt en Colombia",
+    },
+  ],
+  "PILLARS": [
+    {
+      "text": "Puertas, pánico, tamper, energía, señal celular y GNSS alimentan cuatro máquinas de estado independientes: seguridad, conectividad, energía y salud del equipo.",
+      "title": "Detecta",
+    },
+    {
+      "text": "Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado).",
+      "title": "Documenta",
+    },
+    {
+      "text": "Sin red, el equipo sigue decidiendo y guarda. Al volver la señal, cada incidente deberá llegar a la nube una sola vez, sin pérdidas ni duplicados: es la meta del Sprint 4, en curso.",
+      "title": "Reporta",
+    },
+  ],
+  "PORTS": [
+    {
+      "physical": "ESP32-S3 por serial autenticado",
+      "port": "SensorSource",
+      "role": "Puertas, tamper y pánico",
+      "simulated": "Fuente simulada por escenario",
+    },
+    {
+      "physical": "Camera Module 3 Wide NoIR",
+      "port": "VideoSource",
+      "role": "Cámara de cabina",
+      "simulated": "Archivo de video",
+    },
+    {
+      "physical": "Medición de energía y BMS",
+      "port": "PowerStatusSource",
+      "role": "Energía principal y respaldo",
+      "simulated": "Simulada",
+    },
+    {
+      "physical": "GNSS o Teltonika",
+      "port": "PositionSource",
+      "role": "Posición del vehículo",
+      "simulated": "Coordenadas marcadas como simuladas",
+    },
+    {
+      "physical": "Teltonika (si el modelo lo permite) o J1939 solo lectura",
+      "port": "TelemetrySource",
+      "role": "Ignición, velocidad, RPM",
+      "simulated": "Simulada",
+    },
+    {
+      "physical": "Lector NFC + elemento seguro",
+      "port": "IdentityVerifier",
+      "role": "Identidad del conductor",
+      "simulated": "Reto-respuesta simulado",
+    },
+    {
+      "physical": "Elemento seguro o TPM 2.0",
+      "port": "KeyStore",
+      "role": "Llaves de evidencia e identidad",
+      "simulated": "En software (solo desarrollo)",
+    },
+    {
+      "physical": "SQLite WAL en SSD",
+      "port": "EventStore",
+      "role": "Journal de eventos",
+      "simulated": "SQLite WAL",
+    },
+    {
+      "physical": "TruckBI, tras la auditoría",
+      "port": "IncidentPublisher",
+      "role": "Envío a la nube",
+      "simulated": "Nube mock",
+    },
+    {
+      "physical": "Reloj del sistema + RTC + hora GNSS",
+      "port": "Clock",
+      "role": "Tiempo",
+      "simulated": "Reloj virtual determinista",
+    },
+  ],
+  "REPO_FIGURES": [
+    {
+      "label": "tests unitarios y de especificación pasan al cierre del Sprint 3",
+      "source": "docs/sprints/SPRINT-03.md",
+      "value": "4.023",
+    },
+    {
+      "label": "de líneas y ramas cubiertas en el núcleo",
+      "source": "Compuertas G06 y G07",
+      "value": "100 %",
+    },
+    {
+      "label": "decisiones de arquitectura registradas",
+      "source": "docs/arquitectura/adr",
+      "value": "18",
+    },
+    {
+      "label": "escenarios de amenaza y falla definidos",
+      "source": "docs/simulador/ESCENARIOS.md",
+      "value": "21",
+    },
+  ],
+  "SCALE_STAGES": [
+    {
+      "needs": "Enrolamiento seguro de dispositivos, certificados, OTA canario y flujos de soporte",
+      "trucks": "5 a 50",
+    },
+    {
+      "needs": "Ingesta durable en la nube, colas, almacenamiento de objetos, control de acceso por roles y consola de flota",
+      "trucks": "50 a 250",
+    },
+    {
+      "needs": "Autoescalado, cuotas por cliente, objetivos de servicio, recuperación regional y guardias de respuesta",
+      "trucks": "250 a 1.000",
+    },
+  ],
+}
+`;

@@ -1,0 +1,27 @@
+---
+/**
+ * El lugar del gabinete 3D en el HTML del servidor (ADV-0014-110). La vista 3D se dibuja solo en el navegador;
+ * mientras carga se ve esta misma estructura (escenario 4:3,4 y la lista de capas), con las mismas clases, así
+ * que al hidratar el contenido de abajo no se mueve a ningún ancho. Sin script, la lista se lee igual.
+ */
+import { ASSEMBLY_LAYERS } from "../data/content";
+---
+
+<div class="asm">
+  <div class="asm-stage">
+    <p class="asm-fallback">Vista 3D del gabinete. Si no aparece, la lista describe las mismas capas en el orden de armado.</p>
+  </div>
+  <ol class="asm-list">
+    {ASSEMBLY_LAYERS.map((l, i) => (
+      <li>
+        <button type="button" aria-pressed="false" data-highlight="false">
+          <span class="asm-n data">{i + 1}</span>
+          <span>
+            <strong>{l.name}</strong>
+            <span class="muted">{l.detail}</span>
+          </span>
+        </button>
+      </li>
+    ))}
+  </ol>
+</div>

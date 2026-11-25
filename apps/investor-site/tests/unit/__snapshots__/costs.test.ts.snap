@@ -1,0 +1,653 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`datos publicados del modelo > coinciden con la instantánea revisada 1`] = `
+{
+  "AUTOMOTIVE_ADDONS": [
+    {
+      "high": 100,
+      "id": "dcdc",
+      "low": 15,
+      "name": "DC-DC automotriz con protección contra transitorios",
+      "partial": true,
+      "sources": [
+        "dcdc-amazon",
+      ],
+    },
+    {
+      "high": 330,
+      "id": "backup-power",
+      "low": 130,
+      "name": "Batería de respaldo certificada, cargador y BMS",
+      "sources": [],
+    },
+    {
+      "high": 150,
+      "id": "enclosure",
+      "low": 60,
+      "name": "Gabinete sellado, arnés y fusibles (reemplaza la caja de banco)",
+      "sources": [],
+    },
+  ],
+  "BENCH_KIT": [
+    {
+      "high": 231,
+      "id": "pi5",
+      "low": 175,
+      "name": "Raspberry Pi 5, 8 GB",
+      "sources": [
+        "pi5-canakit",
+        "pi5-colombia",
+      ],
+    },
+    {
+      "high": 20,
+      "id": "cooling-rtc",
+      "low": 10,
+      "name": "Enfriamiento activo y RTC con batería",
+      "sources": [],
+    },
+    {
+      "high": 60,
+      "id": "ssd",
+      "low": 30,
+      "name": "SSD USB de 256 GB",
+      "sources": [],
+    },
+    {
+      "high": 95,
+      "id": "camera",
+      "low": 50,
+      "name": "Camera Module 3 Wide NoIR e iluminación IR",
+      "partial": true,
+      "sources": [
+        "cam3-adafruit",
+        "cam3-platinum",
+      ],
+    },
+    {
+      "high": 25,
+      "id": "esp32",
+      "low": 15,
+      "name": "Placa ESP32-S3",
+      "sources": [],
+    },
+    {
+      "high": 40,
+      "id": "nfc",
+      "low": 10,
+      "name": "Lector NFC clase PN532",
+      "sources": [],
+    },
+    {
+      "high": 30,
+      "id": "secure-element",
+      "low": 5,
+      "name": "Elemento seguro (ATECC608) o TPM 2.0",
+      "sources": [],
+    },
+    {
+      "high": 118,
+      "id": "modem",
+      "low": 112,
+      "name": "Módem LTE con GNSS (SIM7600G-H)",
+      "sources": [
+        "sim7600-waveshare",
+        "sim7600-robotshop",
+      ],
+    },
+    {
+      "high": 50,
+      "id": "sensors",
+      "low": 20,
+      "name": "Sensores de puerta, tamper y botón de pánico",
+      "sources": [],
+    },
+    {
+      "high": 100,
+      "id": "io-protection",
+      "low": 40,
+      "name": "Protección de E/S, conectores y cableado",
+      "sources": [],
+    },
+    {
+      "benchOnly": true,
+      "high": 50,
+      "id": "bench-case",
+      "low": 20,
+      "name": "Caja abierta de banco",
+      "sources": [],
+    },
+  ],
+  "FIRM_MARGIN": {
+    "high": 1.6,
+    "low": 1.3,
+  },
+  "IMPORT_FACTOR": {
+    "high": 1.35,
+    "low": 1.15,
+  },
+  "LAB_EQUIPMENT": {
+    "high": 6000,
+    "low": 2000,
+  },
+  "MVP_PURCHASE": [
+    {
+      "id": "bench",
+      "name": "Kit de banco",
+      "note": "Un solo kit para desarrollar y probar en HIL; no incluye repuesto. En la Fase 2 se pasa a tres, uno por uso",
+      "qty": 1,
+      "unit": {
+        "high": 1105.65,
+        "low": 560.05,
+      },
+    },
+    {
+      "id": "truck",
+      "name": "Unidad para el primer camión",
+      "note": "Kit de banco sin la caja de banco, más DC-DC automotriz, batería de respaldo con BMS, gabinete sellado y arnés",
+      "qty": 1,
+      "unit": {
+        "high": 1821.15,
+        "low": 772.8,
+      },
+    },
+    {
+      "id": "phones",
+      "name": "Teléfonos Android y cuenta de Google Play",
+      "note": "Supuesto: dos teléfonos de gama media",
+      "qty": 1,
+      "unit": {
+        "high": 725,
+        "low": 325,
+      },
+    },
+    {
+      "id": "lab",
+      "name": "Equipo de laboratorio básico",
+      "note": "Supuesto: fuente programable, osciloscopio, relés y caja RF",
+      "qty": 1,
+      "unit": {
+        "high": 6000,
+        "low": 2000,
+      },
+    },
+  ],
+  "PHASES": [
+    {
+      "extras": [
+        {
+          "currency": "USD",
+          "high": 18000,
+          "low": 6000,
+          "name": "Revisión externa de seguridad (F1-13)",
+          "note": "Pentest de borde, sincronización y nube simulada; firma especialista",
+          "sources": [
+            "pentest-dragonjar",
+            "pentest-tirescue",
+          ],
+        },
+        {
+          "currency": "COP",
+          "high": 10,
+          "low": 4,
+          "name": "CI, runners y nube de pruebas",
+          "note": "Supuesto, durante toda la fase",
+          "sources": [],
+        },
+        {
+          "currency": "USD",
+          "high": 725,
+          "low": 325,
+          "name": "Teléfonos Android de prueba y cuenta de Google Play",
+          "note": "Supuesto: dos gamas de teléfono para las apps del operador y del conductor",
+          "sources": [],
+        },
+      ],
+      "id": "F1",
+      "months": [
+        5,
+        6,
+      ],
+      "name": "MVP de software en simulación",
+      "team": [
+        {
+          "fte": 0.5,
+          "profile": "pm",
+        },
+        {
+          "fte": 1,
+          "profile": "arch",
+        },
+        {
+          "fte": 2,
+          "profile": "sw",
+        },
+        {
+          "fte": 1,
+          "profile": "fe",
+        },
+        {
+          "fte": 1,
+          "profile": "mobile",
+        },
+        {
+          "fte": 1,
+          "profile": "qa",
+        },
+        {
+          "fte": 0.3,
+          "profile": "sec",
+        },
+      ],
+    },
+    {
+      "extras": [
+        {
+          "currency": "USD",
+          "high": 3316.9500000000003,
+          "low": 1680.1499999999999,
+          "name": "Tres kits de banco, uno por uso: desarrollo, HIL dedicado y repuesto",
+          "note": "BOM candidata con precios de lista, puesta en Colombia; varias piezas son supuesto (ver el detalle por pieza)",
+          "sources": [
+            "pi5-canakit",
+            "sim7600-waveshare",
+            "cam3-adafruit",
+          ],
+        },
+        {
+          "currency": "USD",
+          "high": 6000,
+          "low": 2000,
+          "name": "Equipos de laboratorio y banco HIL",
+          "note": "Supuesto: fuente programable, osciloscopio, relés, caja RF",
+          "sources": [],
+        },
+        {
+          "currency": "USD",
+          "high": 9000,
+          "low": 3000,
+          "name": "Pruebas térmicas y precumplimiento EMC",
+          "note": "2 a 3 días de laboratorio externo",
+          "sources": [
+            "emc-integratr",
+            "emc-compower",
+          ],
+        },
+        {
+          "currency": "COP",
+          "high": 15,
+          "low": 6,
+          "name": "Revisión eléctrica por persona calificada (F2-07)",
+          "note": "Supuesto; requisito para salir de banco",
+          "sources": [],
+        },
+      ],
+      "id": "F2",
+      "months": [
+        4,
+        5,
+      ],
+      "name": "Del software al hardware, en banco",
+      "team": [
+        {
+          "fte": 0.5,
+          "profile": "pm",
+        },
+        {
+          "fte": 0.5,
+          "profile": "arch",
+        },
+        {
+          "fte": 1,
+          "profile": "sw",
+        },
+        {
+          "fte": 1,
+          "profile": "ee",
+        },
+        {
+          "fte": 1,
+          "profile": "fw",
+        },
+        {
+          "fte": 1,
+          "profile": "qa",
+        },
+        {
+          "fte": 0.2,
+          "profile": "sec",
+        },
+      ],
+    },
+    {
+      "extras": [
+        {
+          "currency": "USD",
+          "high": 9105.75,
+          "low": 3864,
+          "name": "Equipos automotrices para 5 camiones",
+          "note": "Unidad para camión: kit de banco sin la caja de banco, más DC-DC automotriz, batería de respaldo con BMS, gabinete sellado y arnés; varias piezas son supuesto (ver el detalle por pieza)",
+          "sources": [
+            "pi5-canakit",
+            "sim7600-waveshare",
+            "dcdc-amazon",
+          ],
+        },
+        {
+          "currency": "COP",
+          "high": 17.5,
+          "low": 7.5,
+          "name": "Instalación y desinstalación (5 camiones)",
+          "note": "Supuesto: materiales y horas de taller",
+          "sources": [],
+        },
+        {
+          "currency": "COP",
+          "high": 35,
+          "low": 12,
+          "name": "Asesoría legal: datos personales y grabación (U-06)",
+          "note": "Supuesto; Ley 1581 de 2012, consentimientos",
+          "sources": [],
+        },
+        {
+          "currency": "COP",
+          "high": 3.6,
+          "low": 1.8,
+          "name": "Datos celulares del piloto",
+          "note": "Supuesto: 5 SIM durante 6 meses",
+          "sources": [],
+        },
+        {
+          "currency": "COP",
+          "high": 9,
+          "low": 3,
+          "name": "Nube del piloto y almacenamiento de evidencia",
+          "note": "Supuesto; si no se usa la nube de TruckBI",
+          "sources": [],
+        },
+        {
+          "currency": "COP",
+          "high": 20,
+          "low": 8,
+          "name": "Desplazamientos y viáticos de campo",
+          "note": "Supuesto: visitas a camión y simulacros",
+          "sources": [],
+        },
+      ],
+      "id": "F3",
+      "months": [
+        6,
+        7,
+      ],
+      "name": "Piloto en 2 a 5 camiones",
+      "team": [
+        {
+          "fte": 0.5,
+          "profile": "pm",
+        },
+        {
+          "fte": 0.5,
+          "profile": "arch",
+        },
+        {
+          "fte": 1,
+          "profile": "sw",
+        },
+        {
+          "fte": 0.5,
+          "profile": "ee",
+        },
+        {
+          "fte": 0.5,
+          "profile": "qa",
+        },
+        {
+          "fte": 0.5,
+          "profile": "tech",
+        },
+      ],
+    },
+  ],
+  "PRESTACIONAL": 1.52,
+  "PROFILES": [
+    {
+      "basis": "Supuesto: misma banda que el software sénior",
+      "id": "pm",
+      "name": "Gerencia de proyecto",
+      "salary": {
+        "high": 15,
+        "low": 9,
+      },
+      "sources": [],
+    },
+    {
+      "basis": "Por encima del sénior. La tarifa alta queda por encima de la referencia nearshore de arquitecto (USD 55 a 60 por hora)",
+      "id": "arch",
+      "name": "Arquitectura y liderazgo técnico",
+      "salary": {
+        "high": 20,
+        "low": 14,
+      },
+      "sources": [
+        "levels-sw",
+        "nearshore-dx",
+      ],
+    },
+    {
+      "basis": "Entre la mediana y el sénior de Levels.fyi",
+      "id": "sw",
+      "name": "Ingeniería de software sénior",
+      "salary": {
+        "high": 15,
+        "low": 9.6,
+      },
+      "sources": [
+        "geeks-sw",
+        "levels-sw",
+        "indeed-sw",
+      ],
+    },
+    {
+      "basis": "Semisénior a sénior",
+      "id": "fe",
+      "name": "Ingeniería frontend",
+      "salary": {
+        "high": 12,
+        "low": 7,
+      },
+      "sources": [
+        "geeks-sw",
+        "indeed-sw",
+      ],
+    },
+    {
+      "basis": "Supuesto: misma banda que frontend",
+      "id": "mobile",
+      "name": "Desarrollo móvil Android",
+      "salary": {
+        "high": 12,
+        "low": 7,
+      },
+      "sources": [
+        "geeks-sw",
+        "indeed-sw",
+      ],
+    },
+    {
+      "basis": "Supuesto: por debajo del desarrollo sénior",
+      "id": "qa",
+      "name": "QA y automatización de pruebas",
+      "salary": {
+        "high": 10,
+        "low": 6,
+      },
+      "sources": [],
+    },
+    {
+      "basis": "Especialista; techo igual al sénior de Levels.fyi",
+      "id": "sec",
+      "name": "Ingeniería de seguridad",
+      "salary": {
+        "high": 17,
+        "low": 10,
+      },
+      "sources": [
+        "levels-sw",
+      ],
+    },
+    {
+      "basis": "Sénior de diseño; el promedio de todos los niveles es COP 2,2 a 2,6 M",
+      "id": "ee",
+      "name": "Ingeniería electrónica",
+      "salary": {
+        "high": 9,
+        "low": 5,
+      },
+      "sources": [
+        "computrabajo-ee",
+      ],
+    },
+    {
+      "basis": "Mediana LATAM de embebidos ≈ COP 8,6 M al mes",
+      "id": "fw",
+      "name": "Ingeniería de firmware",
+      "salary": {
+        "high": 10,
+        "low": 6,
+      },
+      "sources": [
+        "levels-embedded",
+        "bebee-embedded",
+      ],
+    },
+    {
+      "basis": "Supuesto: 1,3 a 2 salarios mínimos",
+      "id": "tech",
+      "name": "Técnico instalador automotriz",
+      "salary": {
+        "high": 3.5,
+        "low": 2.2,
+      },
+      "sources": [
+        "smmlv",
+      ],
+    },
+  ],
+  "SOURCES": [
+    {
+      "id": "smmlv",
+      "label": "Salario mínimo 2026: COP 1.750.905; costo para el empleador ≈ 1,58 veces",
+      "url": "https://blog.alegra.com/colombia/costo-de-contratar-un-empleado-con-salario-minimo/",
+    },
+    {
+      "id": "levels-sw",
+      "label": "Levels.fyi, ingeniero de software sénior en Colombia: ≈ COP 17,3 M al mes",
+      "url": "https://www.levels.fyi/es/t/software-engineer/levels/senior/locations/colombia",
+    },
+    {
+      "id": "geeks-sw",
+      "label": "4Geeks, mediana de ingeniero de software en Colombia: ≈ COP 9,6 M al mes",
+      "url": "https://4geeks.com/es/blog/cuanto-gana-un-programador/cuanto-gana-un-programador-en-colombia",
+    },
+    {
+      "id": "indeed-sw",
+      "label": "Indeed Colombia, ingeniero de software, todos los niveles: COP 5,05 M al mes en promedio",
+      "url": "https://co.indeed.com/career/ingeniero-de-software/salaries",
+    },
+    {
+      "id": "levels-embedded",
+      "label": "Levels.fyi, software de sistemas embebidos en LATAM: mediana USD 29.376 al año",
+      "url": "https://www.levels.fyi/es/t/software-engineer/title/embedded-systems/locations/latam",
+    },
+    {
+      "id": "bebee-embedded",
+      "label": "beBee, ingeniero de sistemas embebidos en Colombia: COP 29,1 a 46,3 M al año",
+      "url": "https://bebee.com/co/jobs/role/ingeniero-de-sistemas-embebidos",
+    },
+    {
+      "id": "computrabajo-ee",
+      "label": "Computrabajo, ingeniero electrónico en Colombia: COP 2,2 a 2,6 M al mes en promedio",
+      "url": "https://co.computrabajo.com/salarios/ingeniero-electronico",
+    },
+    {
+      "id": "nearshore-dx",
+      "label": "DX Cloudive 2026: sénior USD 45 a 50 por hora; líder o arquitecto USD 55 a 60",
+      "url": "https://dxclouditive.com/es/blog/tarifas-desarrolladores-nearshore-2026",
+    },
+    {
+      "id": "nearshore-sourcefit",
+      "label": "Sourcefit 2026: nearshore sénior USD 40 a 70 por hora",
+      "url": "https://sourcefit.com/blog/nearshore-vs-offshore-en-el-desarrollo-de-software-cual-realmente-te-ahorra-mas-dinero-en-2026/",
+    },
+    {
+      "id": "nearshore-kore",
+      "label": "Kore BPO 2026: sénior en Colombia USD 50 a 90 por hora",
+      "url": "https://korebpo.com/latin-america-staffing-pricing/",
+    },
+    {
+      "id": "trm",
+      "label": "Dólar en Colombia el 24 de noviembre de 2026: COP 3.505,92",
+      "url": "https://www.dolar-colombia.com/",
+    },
+    {
+      "id": "pi5-canakit",
+      "label": "CanaKit, Raspberry Pi 5 de 8 GB: USD 175",
+      "url": "https://www.canakit.com/raspberry-pi-5-8gb.html",
+    },
+    {
+      "id": "pi5-colombia",
+      "label": "Didácticas Electrónicas (Medellín), Raspberry Pi 5 de 8 GB: COP 809.200",
+      "url": "https://www.didacticaselectronicas.com/shop/rpi5-8gb-tarjeta-raspberry-pi-5-8gb-33167",
+    },
+    {
+      "id": "cam3-adafruit",
+      "label": "Adafruit, Camera Module 3 Wide NoIR: USD 38,50",
+      "url": "https://www.adafruit.com/product/5660",
+    },
+    {
+      "id": "cam3-platinum",
+      "label": "Platinum Micro, Camera Module 3 Wide NoIR: USD 68,99",
+      "url": "https://platinummicro.com/products/raspberry-pi-camera-module-3-wide-noir-sc0875",
+    },
+    {
+      "id": "sim7600-waveshare",
+      "label": "Waveshare, SIM7600G-H 4G HAT con GNSS: USD 111,99",
+      "url": "https://www.waveshare.com/sim7600g-h-4g-hat.htm",
+    },
+    {
+      "id": "sim7600-robotshop",
+      "label": "RobotShop, SIM7600G-H 4G HAT (B): USD 117,67",
+      "url": "https://www.robotshop.com/products/sim7600g-h-4g-hat-b-raspberry-pi-lte-cat-4-4g-3g2g-support-gnss-global",
+    },
+    {
+      "id": "dcdc-amazon",
+      "label": "Amazon, convertidores sellados 12/24 V a 5 V de consumo: USD 8 a 14. Solo da el piso; un DC-DC automotriz con protección contra transitorios cuesta más (techo supuesto)",
+      "url": "https://www.amazon.com/clp/B09DGDQ48H",
+    },
+    {
+      "id": "pentest-dragonjar",
+      "label": "DragonJAR (Colombia): pentest típico de USD 2.000 a 20.000 según alcance",
+      "url": "https://www.dragonjar.org/costo-de-pentesting.xhtml",
+    },
+    {
+      "id": "pentest-tirescue",
+      "label": "TI Rescue (Colombia): pentest desde COP 5 M más IVA",
+      "url": "https://tirescue.com/servicio-de-pentesting/",
+    },
+    {
+      "id": "emc-integratr",
+      "label": "Integratr 2026: precumplimiento EMC de EUR 1.250 a 2.500 por día de cámara, 2 a 3 días",
+      "url": "https://integratr.tech/blog/pre-compliance-testing/",
+    },
+    {
+      "id": "emc-compower",
+      "label": "Com-Power: 2 a 3 días de laboratorio y documentación, USD 3.000 a 8.000",
+      "url": "https://www.com-power.com/blog/top-benefits-pre-compliance-emc-testing",
+    },
+  ],
+  "TEST_PHONES": {
+    "high": 725,
+    "low": 325,
+  },
+}
+`;

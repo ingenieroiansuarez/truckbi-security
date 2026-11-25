@@ -1,0 +1,119 @@
+
+Running 8 tests using 1 worker
+
+  ✓  1 [escritorio] › tests/adv3/adv3-0014.spec.ts:64:1 › ADV-0014-89: el viaje cubre todas las tomas del guion, incluidas arquitectura y costos (8.0s)
+incompletos color-contrast: 371 [ 'imgNode', 'elmPartiallyObscured', 'bgOverlap', 'pseudoContent' ]
+  ✘  2 [escritorio] › tests/adv3/adv3-0014.spec.ts:105:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto (5.9s)
+  ✘  3 [escritorio] › tests/adv3/adv3-0014.spec.ts:119:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija (4.0s)
+{"hudRight":38.09375,"hudVisible":true,"contentLeft":38}
+  ✘  4 [escritorio] › tests/adv3/adv3-0014.spec.ts:135:3 › ADV-0014-93: el indicador de avance se monta sobre el contenido › a 1260 px el indicador fijo no pisa el texto de los capítulos (1.3s)
+  ✓  5 [movil] › tests/adv3/adv3-0014.spec.ts:64:1 › ADV-0014-89: el viaje cubre todas las tomas del guion, incluidas arquitectura y costos (7.6s)
+incompletos color-contrast: 151 [ 'elmPartiallyObscured', 'bgOverlap', 'imgNode', 'pseudoContent' ]
+  ✘  6 [movil] › tests/adv3/adv3-0014.spec.ts:105:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto (8.0s)
+  ✘  7 [movil] › tests/adv3/adv3-0014.spec.ts:119:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija (3.9s)
+  -  8 [movil] › tests/adv3/adv3-0014.spec.ts:135:3 › ADV-0014-93: el indicador de avance se monta sobre el contenido › a 1260 px el indicador fijo no pisa el texto de los capítulos
+
+
+  1) [escritorio] › tests/adv3/adv3-0014.spec.ts:105:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+
+    Error: nodos cuyo contraste axe no verificó
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 371
+
+      112 |     const reasons = [...new Set((inc?.nodes ?? []).flatMap((n) => n.any.map((a) => (a.data as any)?.messageKey ?? a.message)))];
+      113 |     console.log("incompletos color-contrast:", inc?.nodes.length ?? 0, reasons.slice(0, 6));
+    > 114 |     expect(inc?.nodes.length ?? 0, "nodos cuyo contraste axe no verificó").toBe(0);
+          |                                                                            ^
+      115 |   });
+      116 | });
+      117 |
+
+    Error Context: test-results/adv3-0014-ADV-0014-91-cont-26ff4-nzo-lo-deja-como-incompleto-escritorio/error-context.md
+
+  2) [escritorio] › tests/adv3/adv3-0014.spec.ts:119:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+
+    Error: control de pausa a la vista mientras la escena sigue animada
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      126 |       return b.bottom > 0 && b.top < window.innerHeight;
+      127 |     });
+    > 128 |     expect(visible, "control de pausa a la vista mientras la escena sigue animada").toBe(true);
+          |                                                                                     ^
+      129 |   });
+      130 | });
+      131 |
+
+    Error Context: test-results/adv3-0014-ADV-0014-92-la-p-cce49--para-pausar-la-escena-fija-escritorio/error-context.md
+
+  3) [escritorio] › tests/adv3/adv3-0014.spec.ts:135:3 › ADV-0014-93: el indicador de avance se monta sobre el contenido › a 1260 px el indicador fijo no pisa el texto de los capítulos 
+
+    Error: el indicador termina antes de donde empieza el texto
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 38
+    Received:    38.09375
+
+      147 |     console.log(JSON.stringify(r));
+      148 |     expect(r.hudVisible).toBe(true);
+    > 149 |     expect(r.hudRight, "el indicador termina antes de donde empieza el texto").toBeLessThanOrEqual(r.contentLeft);
+          |                                                                                ^
+      150 |   });
+      151 | });
+      152 |
+
+    Error Context: test-results/adv3-0014-ADV-0014-93-el-i-73705-a-el-texto-de-los-capítulos-escritorio/error-context.md
+
+  4) [movil] › tests/adv3/adv3-0014.spec.ts:105:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+
+    Error: nodos cuyo contraste axe no verificó
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 151
+
+      112 |     const reasons = [...new Set((inc?.nodes ?? []).flatMap((n) => n.any.map((a) => (a.data as any)?.messageKey ?? a.message)))];
+      113 |     console.log("incompletos color-contrast:", inc?.nodes.length ?? 0, reasons.slice(0, 6));
+    > 114 |     expect(inc?.nodes.length ?? 0, "nodos cuyo contraste axe no verificó").toBe(0);
+          |                                                                            ^
+      115 |   });
+      116 | });
+      117 |
+
+    Error Context: test-results/adv3-0014-ADV-0014-91-cont-26ff4-nzo-lo-deja-como-incompleto-movil/error-context.md
+
+  5) [movil] › tests/adv3/adv3-0014.spec.ts:119:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+
+    Error: control de pausa a la vista mientras la escena sigue animada
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      126 |       return b.bottom > 0 && b.top < window.innerHeight;
+      127 |     });
+    > 128 |     expect(visible, "control de pausa a la vista mientras la escena sigue animada").toBe(true);
+          |                                                                                     ^
+      129 |   });
+      130 | });
+      131 |
+
+    Error Context: test-results/adv3-0014-ADV-0014-92-la-p-cce49--para-pausar-la-escena-fija-movil/error-context.md
+
+  5 failed
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:105:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:119:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:135:3 › ADV-0014-93: el indicador de avance se monta sobre el contenido › a 1260 px el indicador fijo no pisa el texto de los capítulos 
+    [movil] › tests/adv3/adv3-0014.spec.ts:105:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+    [movil] › tests/adv3/adv3-0014.spec.ts:119:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+  1 skipped
+  2 passed (45.0s)

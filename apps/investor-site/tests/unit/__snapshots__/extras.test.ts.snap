@@ -1,0 +1,120 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`documentos descargables > la huella es estable entre versiones: valores fijados 1`] = `"0bdcb81aee8d83"`;
+
+exports[`documentos descargables > la huella es estable entre versiones: valores fijados 2`] = `"1472f1088a4de1"`;
+
+exports[`documentos descargables > la huella es estable entre versiones: valores fijados 3`] = `"0a7c91da07109c"`;
+
+exports[`documentos descargables > la huella es estable entre versiones: valores fijados 4`] = `"13869fc6ad52b4"`;
+
+exports[`texto publicado de los documentos y las cifras > coincide con la instantánea revisada 1`] = `
+{
+  "DOCUMENTS": [
+    {
+      "forWhom": "Todo el sitio en un solo documento, para leerlo con calma o reenviarlo.",
+      "parts": [
+        "resumen",
+        "producto",
+        "arquitectura",
+        "hardware",
+        "costos",
+        "roadmap",
+        "avance",
+      ],
+      "slug": "dossier-completo",
+      "title": "Dossier completo",
+    },
+    {
+      "forWhom": "Qué es, qué nunca hace, cuánto cuesta y en qué va. Para una primera lectura.",
+      "parts": [
+        "resumen",
+      ],
+      "slug": "resumen-ejecutivo",
+      "title": "Resumen ejecutivo",
+    },
+    {
+      "forWhom": "Hardware del MVP pieza por pieza y el costo de los tres MVP con sus supuestos y fuentes.",
+      "parts": [
+        "hardware",
+        "costos",
+      ],
+      "slug": "presupuesto",
+      "title": "Presupuesto",
+    },
+    {
+      "forWhom": "Los tres MVP, sus sprints, sus criterios de salida y el avance real del repositorio.",
+      "parts": [
+        "roadmap",
+        "avance",
+      ],
+      "slug": "roadmap",
+      "title": "Roadmap y MVP",
+    },
+    {
+      "forWhom": "Cómo está construido, por qué no puede actuar sobre el camión y cómo se prueba.",
+      "parts": [
+        "producto",
+        "arquitectura",
+      ],
+      "slug": "arquitectura-y-seguridad",
+      "title": "Arquitectura y seguridad",
+    },
+  ],
+  "highlights": [
+    {
+      "from": "6",
+      "label": "cosas que Guardian nunca hace, por diseño: ninguna salida del equipo actúa sobre el vehículo",
+      "section": "que-es",
+    },
+    {
+      "from": "4",
+      "label": "actores de la operación ganan algo distinto",
+      "section": "beneficios",
+    },
+    {
+      "from": "5",
+      "label": "de las 7 capacidades comparadas no las cubre por completo ninguna otra categoría de producto",
+      "section": "diferencia",
+    },
+    {
+      "from": "4",
+      "label": "piezas, y Guardian no tiene ninguna salida que actúe sobre el motor, las puertas, el CAN ni el Teltonika",
+      "section": "arquitectura",
+    },
+    {
+      "from": "6",
+      "label": "niveles, del software al tornillo",
+      "section": "construccion",
+    },
+    {
+      "from": "US$3.658",
+      "label": "en hardware para lanzar el MVP, puesto en Colombia y sin IVA",
+      "section": "presupuesto-hardware",
+      "to": "US$9.652",
+    },
+    {
+      "from": "$1.548 M",
+      "label": "de pesos por los tres MVP con una firma contratada, antes de IVA",
+      "section": "costos",
+      "to": "$3.858 M",
+    },
+    {
+      "from": "15",
+      "label": "para llegar al informe del piloto con un equipo contratado",
+      "section": "roadmap",
+      "to": "18 meses",
+    },
+    {
+      "from": "4 de 26",
+      "label": "sprints terminados entre los tres MVP",
+      "section": "mvp",
+    },
+    {
+      "from": "4.023",
+      "label": "tests unitarios y de especificación pasan al cierre del Sprint 3",
+      "section": "avance",
+    },
+  ],
+}
+`;

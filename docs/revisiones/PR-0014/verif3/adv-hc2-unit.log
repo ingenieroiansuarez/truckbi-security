@@ -1,0 +1,147 @@
+
+ RUN  v5.1.0 /home/claude/verif3-0014/apps/investor-site
+
+stdout | adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 > ADV-0014-79: la propia estimación del sitio supera el objetivo de USD 350–700 (R11) sin decirlo
+unidad camión puesta en Colombia: 646 a 1443 USD
+
+ ❯ adv/adv-0014-hc2.test.ts (11 tests | 7 failed) 25ms
+   ❯ ADV-0014-hc2 (H): contradicciones de documentación (5)
+     × ADV-0014-74: el pánico desde la app del conductor no tiene fuente en el contrato de eventos 6ms
+     × ADV-0014-75: ningún ADR registra la decisión de stack Kotlin/Android (METODOLOGIA §6) 2ms
+     × ADV-0014-76: QUALITY_GATES no tiene herramienta de cobertura ni de mutación para Kotlin y el roadmap exige G06/G07 en Kotlin 1ms
+   ❯ ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 (4)
+     × ADV-0014-77: la unidad para camión no cotiza el BMS, el cargador ni la batería que la BOM sí lista 1ms
+     × ADV-0014-78: el gabinete se cobra dos veces en la unidad para camión 2ms
+     × ADV-0014-79: la propia estimación del sitio supera el objetivo de USD 350–700 (R11) sin decirlo 2ms
+     × ADV-0014-80: un kit de banco 'para desarrollo, HIL y repuesto' en el MVP y tres kits para lo mismo en la Fase 2 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): contradicciones de documentación > ADV-0014-74: el pánico desde la app del conductor no tiene fuente en el contrato de eventos
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ adv/adv-0014-hc2.test.ts:61:94
+     59|     // solo actúa a través de la placa de sensores. Hoy no hay ni lo u…
+     60|     const adrs = read("docs/arquitectura/adr/README.md");
+     61|     expect(sources.some((s) => /phone|driver|app|android/.test(s)) || …
+       |                                                                                              ^
+     62|   });
+     63|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): contradicciones de documentación > ADV-0014-75: ningún ADR registra la decisión de stack Kotlin/Android (METODOLOGIA §6)
+AssertionError: ADR que decida Kotlin/Android: expected [] to not deeply equal []
+
+Compared values have no visual difference.
+
+ ❯ adv/adv-0014-hc2.test.ts:68:59
+     66|     const files: string[] = readdirSync(resolve(ROOT, "docs/arquitectu…
+     67|     const mentions = files.filter((f) => /android|kotlin|móvil/i.test(…
+     68|     expect(mentions, "ADR que decida Kotlin/Android").not.toEqual([]);
+       |                                                           ^
+     69|   });
+     70|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): contradicciones de documentación > ADV-0014-76: QUALITY_GATES no tiene herramienta de cobertura ni de mutación para Kotlin y el roadmap exige G06/G07 en Kotlin
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ adv/adv-0014-hc2.test.ts:75:51
+     73|     const roadmap = read("docs/roadmap/ROADMAP.md");
+     74|     expect(roadmap).toContain("cobertura G06/G07 en Kotlin");
+     75|     expect(/jacoco|kover|pitest|pit\b/i.test(qg)).toBe(true);
+       |                                                   ^
+     76|   });
+     77|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 > ADV-0014-77: la unidad para camión no cotiza el BMS, el cargador ni la batería que la BOM sí lista
+AssertionError: alguna fila con costo debe cubrir BMS/batería: expected 'Raspberry Pi 5, 8 GB | Enfriamiento a…' to match /BMS|cargador|batería (de respaldo|ce…/i
+
+- Expected:
+/BMS|cargador|batería (de respaldo|certificada)/i
+
++ Received:
+"Raspberry Pi 5, 8 GB | Enfriamiento activo y RTC con batería | SSD USB de 256 GB | Camera Module 3 Wide NoIR e iluminación IR | Placa ESP32-S3 | Lector NFC clase PN532 | Elemento seguro (ATECC608) o TPM 2.0 | Módem LTE con GNSS (SIM7600G-H) | Sensores de puerta, tamper y botón de pánico | Protección de E/S, conectores, cableado y gabinete | DC-DC automotriz con protección contra transitorios | Gabinete sellado, arnés y fusibles"
+
+ ❯ adv/adv-0014-hc2.test.ts:95:69
+     93|     expect(bomPower.candidate).toMatch(/BMS y batería/);
+     94|     const priced = [...BENCH_KIT, ...AUTOMOTIVE_ADDONS].map((i) => i.n…
+     95|     expect(priced, "alguna fila con costo debe cubrir BMS/batería").to…
+       |                                                                     ^
+     96|   });
+     97|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 > ADV-0014-78: el gabinete se cobra dos veces en la unidad para camión
+AssertionError: una sola fila debería cobrar gabinete: expected [ …(2) ] to have a length of 1 but got 2
+
+- Expected
++ Received
+
+- 1
++ 2
+
+ ❯ adv/adv-0014-hc2.test.ts:100:60
+     98|   it("ADV-0014-78: el gabinete se cobra dos veces en la unidad para ca…
+     99|     const names = [...BENCH_KIT, ...AUTOMOTIVE_ADDONS].map((i) => i.na…
+    100|     expect(names, "una sola fila debería cobrar gabinete").toHaveLengt…
+       |                                                            ^
+    101|   });
+    102|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 > ADV-0014-79: la propia estimación del sitio supera el objetivo de USD 350–700 (R11) sin decirlo
+AssertionError: expected 1443.15 to be less than or equal to 700
+ ❯ adv/adv-0014-hc2.test.ts:106:20
+    104|     const u = automotiveUnitUsd();
+    105|     console.log(`unidad camión puesta en Colombia: ${u.low.toFixed(0)}…
+    106|     expect(u.high).toBeLessThanOrEqual(700);
+       |                    ^
+    107|   });
+    108|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 > ADV-0014-80: un kit de banco 'para desarrollo, HIL y repuesto' en el MVP y tres kits para lo mismo en la Fase 2
+AssertionError: si un kit basta para los tres usos, la Fase 2 no necesita tres: expected 1 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 1
+
+ ❯ adv/adv-0014-hc2.test.ts:114:89
+    112|     expect(bench.note).toMatch(/Desarrollo, pruebas HIL y repuesto/);
+    113|     expect(f2.name).toMatch(/Tres kits de banco \(desarrollo, HIL y re…
+    114|     expect(bench.qty, "si un kit basta para los tres usos, la Fase 2 n…
+       |                                                                                         ^
+    115|   });
+    116| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  7 failed | 4 passed (11)
+   Start at  18:46:18
+   Duration  360ms (transform 68%, import 19%, tests 12%, worker 2%)
+

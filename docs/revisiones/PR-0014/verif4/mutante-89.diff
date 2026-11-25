@@ -1,0 +1,15 @@
+diff --git a/apps/investor-site/src/components/JourneyScene.tsx b/apps/investor-site/src/components/JourneyScene.tsx
+index 9570a1b..1a23103 100644
+--- a/apps/investor-site/src/components/JourneyScene.tsx
++++ b/apps/investor-site/src/components/JourneyScene.tsx
+@@ -666,8 +666,8 @@ function CameraRig({ travel }: { travel: boolean }) {
+       gates: f.gates + (shot.gates - f.gates) * k,
+     };
+     const sway = moving ? Math.sin(elapsed.current * 0.07) * 0.6 : 0;
+-    const px = moving ? pointer.current.x * 1.6 : 0;
+-    const py = moving ? pointer.current.y * 0.9 : 0;
++    const px = pointer.current.x * 1.6;
++    const py = pointer.current.y * 0.9;
+     camera.position.x += (shot.camera[0] + sway + px - camera.position.x) * k;
+     camera.position.y += (shot.camera[1] - py - camera.position.y) * k;
+     camera.position.z += (shot.camera[2] + sway - camera.position.z) * k;

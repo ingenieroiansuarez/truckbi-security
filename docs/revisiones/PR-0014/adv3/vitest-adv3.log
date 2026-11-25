@@ -1,0 +1,55 @@
+
+ RUN  v5.1.0 /home/claude/adv3-0014/apps/investor-site
+
+ ❯ tests/adv3/adv3-0014.test.ts (3 tests | 2 failed) 10ms
+   ❯ ADV-0014-94: el ajuste de measureAnchors no deja las anclas crecientes (2)
+     × dos anclas seguidas por debajo de la anterior siguen desordenadas 6ms
+   ❯ ADV-0014-95: shotAt sin tomas (1)
+     × lanza TypeError en lugar de devolver algo definido 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/adv3/adv3-0014.test.ts > ADV-0014-94: el ajuste de measureAnchors no deja las anclas crecientes > dos anclas seguidas por debajo de la anterior siguen desordenadas
+AssertionError: el comentario de measureAnchors promete anclas crecientes: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/adv3/adv3-0014.test.ts:16:85
+     14|     expect(out).toEqual([0, 500, 501, 101, 900]);
+     15|     const increasing = out.every((v, i) => i === 0 || v > out[i - 1]!);
+     16|     expect(increasing, "el comentario de measureAnchors promete anclas…
+       |                                                                                     ^
+     17|   });
+     18|   it("con esas anclas, chapterProgress salta de toma hacia atrás al av…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/adv3/adv3-0014.test.ts > ADV-0014-95: shotAt sin tomas > lanza TypeError en lugar de devolver algo definido
+AssertionError: expected [Function] to not throw an error but 'TypeError: Cannot read properties of …' was thrown
+
+- Expected:
+undefined
+
++ Received:
+"TypeError: Cannot read properties of undefined (reading 'id')"
+
+ ❯ tests/adv3/adv3-0014.test.ts:27:40
+     25| describe("ADV-0014-95: shotAt sin tomas", () => {
+     26|   it("lanza TypeError en lugar de devolver algo definido", () => {
+     27|     expect(() => shotAt([], 0, 0)).not.toThrow();
+       |                                        ^
+     28|   });
+     29| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  19:00:28
+   Duration  287ms (transform 63%, tests 16%, import 16%, worker 5%)
+

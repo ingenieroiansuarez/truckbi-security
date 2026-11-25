@@ -1,0 +1,23 @@
+
+> @truckbi-guardian/investor-site@0.1.0 build /home/claude/verif3-0014/apps/investor-site
+> astro build
+
+18:46:04 [types] Generated 66ms
+18:46:04 [build] output: "static"
+18:46:04 [build] mode: "static"
+18:46:04 [build] directory: /home/claude/verif3-0014/apps/investor-site/dist/
+18:46:04 [build] Collecting build info...
+18:46:04 [build] ✓ Completed in 113ms.
+18:46:04 [build] Building static entrypoints...
+18:46:04 [vite] ✓ built in 299ms
+18:46:05 [vite] ✓ built in 529ms
+18:46:05 [build] Rearranging server assets...
+
+ generating static routes 
+18:46:05   ├─ /index.html (+42ms) 
+18:46:05 ✓ Completed in 79ms.
+
+18:46:05 [build] ✓ Completed in 952ms.
+18:46:05 [build] 1 page(s) built in 1.07s
+18:46:05 [build] Complete!
+EXIT 0

@@ -28,3 +28,7 @@ Orden de lectura para alguien nuevo (persona o agente):
 | `handoff/` | Procedencia y correcciones al handoff original |
 | `sprints/` | Informes de cierre de sprint (desde el Sprint 0) |
 | `trazabilidad/` | Matriz requisito → tests (desde el Sprint 1) |
+
+## Material para inversionistas
+
+El sitio informativo para inversionistas vive en [`apps/investor-site/`](../apps/investor-site/README.md). Su contenido sale de esta documentación (roadmap, arquitectura, hardware) y su modelo de costos declara sus supuestos en ese README. Si cambia el roadmap, la BOM o el avance de un sprint, se actualiza también `apps/investor-site/src/data/content.ts`.

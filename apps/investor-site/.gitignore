@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.astro/
+coverage/
+test-results/
+playwright-report/
+.vercel/
+.stryker-tmp/
+reports/
+.hallmark/
+.design/antes/
+.design/despues/
+.design/refs/

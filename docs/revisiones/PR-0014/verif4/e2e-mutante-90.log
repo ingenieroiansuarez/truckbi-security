@@ -1,0 +1,48 @@
+
+Running 2 tests using 2 workers
+
+  ✘  1 [movil] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (2.0m)
+  ✘  2 [escritorio] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (2.0m)
+
+
+  1) [escritorio] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: page.waitForTimeout: Test timeout of 120000ms exceeded.
+
+      132 |   for (const id of ["que-es", "diferencia", "construccion", "presupuesto-hardware", "costos", "roadmap", "avance"]) {
+      133 |     await goTo(page, id);
+    > 134 |     await page.waitForTimeout(2500);
+          |                ^
+      135 |     for (const part of ["h2", ".lede"]) {
+      136 |       const sel = `#${id} .section-head ${part}`;
+      137 |       const el = page.locator(sel).first();
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:134:16
+
+    Error Context: test-results/author-journey-ADV-0014-90-72bb3-o-más-con-lo-que-hay-detrás-escritorio/error-context.md
+
+  2) [movil] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: locator.boundingBox: Test timeout of 120000ms exceeded.
+    Call log:
+      - waiting for locator('#roadmap .section-head .lede').first()
+        - locator resolved to visible <p class="lede" data-astro-cid-lcdefpme="">Tres MVP en secuencia y, solo si el piloto lo jus…</p>
+
+
+      141 |       const tag = await page.addStyleTag({ content: `${sel}{color:transparent !important; text-shadow:none !important}` });
+      142 |       await page.waitForTimeout(200);
+    > 143 |       const box = await el.boundingBox();
+          |                            ^
+      144 |       const vh = page.viewportSize()!.height;
+      145 |       if (!box || box.y > vh || box.y + box.height < 0) {
+      146 |         await tag.evaluate((t) => (t as HTMLElement).remove());
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:143:28
+
+    Error Context: test-results/author-journey-ADV-0014-90-72bb3-o-más-con-lo-que-hay-detrás-movil/error-context.md
+
+  2 failed
+    [escritorio] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+    [movil] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 

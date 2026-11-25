@@ -1,0 +1,38 @@
+
+Running 1 test using 1 worker
+
+{"supports":true,"h2":"none","lede":"none","panel":"none","arch":"none"}
+  ✘  1 [escritorio] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: las animaciones atadas al scroll no llegan al navegador › sin movimiento reducido, titulares, paneles y el capítulo de arquitectura tienen su animación (3.2s)
+
+
+  1) [escritorio] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: las animaciones atadas al scroll no llegan al navegador › sin movimiento reducido, titulares, paneles y el capítulo de arquitectura tienen su animación 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 4
+    + Received  + 4
+
+      Object {
+    -   "arch": "arch-on",
+    -   "h2": "head-wipe",
+    -   "lede": "lede-in",
+    -   "panel": "panel-in",
+    +   "arch": "none",
+    +   "h2": "none",
+    +   "lede": "none",
+    +   "panel": "none",
+        "supports": true,
+      }
+
+      58 |     expect(r.supports).toBe(true);
+      59 |     // DESIGN.md (Motion): "titulares con barrido, ledes y paneles que entran. La arquitectura es un capítulo fijado".
+    > 60 |     expect(r).toEqual({ supports: true, h2: "head-wipe", lede: "lede-in", panel: "panel-in", arch: "arch-on" });
+         |               ^
+      61 |   });
+      62 | });
+      63 |
+
+    Error Context: test-results/adv3-0014-ADV-0014-88-las--7a26d-tectura-tienen-su-animación-escritorio/error-context.md
+
+  1 failed
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: las animaciones atadas al scroll no llegan al navegador › sin movimiento reducido, titulares, paneles y el capítulo de arquitectura tienen su animación 

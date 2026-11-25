@@ -204,7 +204,7 @@ jobs:
     # G19 mide throughput: en el runner propio los jobs comparten la máquina, así que
     # espera a que terminen los demás para medir sin contención (ADR-0015). Corre
     # aunque alguno falle; solo se omite si el run se cancela.
-    needs: [static, unit, integration, scenarios, security, mutation, faults, tools]
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site]
     if: ${{ !cancelled() }}
     timeout-minutes: 15
     steps:
@@ -231,3 +231,30 @@ jobs:
       - name: Instalar bats 1.13.0 desde lockfile con integridad (sin root, T26)
         run: npm ci --prefix tools/ci/bats --ignore-scripts
       - run: tools/ci/bats/node_modules/.bin/bats tests/tools
+
+  investor-site:
+    name: Sitio de inversionistas (tipos, unitarios 100 %, G08 Stryker, build y E2E)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/investor-site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: pnpm fijado por packageManager (corepack, sin acciones de terceros)
+        run: corepack enable --install-directory "$RUNNER_TEMP/bin" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Node 22.23.4 o superior (lo exige Astro 7)
+        run: node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); if (a<22||(a===22&&(b<23||(b===23&&c<4)))) { console.error("Node "+process.version+" es menor que 22.23.4"); process.exit(1); }'
+      - run: pnpm install --frozen-lockfile
+      - name: Tipos (astro check)
+        run: pnpm check
+      - name: Unitarios con cobertura 100 % sobre src/lib y src/data
+        run: pnpm test
+      - name: G08 mutación con Stryker (umbral 80 %)
+        run: pnpm mutation
+      - name: Chromium de Playwright, sin root
+        run: pnpm exec playwright install chromium
+      - name: E2E contra el build real, escritorio y móvil, con axe y la CSP de vercel.json
+        run: pnpm e2e

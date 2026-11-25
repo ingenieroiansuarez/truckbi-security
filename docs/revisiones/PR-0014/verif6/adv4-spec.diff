@@ -1,0 +1,40 @@
+0a1,3
+> // Tests del adversario 4 de PR-0014 (docs/revisiones/PR-0014/adv4/e2e/adv4-0014.spec.ts), adoptados por el autor.
+> // Cambios respecto del original: el puerto del servidor con cabeceras (4352 -> 4322) y los títulos, que ahora llevan
+> // el id del hallazgo que cubren (el adversario numeró sus tests de otra forma). Las aserciones no cambian.
+4c7
+< const HEADERS = "http://localhost:4352";
+---
+> const HEADERS = "http://localhost:4322";
+7,8c10,13
+< async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
+<   return page.evaluate(async ([x, y]) => {
+---
+> // Tipo de la captura sin depender de @types/node (el sitio no lo instala); el cuerpo y las aserciones son los del adversario.
+> type Shot = Awaited<ReturnType<Page["screenshot"]>>;
+> async function changed(page: Page, a: Shot, b: Shot): Promise<number> {
+>   return page.evaluate(async ([x, y]: [string, string]) => {
+21c26
+<   }, [`data:image/png;base64,${a.toString("base64")}`, `data:image/png;base64,${b.toString("base64")}`]);
+---
+>   }, [`data:image/png;base64,${a.toString("base64")}`, `data:image/png;base64,${b.toString("base64")}`] as [string, string]);
+53c58
+<   test("ADV-0014-97a: con movimiento reducido las cifras nunca cambian de texto", async ({ page }) => {
+---
+>   test("ADV-0014-105a: con movimiento reducido las cifras nunca cambian de texto", async ({ page }) => {
+61c66
+< test("ADV-0014-97b: con la pausa pulsada antes de bajar, las cifras nunca cambian de texto", async ({ page }) => {
+---
+> test("ADV-0014-105b: con la pausa pulsada antes de bajar, las cifras nunca cambian de texto", async ({ page }) => {
+69c74
+< test("ADV-0014-97c (control): sin reducción, las cifras sí cuentan", async ({ page }) => {
+---
+> test("ADV-0014-105c (control): sin reducción, las cifras sí cuentan", async ({ page }) => {
+76c81
+< test("ADV-0014-98: la cuenta de la cifra no mueve el contenido de abajo (CLS)", async ({ page }) => {
+---
+> test("control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS)", async ({ page }) => {
+161c166
+< test("ADV-0014-102: las páginas de documentos sirven sin violar la CSP real", async ({ page }) => {
+---
+> test("control del adversario 4: las páginas de documentos sirven sin violar la CSP real", async ({ page }) => {
