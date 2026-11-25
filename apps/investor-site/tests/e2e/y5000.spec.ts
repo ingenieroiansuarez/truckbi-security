@@ -35,25 +35,46 @@ for (const width of [280, 360, 412, 480, 768, 1080, 1120, 1280, 1440]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 } });
     const page = await ctx.newPage();
     await page.route(/Assembly3D[^/]*\.js$/, async (route) => {
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, 4000));
       await route.continue();
     });
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.evaluate(() => document.fonts.ready);
     const slot = page.locator(".asm-slot");
-    const before = await slot.evaluate((el) => el.getBoundingClientRect().height);
+    // El "antes" se mide con la isla todavía sin cargar: si ya hay lienzo, el test no probaría nada (V7-02).
+    const before = await slot.evaluate((el) => ({ h: el.getBoundingClientRect().height, canvases: el.querySelectorAll("canvas").length }));
+    expect(before.canvases, "la isla ya había cargado al medir el antes").toBe(0);
     // Mientras carga se ve la lista de capas del servidor.
     await expect(slot.locator(".asm-list li")).toHaveCount(8);
     await expect(slot.locator(".asm-stage canvas, .asm-stage .asm-fallback").first()).toBeAttached();
-    await expect(slot.locator("canvas, .asm-stage > [data-webgl]").first()).toBeAttached({ timeout: 20_000 }).catch(() => undefined);
     await expect.poll(async () => slot.locator("canvas").count(), { timeout: 20_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(300);
     const after = await slot.evaluate((el) => {
       const asm = el.querySelector(".asm")!.getBoundingClientRect().height;
       return { slot: el.getBoundingClientRect().height, asm };
     });
-    expect(Math.abs(after.slot - before), "salto al hidratar").toBeLessThanOrEqual(1);
+    expect(Math.abs(after.slot - before.h), "salto al hidratar").toBeLessThanOrEqual(1);
     expect(Math.abs(after.slot - after.asm), "hueco bajo el gabinete").toBeLessThanOrEqual(1);
+    await ctx.close();
+  });
+}
+
+// ADV-0014-115 (V7-01): la barra y la portada usan el mismo alto, así que la portada llena justo la pantalla
+// y no asoma el capítulo siguiente.
+for (const vp of [{ width: 1280, height: 800 }, { width: 412, height: 860 }, { width: 1440, height: 900 }]) {
+  test(`a ${vp.width}×${vp.height} la portada termina en el borde de la pantalla y main empieza bajo la barra`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: vp });
+    const page = await ctx.newPage();
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    const m = await page.evaluate(() => ({
+      bar: document.querySelector(".topbar")!.getBoundingClientRect().height,
+      main: document.querySelector("main")!.getBoundingClientRect().top + scrollY,
+      heroEnd: document.querySelector(".hero")!.getBoundingClientRect().bottom + scrollY,
+      vh: innerHeight,
+    }));
+    expect(Math.abs(m.main - m.bar), "main empieza bajo la barra").toBeLessThanOrEqual(1);
+    expect(Math.abs(m.heroEnd - m.vh), "la portada termina en el borde de la pantalla").toBeLessThanOrEqual(1);
     await ctx.close();
   });
 }
