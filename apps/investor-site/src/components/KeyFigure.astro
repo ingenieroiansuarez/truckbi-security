@@ -1,0 +1,31 @@
+---
+/**
+ * La cifra que abre un capítulo. El HTML trae la cifra final (sin JavaScript, con movimiento reducido o para un
+ * lector de pantalla se lee esa); el script de la página la hace contar desde cero al entrar en pantalla.
+ */
+import { highlightFor } from "../data/highlights";
+
+interface Props {
+  section: string;
+}
+
+const h = highlightFor(Astro.props.section);
+const spoken = h.to ? `${h.from} a ${h.to} ${h.label}` : `${h.from} ${h.label}`;
+---
+
+<p class="key" data-testid={`key-${h.section}`}>
+  <span class="sr-only">{spoken}</span>
+  <span class="key-v" aria-hidden="true">
+    <span data-count>{h.from}</span>{h.to && <><span class="key-to"> a </span><span data-count>{h.to}</span></>}
+  </span>
+  <span class="key-l" aria-hidden="true">{h.label}</span>
+</p>
+
+<style>
+  /* Cifra que abre cada capítulo. */
+  .key { display: grid; gap: .2rem; margin: .9rem 0 .6rem; }
+  .key-v { font-stretch: 125%; font-weight: 800; font-size: clamp(var(--step-4), 7vw, 4.6rem); line-height: .95; letter-spacing: -0.03em; color: var(--marking); font-variant-numeric: tabular-nums; }
+  .key-to { color: var(--fog-dim); font-weight: 500; font-size: .5em; letter-spacing: 0; }
+  .key-l { color: var(--fog); font-size: var(--step-1); max-width: 40ch; }
+
+</style>

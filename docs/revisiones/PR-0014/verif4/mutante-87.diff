@@ -1,0 +1,22 @@
+diff --git a/apps/investor-site/src/components/JourneyScene.tsx b/apps/investor-site/src/components/JourneyScene.tsx
+index 9570a1b..98f5b56 100644
+--- a/apps/investor-site/src/components/JourneyScene.tsx
++++ b/apps/investor-site/src/components/JourneyScene.tsx
+@@ -730,7 +730,7 @@ function AdaptiveQuality() {
+   const dpr = useRef(Math.min(window.devicePixelRatio, 1.5));
+   const acc = useRef({ t: 0, n: 0 });
+   useFrame((_, delta) => {
+-    if (delta > 0.1) return;
++
+     const a = acc.current;
+     a.t += delta;
+     a.n += 1;
+@@ -765,7 +765,7 @@ function SceneContent({ travel }: { travel: boolean }) {
+       <Gates />
+       <Dust />
+       <CameraRig travel={travel} />
+-      {moving && <AdaptiveQuality />}
++      <AdaptiveQuality />
+     </>
+   );
+ }

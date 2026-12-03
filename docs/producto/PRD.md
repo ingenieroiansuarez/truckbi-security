@@ -19,6 +19,7 @@ Conductor, despachador de flota, operador de seguridad, administrador de flota, 
 - Pánico discreto; autenticación simulada NFC + PIN con anti-replay y almacenamiento seguro; nunca confianza solo en el UID.
 - Sincronización con nube mock y luego adaptador TruckBI; ingesta idempotente y separación de tenants.
 - Diagnóstico del dispositivo, versión de configuración, línea de tiempo de incidentes, consola de simulación.
+- Dos apps Android (Sprint 7B, F1-16): la del operador, que cierra y confirma incidentes con acciones firmadas, y la del conductor, que no tiene forma de cerrar un incidente. El canal de la app del conductor hacia el edge y su stack quedan pendientes de ADR (ADV-0014-74 y -75).
 
 ## Requisitos no funcionales (provisionales, se verifican por test)
 
@@ -33,4 +34,4 @@ Conductor, despachador de flota, operador de seguridad, administrador de flota, 
 
 ## Aceptación del MVP
 
-Los criterios F1-01 a F1-15 de [MVP_Y_FASES.md](MVP_Y_FASES.md). Ninguna afirmación de desempeño en campo sin datos de campo.
+Los criterios F1-01 a F1-16 de [MVP_Y_FASES.md](MVP_Y_FASES.md). Ninguna afirmación de desempeño en campo sin datos de campo.

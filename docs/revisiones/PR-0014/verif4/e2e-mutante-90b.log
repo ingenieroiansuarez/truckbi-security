@@ -1,0 +1,44 @@
+
+Running 2 tests using 1 worker
+
+  ✘  1 [escritorio] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (2.0m)
+  ✘  2 [movil] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás (2.0m)
+
+
+  1) [escritorio] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: page.evaluate: Test timeout of 120000ms exceeded.
+
+      150 |       const png = (await page.screenshot({ clip })).toString("base64");
+      151 |       await tag.evaluate((t) => (t as HTMLElement).remove());
+    > 152 |       const ratio = await page.evaluate(
+          |                                ^
+      153 |         async ({ png, color }) => {
+      154 |           const img = new Image();
+      155 |           img.src = "data:image/png;base64," + png;
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:152:32
+
+    Error Context: test-results/author-journey-ADV-0014-90-72bb3-o-más-con-lo-que-hay-detrás-escritorio/error-context.md
+
+  2) [movil] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+
+    Test timeout of 120000ms exceeded.
+
+    Error: elementHandle.evaluate: Target page, context or browser has been closed
+
+      149 |       const clip = { x: box.x, y: Math.max(0, box.y), width: box.width, height: Math.min(box.height, vh - Math.max(0, box.y)) };
+      150 |       const png = (await page.screenshot({ clip })).toString("base64");
+    > 151 |       await tag.evaluate((t) => (t as HTMLElement).remove());
+          |                 ^
+      152 |       const ratio = await page.evaluate(
+      153 |         async ({ png, color }) => {
+      154 |           const img = new Image();
+        at /home/claude/wt-verif4/apps/investor-site/v4/author/journey.spec.ts:151:17
+
+    Error Context: test-results/author-journey-ADV-0014-90-72bb3-o-más-con-lo-que-hay-detrás-movil/error-context.md
+
+  2 failed
+    [escritorio] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 
+    [movil] › v4/author/journey.spec.ts:126:1 › ADV-0014-90: el texto de cada capítulo tiene contraste de 4,5:1 o más con lo que hay detrás 

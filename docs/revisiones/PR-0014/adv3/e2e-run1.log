@@ -1,0 +1,202 @@
+
+Running 12 tests using 1 worker
+
+antes {"buffer":1280,"css":1280,"dpr":1,"ratio":1}
+después {"buffer":640,"css":1280,"dpr":1,"ratio":0.5}
+  ✘   1 [escritorio] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre (57.7s)
+{"node":1,"none":1,"noneVisible":true,"y":4607}
+axe violaciones [] incompletos [ 'color-contrast:30' ]
+  ✓   2 [escritorio] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: el capítulo fijado de arquitectura llega casi invisible › al entrar por el menú, el texto de la arquitectura tiene 12 % de opacidad (5.5s)
+  ✓   3 [escritorio] › tests/adv3/adv3-0014.spec.ts:63:1 › ADV-0014-89: el viaje cubre todas las tomas del guion, incluidas arquitectura y costos (10.1s)
+{"drawsAfterPointer":0,"drawsAfterScroll":91}
+  ✘   4 [escritorio] › tests/adv3/adv3-0014.spec.ts:74:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada (8.0s)
+incompletos color-contrast: 371 [ 'imgNode', 'elmPartiallyObscured', 'bgOverlap', 'pseudoContent' ]
+  ✘   5 [escritorio] › tests/adv3/adv3-0014.spec.ts:104:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto (8.6s)
+  ✘   6 [escritorio] › tests/adv3/adv3-0014.spec.ts:118:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija (4.1s)
+antes {"buffer":618,"css":412,"dpr":2.625,"ratio":1.5}
+después {"buffer":206,"css":412,"dpr":2.625,"ratio":0.5}
+  ✘   7 [movil] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre (50.8s)
+  ✘   8 [movil] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: el capítulo fijado de arquitectura llega casi invisible › al entrar por el menú, el texto de la arquitectura tiene 12 % de opacidad (0ms)
+  ✓   9 [movil] › tests/adv3/adv3-0014.spec.ts:63:1 › ADV-0014-89: el viaje cubre todas las tomas del guion, incluidas arquitectura y costos (7.3s)
+{"drawsAfterPointer":0,"drawsAfterScroll":56}
+  ✘  10 [movil] › tests/adv3/adv3-0014.spec.ts:74:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada (8.3s)
+incompletos color-contrast: 151 [ 'elmPartiallyObscured', 'bgOverlap', 'imgNode', 'pseudoContent' ]
+  ✘  11 [movil] › tests/adv3/adv3-0014.spec.ts:104:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto (7.7s)
+  ✘  12 [movil] › tests/adv3/adv3-0014.spec.ts:118:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija (4.0s)
+
+
+  1) [escritorio] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+
+    Error: la escena quedó por debajo de la resolución inicial
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 0.99
+    Received:    0.5
+
+      38 |     const after = await canvasScale(page);
+      39 |     console.log("después", JSON.stringify(after));
+    > 40 |     expect(after.ratio, "la escena quedó por debajo de la resolución inicial").toBeGreaterThanOrEqual(before.ratio * 0.99);
+         |                                                                                ^
+      41 |   });
+      42 | });
+      43 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:40:80
+
+    Error Context: test-results/adv3-0014-ADV-0014-87-Adap-9a38f-n-de-la-escena-para-siempre-escritorio/error-context.md
+
+  2) [escritorio] › tests/adv3/adv3-0014.spec.ts:74:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada 
+
+    Error: el puntero debería producir al menos un cuadro para que el test discrimine
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+       97 |     console.log(JSON.stringify({ drawsAfterPointer, drawsAfterScroll }));
+       98 |     // Si el puntero no provoca ningún cuadro, las dos capturas del test de ADV-72 son iguales con o sin el arreglo.
+    >  99 |     expect(drawsAfterPointer, "el puntero debería producir al menos un cuadro para que el test discrimine").toBeGreaterThan(0);
+          |                                                                                                             ^
+      100 |   });
+      101 | });
+      102 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:99:109
+
+    Error Context: test-results/adv3-0014-ADV-0014-90-el-t-f58a3--de-capturas-no-prueba-nada-escritorio/error-context.md
+
+  3) [escritorio] › tests/adv3/adv3-0014.spec.ts:104:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+
+    Error: nodos cuyo contraste axe no verificó
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 371
+
+      111 |     const reasons = [...new Set((inc?.nodes ?? []).flatMap((n) => n.any.map((a) => (a.data as any)?.messageKey ?? a.message)))];
+      112 |     console.log("incompletos color-contrast:", inc?.nodes.length ?? 0, reasons.slice(0, 6));
+    > 113 |     expect(inc?.nodes.length ?? 0, "nodos cuyo contraste axe no verificó").toBe(0);
+          |                                                                            ^
+      114 |   });
+      115 | });
+      116 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:113:76
+
+    Error Context: test-results/adv3-0014-ADV-0014-91-cont-26ff4-nzo-lo-deja-como-incompleto-escritorio/error-context.md
+
+  4) [escritorio] › tests/adv3/adv3-0014.spec.ts:118:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+
+    Error: control de pausa a la vista mientras la escena sigue animada
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      125 |       return b.bottom > 0 && b.top < window.innerHeight;
+      126 |     });
+    > 127 |     expect(visible, "control de pausa a la vista mientras la escena sigue animada").toBe(true);
+          |                                                                                     ^
+      128 |   });
+      129 | });
+      130 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:127:85
+
+    Error Context: test-results/adv3-0014-ADV-0014-92-la-p-cce49--para-pausar-la-escena-fija-escritorio/error-context.md
+
+  5) [movil] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+
+    Error: la escena quedó por debajo de la resolución inicial
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 1.4849999999999999
+    Received:    0.5
+
+      38 |     const after = await canvasScale(page);
+      39 |     console.log("después", JSON.stringify(after));
+    > 40 |     expect(after.ratio, "la escena quedó por debajo de la resolución inicial").toBeGreaterThanOrEqual(before.ratio * 0.99);
+         |                                                                                ^
+      41 |   });
+      42 | });
+      43 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:40:80
+
+    Error Context: test-results/adv3-0014-ADV-0014-87-Adap-9a38f-n-de-la-escena-para-siempre-movil/error-context.md
+
+  6) [movil] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: el capítulo fijado de arquitectura llega casi invisible › al entrar por el menú, el texto de la arquitectura tiene 12 % de opacidad 
+
+    Test not found in the worker process. Make sure test title does not change.
+
+  7) [movil] › tests/adv3/adv3-0014.spec.ts:74:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada 
+
+    Error: el puntero debería producir al menos un cuadro para que el test discrimine
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+      104 |     console.log(JSON.stringify({ drawsAfterPointer, drawsAfterScroll }));
+      105 |     // Si el puntero no provoca ningún cuadro, las dos capturas del test de ADV-72 son iguales con o sin el arreglo.
+    > 106 |     expect(drawsAfterPointer, "el puntero debería producir al menos un cuadro para que el test discrimine").toBeGreaterThan(0);
+          |                                                                                                             ^
+      107 |   });
+      108 | });
+      109 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:106:109
+
+    Error Context: test-results/adv3-0014-ADV-0014-90-el-t-f58a3--de-capturas-no-prueba-nada-movil/error-context.md
+
+  8) [movil] › tests/adv3/adv3-0014.spec.ts:104:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+
+    Error: nodos cuyo contraste axe no verificó
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 0
+    Received: 151
+
+      118 |     const reasons = [...new Set((inc?.nodes ?? []).flatMap((n) => n.any.map((a) => (a.data as any)?.messageKey ?? a.message)))];
+      119 |     console.log("incompletos color-contrast:", inc?.nodes.length ?? 0, reasons.slice(0, 6));
+    > 120 |     expect(inc?.nodes.length ?? 0, "nodos cuyo contraste axe no verificó").toBe(0);
+          |                                                                            ^
+      121 |   });
+      122 | });
+      123 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:120:76
+
+    Error Context: test-results/adv3-0014-ADV-0014-91-cont-26ff4-nzo-lo-deja-como-incompleto-movil/error-context.md
+
+  9) [movil] › tests/adv3/adv3-0014.spec.ts:118:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+
+    Error: control de pausa a la vista mientras la escena sigue animada
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      132 |       return b.bottom > 0 && b.top < window.innerHeight;
+      133 |     });
+    > 134 |     expect(visible, "control de pausa a la vista mientras la escena sigue animada").toBe(true);
+          |                                                                                     ^
+      135 |   });
+      136 | });
+      137 |
+        at /home/claude/adv3-0014/apps/investor-site/tests/adv3/adv3-0014.spec.ts:134:85
+
+    Error Context: test-results/adv3-0014-ADV-0014-92-la-p-cce49--para-pausar-la-escena-fija-movil/error-context.md
+
+  9 failed
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:74:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada 
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:104:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+    [escritorio] › tests/adv3/adv3-0014.spec.ts:118:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+    [movil] › tests/adv3/adv3-0014.spec.ts:25:3 › ADV-0014-87: AdaptiveQuality mide fps en modo demand › con movimiento reducido, hacer scroll despacio baja la resolución de la escena para siempre 
+    [movil] › tests/adv3/adv3-0014.spec.ts:46:3 › ADV-0014-88: el capítulo fijado de arquitectura llega casi invisible › al entrar por el menú, el texto de la arquitectura tiene 12 % de opacidad 
+    [movil] › tests/adv3/adv3-0014.spec.ts:74:3 › ADV-0014-90: el test de ADV-0014-72 pasa aunque el parallax del puntero esté activo › en modo demand, mover el puntero no dibuja ningún cuadro: la comparación de capturas no prueba nada 
+    [movil] › tests/adv3/adv3-0014.spec.ts:104:3 › ADV-0014-91: contraste del texto sobre la escena › axe no puede evaluar el contraste del texto que está sobre el lienzo: lo deja como incompleto 
+    [movil] › tests/adv3/adv3-0014.spec.ts:118:3 › ADV-0014-92: la pausa solo está en la portada › después de bajar a cualquier capítulo no queda a la vista ningún control para pausar la escena fija 
+  3 passed (3.0m)

@@ -1,0 +1,178 @@
+
+Running 28 tests using 2 workers
+
+  ✓   2 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:53:7 › movimiento reducido › ADV-0014-97a: con movimiento reducido las cifras nunca cambian de texto (5.8s)
+  ✓   1 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:61:5 › ADV-0014-97b: con la pausa pulsada antes de bajar, las cifras nunca cambian de texto (6.3s)
+  ✓   3 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:69:5 › ADV-0014-97c (control): sin reducción, las cifras sí cuentan (18.3s)
+  ✓   4 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:76:5 › ADV-0014-98: la cuenta de la cifra no mueve el contenido de abajo (CLS) (22.6s)
+  ✘   5 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:101:5 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira (9.3s)
+  ✘   7 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:132:5 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió (4.3s)
+  ✓   6 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:119:5 › ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira (10.6s)
+  ✓   8 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/resumen-ejecutivo (623ms)
+  ✓  10 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/roadmap (688ms)
+  ✓   9 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/presupuesto (1.2s)
+  ✓  11 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/arquitectura-y-seguridad (698ms)
+  ✘  12 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:153:5 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier (254ms)
+  -  14 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:170:5 › ADV-0014-103: en móvil la marca 'Hoy' no se superpone con el texto del MVP
+  ✓  13 [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:160:5 › ADV-0014-102: las páginas de documentos sirven sin violar la CSP real (1.2s)
+  ✓  15 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:53:7 › movimiento reducido › ADV-0014-97a: con movimiento reducido las cifras nunca cambian de texto (5.5s)
+  ✓  16 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:61:5 › ADV-0014-97b: con la pausa pulsada antes de bajar, las cifras nunca cambian de texto (5.9s)
+  ✓  17 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:69:5 › ADV-0014-97c (control): sin reducción, las cifras sí cuentan (18.0s)
+  ✓  18 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:76:5 › ADV-0014-98: la cuenta de la cifra no mueve el contenido de abajo (CLS) (19.2s)
+  ✘  19 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:101:5 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira (9.3s)
+  ✓  20 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:119:5 › ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira (11.7s)
+  ✓  22 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/resumen-ejecutivo (719ms)
+  ✓  23 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/presupuesto (1.2s)
+  ✘  21 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:132:5 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió (6.1s)
+  ✓  24 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/roadmap (751ms)
+  ✘  26 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:153:5 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier (475ms)
+  ✓  25 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:146:7 › ADV-0014-101: axe WCAG 2.2 AA en /documentos/arquitectura-y-seguridad (794ms)
+  ✓  28 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:160:5 › ADV-0014-102: las páginas de documentos sirven sin violar la CSP real (1.4s)
+  ✘  27 [movil] › ../../adv4/e2e/adv4-0014.spec.ts:170:5 › ADV-0014-103: en móvil la marca 'Hoy' no se superpone con el texto del MVP (3.6s)
+
+
+  1) [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:101:5 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+
+    Error: el gabinete siguió girando con la animación de la página en pausa
+
+    expect(received).toBeLessThan(expected)
+
+    Expected: < 1000
+    Received:   8662
+
+      114 |   await page.waitForTimeout(1500);
+      115 |   const b = await canvas.screenshot();
+    > 116 |   expect(await changed(page, a, b), "el gabinete siguió girando con la animación de la página en pausa").toBeLessThan(1000);
+          |                                                                                                          ^
+      117 | });
+      118 |
+      119 | test("ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira", async ({ page }) => {
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:116:106
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-99-con--fba6d-nete-3D-el-gabinete-no-gira-escritorio/error-context.md
+
+  2) [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:132:5 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió 
+
+    Error: expect(received).not.toMatch(expected)
+
+    Expected pattern: not /Dos evidencias/i
+    Received string:      "Dos evidencias independientes, sin conductor, escalan a alerta. La pérdida de señal sola no cuenta."
+
+      140 |   // ADR-0016 §3: "corte de energía desatendido (R-005) no necesita una segunda evidencia". El paso 1 dice que la señal
+      141 |   // "no cuenta como evidencia". Una lección que pide dos evidencias contradice ambos.
+    > 142 |   expect(lesson).not.toMatch(/Dos evidencias/i);
+          |                      ^
+      143 | });
+      144 |
+      145 | for (const slug of ["resumen-ejecutivo", "presupuesto", "roadmap", "arquitectura-y-seguridad"]) {
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:142:22
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-100-la--92feb-de-con-la-regla-que-decidió-escritorio/error-context.md
+
+  3) [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:153:5 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+      153 | test("ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier", async ({ page }) => {
+      154 |   await page.goto("/documentos/dossier-completo");
+    > 155 |   expect(await page.locator("main").count()).toBeGreaterThan(0);
+          |                                              ^
+      156 |   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+      157 |   expect(results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length}`)).toEqual([]);
+      158 | });
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:155:46
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-101b-do-0a7fe-ingún-impacto-en-el-dossier-escritorio/error-context.md
+
+  4) [movil] › ../../adv4/e2e/adv4-0014.spec.ts:101:5 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+
+    Error: el gabinete siguió girando con la animación de la página en pausa
+
+    expect(received).toBeLessThan(expected)
+
+    Expected: < 1000
+    Received:   21608
+
+      114 |   await page.waitForTimeout(1500);
+      115 |   const b = await canvas.screenshot();
+    > 116 |   expect(await changed(page, a, b), "el gabinete siguió girando con la animación de la página en pausa").toBeLessThan(1000);
+          |                                                                                                          ^
+      117 | });
+      118 |
+      119 | test("ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira", async ({ page }) => {
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:116:106
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-99-con--fba6d-nete-3D-el-gabinete-no-gira-movil/error-context.md
+
+  5) [movil] › ../../adv4/e2e/adv4-0014.spec.ts:132:5 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió 
+
+    Error: expect(received).not.toMatch(expected)
+
+    Expected pattern: not /Dos evidencias/i
+    Received string:      "Dos evidencias independientes, sin conductor, escalan a alerta. La pérdida de señal sola no cuenta."
+
+      140 |   // ADR-0016 §3: "corte de energía desatendido (R-005) no necesita una segunda evidencia". El paso 1 dice que la señal
+      141 |   // "no cuenta como evidencia". Una lección que pide dos evidencias contradice ambos.
+    > 142 |   expect(lesson).not.toMatch(/Dos evidencias/i);
+          |                      ^
+      143 | });
+      144 |
+      145 | for (const slug of ["resumen-ejecutivo", "presupuesto", "roadmap", "arquitectura-y-seguridad"]) {
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:142:22
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-100-la--92feb-de-con-la-regla-que-decidió-movil/error-context.md
+
+  6) [movil] › ../../adv4/e2e/adv4-0014.spec.ts:153:5 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier 
+
+    Error: expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+      153 | test("ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier", async ({ page }) => {
+      154 |   await page.goto("/documentos/dossier-completo");
+    > 155 |   expect(await page.locator("main").count()).toBeGreaterThan(0);
+          |                                              ^
+      156 |   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+      157 |   expect(results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length}`)).toEqual([]);
+      158 | });
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:155:46
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-101b-do-0a7fe-ingún-impacto-en-el-dossier-movil/error-context.md
+
+  7) [movil] › ../../adv4/e2e/adv4-0014.spec.ts:170:5 › ADV-0014-103: en móvil la marca 'Hoy' no se superpone con el texto del MVP 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "STRONG:MVP 1",
+    +   "SPAN:Software, interfaces y apps",
+    + ]
+
+      184 |   });
+      185 |   await li.screenshot({ path: "/home/claude/wt-adv4/adv4/hoy-movil.png" });
+    > 186 |   expect(overlap).toEqual([]);
+          |                   ^
+      187 | });
+      188 |
+        at /home/claude/wt-adv4/adv4/e2e/adv4-0014.spec.ts:186:19
+
+    Error Context: ../../test-results/adv4-0014-ADV-0014-103-en--c2a80-erpone-con-el-texto-del-MVP-movil/error-context.md
+
+  7 failed
+    [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:101:5 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+    [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:132:5 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió 
+    [escritorio] › ../../adv4/e2e/adv4-0014.spec.ts:153:5 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier 
+    [movil] › ../../adv4/e2e/adv4-0014.spec.ts:101:5 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+    [movil] › ../../adv4/e2e/adv4-0014.spec.ts:132:5 › ADV-0014-100: la lección del caso 'Corte de energía sin conductor' coincide con la regla que decidió 
+    [movil] › ../../adv4/e2e/adv4-0014.spec.ts:153:5 › ADV-0014-101b: /documentos/* tiene landmark main y no tiene violaciones de ningún impacto en el dossier 
+    [movil] › ../../adv4/e2e/adv4-0014.spec.ts:170:5 › ADV-0014-103: en móvil la marca 'Hoy' no se superpone con el texto del MVP 
+  1 skipped
+  20 passed (1.5m)

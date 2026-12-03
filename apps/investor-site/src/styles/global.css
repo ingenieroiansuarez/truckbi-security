@@ -1,0 +1,318 @@
+/*! Hallmark · v2.0.0 · redesign: full (content and wiring kept) · genre: atmospheric · theme: dusk (dealt 2/3, seed investor-local-first-truck-security-bd25·8a859040·2026-11-24·r0), material taken: slate night, smoked glass with a lit top edge, one periwinkle signal and one apricot · face kept: Archivo (the project's own, its width axis is the voice) · signature: the camera journey, one 3D night scene behind the whole page that the scroll directs · copy: verbatim */
+/*! critique: the old page was correct but still; every section was a flat slab of asphalt. The scene now carries the story and the panels are glass over it. */
+/*! waive F8 (one scroll pattern) · the client asked in so many words for heavy animation, interaction and 3D; every pattern is structural, never on body text, and all of it stops under reduced motion */
+/*
+  Concepto: el camión de noche, visto desde el futuro. Fondo pizarra nocturna, paneles de vidrio ahumado
+  con el borde superior iluminado y dos señales: periwinkle para lo que está protegido, activo o en foco, y
+  albaricoque para lo que está abierto o esperando. Los colores de estado del simulador son datos, no decoración.
+  Tipografía: una sola familia (Archivo) con su eje de ancho: expandida para titulares, normal para lectura
+  y condensada para datos.
+*/
+:root {
+  color-scheme: dark;
+
+  --asphalt: #10131c;
+  --asphalt-raised: #171b28;
+  --asphalt-high: #20253a;
+  --asphalt-line: #2c3248;
+  --fog: #eef0f8;
+  --fog-dim: #a6acc4;
+  --marking: #a7b0f4;
+  --marking-ink: #151830;
+  --marking-hi: #c3c9fa;
+  --apricot: #f4c08e;
+  --glass: rgb(22 26 40 / 0.8);
+  --glass-solid: rgb(22 26 40 / 0.9);
+  --glass-edge: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  --shadow-panel: 0 40px 80px -36px rgb(4 6 12 / 0.75);
+  --radius-l: 18px;
+  --tint-1: rgb(255 255 255 / 0.03);
+  --tint-2: rgb(255 255 255 / 0.05);
+  --tint-3: rgb(255 255 255 / 0.06);
+  --tint-4: rgb(255 255 255 / 0.1);
+  --tint-5: rgb(255 255 255 / 0.35);
+  --night-veil: rgb(16 19 28 / 0.62);
+  --night-86: rgb(16 19 28 / 0.86);
+  --night-55: rgb(16 19 28 / 0.55);
+  --night-50: rgb(16 19 28 / 0.5);
+  --night-0: rgb(16 19 28 / 0);
+  --night-halo: #1d2236;
+  --night-foot: rgb(11 13 20 / 0.92);
+  --shade-80: rgb(10 12 20 / 0.8);
+  --shade-90: rgb(10 12 20 / 0.9);
+  --pointer-light: rgb(167 176 244 / 0.13);
+  --dock-glass: rgb(14 17 27 / 0.62);
+  --dock-glass-solid: rgb(14 17 27 / 0.86);
+  --dock-sheen: rgb(195 201 250 / 0.16);
+  --lens-glow: rgb(167 176 244 / 0.3);
+  --lens-edge: rgb(195 201 250 / 0.45);
+  --lens-ring: rgb(167 176 244 / 0.22);
+  --void: #080a11;
+  --mask-solid: linear-gradient(#000 0 0);
+  /* Alto de la barra de mando: cápsula de 3,6 rem más el margen superior. Lo usan la barra, la portada y los saltos (ADV-0014-115). */
+  --bar-h: calc(3.6rem + max(10px, env(safe-area-inset-top, 0px)));
+  --hud-corner: rgb(167 176 244 / 0.7);
+  --selection: rgb(167 176 244 / 0.35);
+  --secure: #9ed0b1;
+  --state-normal: #9ed0b1;
+  --state-suspicious: #e9a23b;
+  --state-alert: #ef5b4c;
+  --state-incident: #e23d63;
+  --state-recovery: #7aa7f5;
+
+  --font: "Archivo", "Helvetica Neue", Arial, system-ui, sans-serif;
+
+  --step--1: 0.8rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.563rem;
+  --step-3: 1.953rem;
+  --step-4: 2.441rem;
+  --step-5: 3.052rem;
+
+  --gutter-l: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(16px, env(safe-area-inset-right, 0px));
+  --measure: 66ch;
+  --wide: 74rem;
+  --radius-s: 6px;
+  --radius-m: 12px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-short: 180ms;
+  --dur-long: 900ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--bar-h) + 1rem);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--asphalt);
+  color: var(--fog);
+  font-family: var(--font);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  font-stretch: 100%;
+  font-variant-numeric: tabular-nums;
+  overflow-x: clip;
+}
+
+html {
+  overflow-x: clip;
+}
+
+img,
+svg,
+canvas {
+  max-width: 100%;
+}
+
+a {
+  color: var(--marking);
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--marking);
+  outline-offset: 3px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 6px var(--lens-ring);
+}
+
+h1,
+h2,
+h3 {
+  font-stretch: 125%;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+h2 {
+  font-size: clamp(var(--step-4), 4.2vw, var(--step-5));
+}
+
+h3 {
+  font-size: var(--step-1);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+p {
+  margin: 0;
+  max-width: var(--measure);
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--wide) + 32px);
+  margin-inline: auto;
+  padding-left: var(--gutter-l);
+  padding-right: var(--gutter-r);
+}
+
+.section {
+  padding-block: clamp(4rem, 9vw, 7.5rem);
+  border-top: 1px solid var(--asphalt-line);
+}
+
+.section-head {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: clamp(2rem, 5vw, 3.5rem);
+}
+
+.lede {
+  font-size: var(--step-1);
+  line-height: 1.5;
+  color: var(--fog-dim);
+  max-width: 60ch;
+}
+
+.data {
+  font-stretch: 75%;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.muted {
+  color: var(--fog-dim);
+}
+
+.scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.6rem 1.1rem;
+  border-radius: 999px;
+  border: 1px solid var(--asphalt-line);
+  background: transparent;
+  color: var(--fog);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
+}
+
+.btn:hover {
+  border-color: var(--fog-dim);
+  background: var(--tint-2);
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Botón principal como placa de luz: degradado de las señales, un brillo que lo cruza con el puntero y halo. */
+.btn-primary {
+  background: linear-gradient(105deg, transparent 35%, var(--tint-5) 50%, transparent 65%) -150% 0 / 60% 100% no-repeat, linear-gradient(100deg, var(--marking-hi), var(--marking) 55%, var(--secure));
+  border-color: transparent;
+  color: var(--marking-ink);
+  box-shadow: inset 0 1px 0 var(--tint-5), 0 0 28px -8px var(--lens-glow);
+}
+
+.btn-primary:hover {
+  background-position: 250% 0, 0 0;
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: inset 0 1px 0 var(--tint-5), 0 0 0 5px var(--lens-ring), 0 0 40px -6px var(--lens-glow);
+  transition: background-position 900ms var(--ease-expo), box-shadow var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+}
+
+.btn:not(.btn-primary):hover {
+  border-color: var(--marking);
+  box-shadow: 0 0 26px -10px var(--lens-glow);
+}
+
+::selection {
+  background: var(--selection);
+  color: var(--fog);
+}
+
+.state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-stretch: 75%;
+  font-weight: 700;
+  font-size: var(--step--1);
+  border: 1px solid currentColor;
+}
+
+.state-pill::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Gabinete 3D (Assembly3D.tsx) y su lugar en el HTML del servidor (AssemblyShell.astro): los dos usan estas reglas,
+   así ocupan exactamente lo mismo (ADV-0014-110). */
+.asm { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .asm { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; } }
+.asm-stage { position: relative; aspect-ratio: 4 / 3.4; max-width: 100%; border-radius: var(--radius-m); overflow: hidden; border: 1px solid var(--asphalt-line); background: var(--asphalt); touch-action: pan-y; }
+.asm-slider { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; gap: .75rem; align-items: center; padding: .5rem .8rem; border-radius: var(--radius-s); background: var(--night-86); font-size: var(--step--1); }
+.asm-slider input { flex: 1; min-width: 0; accent-color: var(--marking); min-height: 32px; }
+.asm-pause { font: inherit; font-size: var(--step--1); min-height: 32px; padding: .3rem .7rem; border-radius: var(--radius-s); border: 1px solid var(--asphalt-line); background: var(--asphalt-raised); color: var(--fog); cursor: pointer; white-space: nowrap; }
+.asm-pause[aria-pressed="true"] { border-color: var(--marking); }
+.asm-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; margin: 0; text-align: center; color: var(--fog-dim); }
+.asm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .25rem; }
+.asm-list button { width: 100%; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .75rem; text-align: left; padding: .6rem .7rem; background: none; border: 1px solid transparent; border-radius: var(--radius-s); color: var(--fog); font: inherit; cursor: pointer; }
+.asm-list button:hover, .asm-list button[data-highlight="true"], .asm-list button[aria-pressed="true"] { border-color: var(--asphalt-line); background: var(--asphalt-raised); }
+.asm-list strong { display: block; font-weight: 650; }
+.asm-list .muted { display: block; font-size: var(--step--1); line-height: 1.45; }
+.asm-n { color: var(--marking); font-size: var(--step-1); line-height: 1.2; }
+.asm-tag { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .5rem; border-radius: 999px; background: var(--night-86); border: 1px solid var(--asphalt-line); color: var(--marking); font-size: .75rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.asm-tag[data-on="true"] { border-color: var(--marking); color: var(--fog); }
+.asm-tag-name { font-weight: 600; }
+      

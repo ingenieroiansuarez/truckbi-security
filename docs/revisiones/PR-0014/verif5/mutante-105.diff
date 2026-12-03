@@ -1,0 +1,22 @@
+diff --git a/apps/investor-site/src/pages/index.astro b/apps/investor-site/src/pages/index.astro
+index cff2a94..229fe8c 100644
+--- a/apps/investor-site/src/pages/index.astro
++++ b/apps/investor-site/src/pages/index.astro
+@@ -930,14 +930,14 @@ const WIRING = [
+     // Cifras de cada capítulo: cuentan desde cero la primera vez que entran en pantalla. El HTML ya trae la cifra
+     // final; con movimiento reducido, con la animación en pausa o sin IntersectionObserver no se toca.
+     const counters = Array.from(document.querySelectorAll<HTMLElement>("[data-count]"));
+-    if (!calm && "IntersectionObserver" in window) {
++    if ("IntersectionObserver" in window) {
+       const run = (el: HTMLElement) => {
+         const parts = parseFigure(el.textContent ?? "");
+-        if (!parts || document.documentElement.hasAttribute("data-motion-paused")) return;
++        if (!parts) return;
+         const start = performance.now();
+         const frame = (now: number) => {
+           const t = (now - start) / 1400;
+-          el.textContent = figureAt(parts, document.documentElement.hasAttribute("data-motion-paused") ? 1 : t);
++          el.textContent = figureAt(parts, t);
+           if (t < 1 && el.textContent !== formatFigure(parts, parts.value)) requestAnimationFrame(frame);
+         };
+         requestAnimationFrame(frame);

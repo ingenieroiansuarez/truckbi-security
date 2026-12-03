@@ -1,0 +1,15 @@
+
+Running 10 tests using 2 workers
+
+  ✓   1 [movil] › tests/adv3/author/robustness.spec.ts:10:3 › cabeceras reales de vercel.json › la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes (18.4s)
+  ✓   2 [escritorio] › tests/adv3/author/robustness.spec.ts:10:3 › cabeceras reales de vercel.json › la CSP no bloquea nada de lo que carga el sitio y las cabeceras están presentes (22.0s)
+  ✓   3 [movil] › tests/adv3/author/robustness.spec.ts:37:3 › movimiento reducido › el gabinete 3D no gira solo y no ofrece botón de pausa (6.3s)
+  ✓   5 [movil] › tests/adv3/author/robustness.spec.ts:53:3 › con movimiento › el giro del gabinete se puede pausar (517ms)
+  ✓   4 [escritorio] › tests/adv3/author/robustness.spec.ts:37:3 › movimiento reducido › el gabinete 3D no gira solo y no ofrece botón de pausa (7.3s)
+  ✓   7 [escritorio] › tests/adv3/author/robustness.spec.ts:53:3 › con movimiento › el giro del gabinete se puede pausar (4.0s)
+  ✓   6 [movil] › tests/adv3/author/robustness.spec.ts:64:3 › portada › V-0014-05: la escena de portada se puede pausar (8.9s)
+  ✓   8 [escritorio] › tests/adv3/author/robustness.spec.ts:64:3 › portada › V-0014-05: la escena de portada se puede pausar (8.0s)
+  ✓   9 [movil] › tests/adv3/author/robustness.spec.ts:82:3 › portada con movimiento reducido › V-0014-05: la escena queda quieta y no ofrece pausa (11.1s)
+  ✓  10 [escritorio] › tests/adv3/author/robustness.spec.ts:82:3 › portada con movimiento reducido › V-0014-05: la escena queda quieta y no ofrece pausa (9.9s)
+
+  10 passed (51.8s)

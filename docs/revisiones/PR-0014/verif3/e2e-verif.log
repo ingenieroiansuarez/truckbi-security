@@ -1,0 +1,342 @@
+
+Running 40 tests using 3 workers
+
+ADV-72 píxeles distintos al mover el puntero con movimiento reducido: 0
+  ✓   3 [escritorio] › tests/e2e-v3x/orig-adv-hc2.spec.ts:64:3 › reducido › ADV-0014-72: con prefers-reduced-motion el puntero sigue moviendo la escena (4.9s)
+ADV-70 píxeles distintos con el botón en pausa: 0
+  ✓   1 [escritorio] › tests/e2e-v3x/orig-adv-hc2.spec.ts:20:1 › ADV-0014-70: pausa pulsada antes de hidratar deja la escena en movimiento con el botón en 'Reanudar' (8.6s)
+ADV-71 flujo en pausa=true x0=517.4423440435659 x1=517.4423440435659 controles=0 blink=["blink:Infinity"]
+  ✘   2 [escritorio] › tests/e2e-v3x/orig-adv-hc2.spec.ts:44:1 › ADV-0014-71: el flujo SVG sigue animándose tras pulsar 'Pausar animación' y no tiene control propio (13.3s)
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 0
+  ✓   6 [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (15.5s)
+hero en movimiento: 46228 px distintos en 0,5 s
+hero pausado: px distintos = 0, 0, 0
+  ✓   4 [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (50.9s)
+texto del SSD: "6 SSD de datos Journal y clips (cifrado previsto en el Sprint 7)"
+  ✓   8 [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:100:1 › ADV-0014-07: texto visible del gabinete sobre el SSD (5.2s)
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Consultado en parte, el resto es supuesto
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+  ✘   9 [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan (1.3s)
+hero reducido: px distintos = 0, 0, 0
+  ✓   7 [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:87:3 › V-0014-05 con movimiento reducido › la escena no cambia ni un píxel y el botón no está (34.0s)
+V3 ADV-70 pausado: 0, 0, 0 px; tras mover el puntero en pausa: 0 px; chunk=http://localhost:4351/_astro/JourneyScene.DRVaNbfF.js
+hero reanudado: 20973 px
+  ✓   5 [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:43:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (1.6m)
+V3 ADV-70 triple clic: 0 px
+  ✓  10 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:64:3 › ADV-0014-70 / V2-0014-01 › pausar, reanudar y pausar otra vez antes de hidratar deja la escena quieta (1.1m)
+V3 ADV-70 pausa+reanudar previos: 65369 px
+  ✓  12 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:77:3 › ADV-0014-70 / V2-0014-01 › pausar y reanudar antes de hidratar deja la escena en movimiento (el control no queda invertido) (36.3s)
+V3 ADV-70 reanudado: 49264 px
+  ✓  11 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:37:3 › ADV-0014-70 / V2-0014-01 › pausa antes de hidratar: queda quieta, también al mover el puntero, y se puede reanudar (1.3m)
+V3 ADV-71 (informativo) botón de pausa visible estando en el flujo: false; position=static
+  ✓  14 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:126:3 › ADV-0014-71 › el control de pausa sigue alcanzable cuando el visitante está en el flujo o en el roadmap (12.4s)
+V3 ADV-71 punto x0=726.6569831889609 x1=726.6569831889609; animaciones infinitas corriendo=[]; opacidad barra 0.489303 -> 0.489303
+V3 ADV-07 SSD: "6 SSD de datos Journal y clips (cifrado previsto en el Sprint 7)"
+V3 ADV-07 líneas con "cifr":
+Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado).
+El registro local está encadenado (con firma del dispositivo desde el Sprint 7) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.
+Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red.
+Evidencia cifrada
+Clips de incidente cifrados, recuperables solo por personal autorizado
+Journal y clips (cifrado previsto en el Sprint 7)
+Evidencia: clips de video cifrados
+Documento informativo para inversionistas, actualizado el 24 de noviembre de 2026. Las cifras de avance vienen del repositorio del proyecto. Las cifras de costo son estimaciones con supuestos explícitos. Ninguna cifra afirma desempeño en campo: eso se mide en el piloto.
+  ✓  16 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:161:1 › ADV-0014-07: ningún texto visible afirma cifrado en presente (8.4s)
+V3 V-02 filas:
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Consultado en parte, el resto es supuesto
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+V3 V-02 menciones de HARDWARE.md junto a precio: false
+  ✓  17 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:174:1 › V-0014-02 / ADV-0014-05: cada pieza dice su origen con tres estados (5.0s)
+V3 ADV-79 fila unidad: "Unidad automotriz puesta en Colombia: US$646 a US$1.443"
+  ✓  18 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:193:1 › ADV-0014-79: el sitio dice que la estimación supera el objetivo y que R11 sigue abierto (793ms)
+V3 ADV-71 reanudado x0=117.98988642122437 x1=858.3783077986345
+  ✓  13 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:92:3 › ADV-0014-71 › tras la pausa no queda ninguna animación infinita corriendo en la página (43.5s)
+V3 ADV-72 reducido: puntero 0 px, puntero+3 s 0 px, scroll 391423 px
+  ✘  15 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:139:3 › ADV-0014-72 con movimiento reducido › ni el puntero ni el scroll mueven la escena (30.4s)
+V3 ADV-81 registro: ["Se registra la solicitud de recuperación. Sin enlace celular queda guardada en el camión y sale cuando vuelva la señal. El incidente sigue abierto."]
+ADV-70 píxeles distintos con el botón en pausa: 0
+  ✓  21 [movil] › tests/e2e-v3x/orig-adv-hc2.spec.ts:20:1 › ADV-0014-70: pausa pulsada antes de hidratar deja la escena en movimiento con el botón en 'Reanudar' (10.3s)
+  ✓  19 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:205:1 › ADV-0014-81: en la demostración, sin celular la solicitud del conductor no llega al operador (21.5s)
+V3 Teltonika:
+Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.
+No escribe en el bus CAN ni envía órdenes al Teltonika.
+Sensores, cámara y Teltonika
+Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite.
+Módem LTE y GNSS, o datos del Teltonika
+Depende del modelo de Teltonika instalado (U-02).
+Teltonika existente
+O datos del Teltonika, según su modelo
+Teltonika existente
+Inspección del camión y lectura del Teltonika si el modelo lo permite, sin enviarle órdenes
+Teltonika e inspección del camión
+esquema aria-label: Esquema: la Raspberry Pi 5 en el centro, conectada a cámara, lector NFC, elemento seguro, SSD, módem LTE y GNSS, placa ESP32-S3 con los sensores, RTC y la cadena de energía desde el camión; el Teltonika solo envía datos de lectura
+esquema texto: ["Teltonika existenteSolo lectura, nunca órdenes"]
+V3 firmas:
+Desde la app Android del operador, que se construye en el Sprint 7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.
+Recibe incidentes, muestra la evidencia y los cierra en dos pasos firmados
+Nube de prueba con ingesta idempotente y acciones firmadas
+App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados
+V3 encadenado:
+El registro local está encadenado (con firma del dispositivo desde el Sprint 7) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.
+NFC + PIN con reto-respuesta, pánico discreto y registro encadenado por hash
+V3 arquitectura:
+Arquitectura y liderazgo técnico	$14 M a $20 M. Por encima del sénior. La tarifa alta queda por encima de la referencia nearshore de arquitecto (USD 55 a 60 por hora) 
+DX Cloudive 2026: sénior USD 45 a 50 por hora; líder o arquitecto USD 55 a 60
+Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre de 2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90 por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que publica Sourcefit (USD 40 a 70).
+  ✓  20 [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:222:1 › ADV-0014-83/-84/-85 y V-0014-03: textos visibles (19.4s)
+ADV-71 flujo en pausa=true x0=577.6407859221748 x1=577.6407859221748 controles=0 blink=["blink:Infinity"]
+  ✘  22 [movil] › tests/e2e-v3x/orig-adv-hc2.spec.ts:44:1 › ADV-0014-71: el flujo SVG sigue animándose tras pulsar 'Pausar animación' y no tiene control propio (6.2s)
+ADV-72 píxeles distintos al mover el puntero con movimiento reducido: 0
+  ✓  23 [movil] › tests/e2e-v3x/orig-adv-hc2.spec.ts:64:3 › reducido › ADV-0014-72: con prefers-reduced-motion el puntero sigue moviendo la escena (4.1s)
+pausa previa a la hidratación: botón=true texto="Reanudar animación"; px distintos en 0,5 s = 0
+  ✓  26 [movil] › tests/e2e-v3x/orig-verif2.spec.ts:69:3 › V-0014-05 con movimiento › pausar antes de que la escena termine de cargar también la detiene (8.3s)
+hero en movimiento: 87403 px distintos en 0,5 s
+  ✓  24 [movil] › tests/e2e-v3x/orig-verif2.spec.ts:24:3 › V-0014-01 › todas las variantes de evidencia tras el cierre terminan en NORMAL al confirmar (29.8s)
+hero pausado: px distintos = 0, 0, 0
+hero reducido: px distintos = 0, 0, 0
+  ✓  27 [movil] › tests/e2e-v3x/orig-verif2.spec.ts:87:3 › V-0014-05 con movimiento reducido › la escena no cambia ni un píxel y el botón no está (22.8s)
+texto del SSD: "6 SSD de datos Journal y clips (cifrado previsto en el Sprint 7)"
+  ✓  28 [movil] › tests/e2e-v3x/orig-verif2.spec.ts:100:1 › ADV-0014-07: texto visible del gabinete sobre el SSD (7.1s)
+hero reanudado: 99066 px
+  ✓  25 [movil] › tests/e2e-v3x/orig-verif2.spec.ts:43:3 › V-0014-05 con movimiento › pausa: el canvas queda quieto (medido en píxeles) y se reanuda (1.1m)
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Consultado en parte, el resto es supuesto
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+V3 ADV-70 pausado: 0, 0, 0 px; tras mover el puntero en pausa: 0 px; chunk=http://localhost:4351/_astro/JourneyScene.DRVaNbfF.js
+  ✘  29 [movil] › tests/e2e-v3x/orig-verif2.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan (35.6s)
+V3 ADV-70 triple clic: 0 px
+  ✓  31 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:64:3 › ADV-0014-70 / V2-0014-01 › pausar, reanudar y pausar otra vez antes de hidratar deja la escena quieta (20.8s)
+V3 ADV-70 pausa+reanudar previos: 73665 px
+  ✓  32 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:77:3 › ADV-0014-70 / V2-0014-01 › pausar y reanudar antes de hidratar deja la escena en movimiento (el control no queda invertido) (34.8s)
+V3 ADV-71 (informativo) botón de pausa visible estando en el flujo: false; position=static
+  ✓  34 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:126:3 › ADV-0014-71 › el control de pausa sigue alcanzable cuando el visitante está en el flujo o en el roadmap (6.2s)
+V3 ADV-71 punto x0=708.4888761105744 x1=708.4888761105744; animaciones infinitas corriendo=[]; opacidad barra 0.647732 -> 0.647732
+V3 ADV-70 reanudado: 91372 px
+  ✓  30 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:37:3 › ADV-0014-70 / V2-0014-01 › pausa antes de hidratar: queda quieta, también al mover el puntero, y se puede reanudar (1.4m)
+V3 ADV-07 SSD: "6 SSD de datos Journal y clips (cifrado previsto en el Sprint 7)"
+V3 ADV-07 líneas con "cifr":
+Cada evento entra a un registro local que sobrevive a cortes de energía. Los clips de video del incidente se cifrarán con llaves guardadas fuera del disco (diseño del Sprint 7; hoy el almacén de llaves es simulado).
+El registro local está encadenado (con firma del dispositivo desde el Sprint 7) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.
+Computador de borde con reglas deterministas y registro local. La evidencia se cifrará desde el Sprint 7. Funciona sin red.
+Evidencia cifrada
+Clips de incidente cifrados, recuperables solo por personal autorizado
+Journal y clips (cifrado previsto en el Sprint 7)
+Evidencia: clips de video cifrados
+Documento informativo para inversionistas, actualizado el 24 de noviembre de 2026. Las cifras de avance vienen del repositorio del proyecto. Las cifras de costo son estimaciones con supuestos explícitos. Ninguna cifra afirma desempeño en campo: eso se mide en el piloto.
+  ✓  36 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:161:1 › ADV-0014-07: ningún texto visible afirma cifrado en presente (1.2s)
+V3 V-02 filas:
+Raspberry Pi 5, 8 GB US$175 a US$231 Precio consultado
++ Enfriamiento activo y RTC con batería US$10 a US$20 Supuesto
+SSD USB de 256 GB US$30 a US$60 Supuesto
+Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto
+Placa ESP32-S3 US$15 a US$25 Supuesto
+Lector NFC clase PN532 US$10 a US$40 Supuesto
+Elemento seguro (ATECC608) o TPM 2.0 US$5 a US$30 Supuesto
+Módem LTE con GNSS (SIM7600G-H) US$112 a US$118 Precio consultado
+fin de línea Sensores de puerta, tamper y botón de pánico US$20 a US$50 Supuesto
+12/24 V 3,3 V Protección de E/S, conectores, cableado y gabinete US$60 a US$150 Supuesto
+camión 5 V DC-DC automotriz con protección contra transitorios US$15 a US$100 Consultado en parte, el resto es supuesto
+Gabinete sellado, arnés y fusibles US$60 a US$150 Supuesto
+V3 V-02 menciones de HARDWARE.md junto a precio: false
+  ✓  37 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:174:1 › V-0014-02 / ADV-0014-05: cada pieza dice su origen con tres estados (7.6s)
+V3 ADV-79 fila unidad: "Unidad automotriz puesta en Colombia: US$646 a US$1.443"
+  ✓  38 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:193:1 › ADV-0014-79: el sitio dice que la estimación supera el objetivo y que R11 sigue abierto (857ms)
+V3 ADV-71 reanudado x0=619.7554748120515 x1=477.8777264221855
+  ✓  33 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:92:3 › ADV-0014-71 › tras la pausa no queda ninguna animación infinita corriendo en la página (41.3s)
+V3 ADV-72 reducido: puntero 0 px, puntero+3 s 0 px, scroll 1395591 px
+  ✘  35 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:139:3 › ADV-0014-72 con movimiento reducido › ni el puntero ni el scroll mueven la escena (32.6s)
+V3 ADV-81 registro: ["Se registra la solicitud de recuperación. Sin enlace celular queda guardada en el camión y sale cuando vuelva la señal. El incidente sigue abierto."]
+V3 Teltonika:
+Son reglas del diseño. No existe ningún adaptador de salida hacia el vehículo, y no hay forma de activarlas por configuración. Hoy los tests verifican que el núcleo no tiene puertos de actuación; las verificaciones del puente con el Teltonika y del canal con la nube llegan con sus sprints.
+No escribe en el bus CAN ni envía órdenes al Teltonika.
+Sensores, cámara y Teltonika
+Producen señales. El Teltonika instalado se reutiliza solo para leer, si el modelo lo permite.
+Módem LTE y GNSS, o datos del Teltonika
+Depende del modelo de Teltonika instalado (U-02).
+Teltonika existente
+O datos del Teltonika, según su modelo
+Teltonika existente
+Inspección del camión y lectura del Teltonika si el modelo lo permite, sin enviarle órdenes
+Teltonika e inspección del camión
+esquema aria-label: Esquema: la Raspberry Pi 5 en el centro, conectada a cámara, lector NFC, elemento seguro, SSD, módem LTE y GNSS, placa ESP32-S3 con los sensores, RTC y la cadena de energía desde el camión; el Teltonika solo envía datos de lectura
+esquema texto: ["Teltonika existenteSolo lectura, nunca órdenes"]
+V3 firmas:
+Desde la app Android del operador, que se construye en el Sprint 7B. Solo él cierra un incidente, con dos acciones firmadas. El sistema no despacha autoridades.
+Recibe incidentes, muestra la evidencia y los cierra en dos pasos firmados
+Nube de prueba con ingesta idempotente y acciones firmadas
+App Android del operador: recibe incidentes, ve la evidencia y los cierra en dos pasos firmados
+V3 encadenado:
+El registro local está encadenado (con firma del dispositivo desde el Sprint 7) y la evidencia irá cifrada. Las reglas son deterministas: el mismo caso da la misma decisión.
+NFC + PIN con reto-respuesta, pánico discreto y registro encadenado por hash
+V3 arquitectura:
+Arquitectura y liderazgo técnico	$14 M a $20 M. Por encima del sénior. La tarifa alta queda por encima de la referencia nearshore de arquitecto (USD 55 a 60 por hora) 
+DX Cloudive 2026: sénior USD 45 a 50 por hora; líder o arquitecto USD 55 a 60
+Tarifa de cada perfil = salario sénior de mercado en Colombia × 1,52 de factor prestacional × 1,3 a 1,6 de margen de la firma. Los salarios salen de Levels.fyi, 4Geeks, Indeed, beBee y Computrabajo (noviembre de 2026). Como contraste, las tarifas nearshore publicadas para sénior en Colombia van de USD 40 a 90 por hora según la fuente; la tarifa alta de arquitectura queda cerca de ese techo, por encima de lo que publica Sourcefit (USD 40 a 70).
+  ✓  40 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:222:1 › ADV-0014-83/-84/-85 y V-0014-03: textos visibles (23.2s)
+  ✓  39 [movil] › tests/e2e-v3x/verif3-0014.spec.ts:205:1 › ADV-0014-81: en la demostración, sin celular la solicitud del conductor no llega al operador (26.2s)
+
+
+  1) [escritorio] › tests/e2e-v3x/orig-adv-hc2.spec.ts:44:1 › ADV-0014-71: el flujo SVG sigue animándose tras pulsar 'Pausar animación' y no tiene control propio 
+
+    Error: parpadeo infinito sin pausa
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: false
+    Received: true
+
+      56 |   console.log(`ADV-71 flujo en pausa=${paused} x0=${x0} x1=${x1} controles=${controls} blink=${JSON.stringify(blink)}`);
+      57 |   expect(paused || x0 === x1 || controls > 0, "contenido en movimiento > 5 s sin mecanismo de pausa (WCAG 2.2.2)").toBe(true);
+    > 58 |   expect(blink.some((b) => b.endsWith(":Infinity")), "parpadeo infinito sin pausa").toBe(false);
+         |                                                                                     ^
+      59 | });
+      60 |
+      61 | // ADV-0014-72: con movimiento reducido, mover el puntero sigue moviendo la cámara de la escena 3D.
+        at /home/claude/verif3-0014/apps/investor-site/tests/e2e-v3x/orig-adv-hc2.spec.ts:58:85
+
+    Error Context: test-results/orig-adv-hc2-ADV-0014-71-e-ad892-n-y-no-tiene-control-propio-escritorio/error-context.md
+
+  2) [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan 
+
+    Error: expect(received).toMatch(expected)
+
+    Expected pattern: /Precio consultado|Supuesto$/
+    Received string:  "Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto"
+
+      116 |   console.log(out.join("\n"));
+      117 |   expect(n).toBe(12);
+    > 118 |   for (const r of out) expect(r).toMatch(/Precio consultado|Supuesto$/);
+          |                                  ^
+      119 |   const costs = page.locator("#costos");
+      120 |   await costs.scrollIntoViewIfNeeded();
+      121 |   await expect(costs.locator("astro-island").first()).not.toHaveAttribute("ssr", { timeout: 15_000 });
+        at /home/claude/verif3-0014/apps/investor-site/tests/e2e-v3x/orig-verif2.spec.ts:118:34
+
+    Error Context: test-results/orig-verif2-V-0014-02-ADV--07e8f--las-filas-agregadas-avisan-escritorio/error-context.md
+
+  3) [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:139:3 › ADV-0014-72 con movimiento reducido › ni el puntero ni el scroll mueven la escena 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Array [
+        0,
+        0,
+    -   0,
+    +   391423,
+      ]
+
+      155 |     const r = [await diff(page, a, b), await diff(page, a, c), await diff(page, a, d)];
+      156 |     console.log(`V3 ADV-72 reducido: puntero ${r[0]} px, puntero+3 s ${r[1]} px, scroll ${r[2]} px`);
+    > 157 |     expect(r).toEqual([0, 0, 0]);
+          |               ^
+      158 |   });
+      159 | });
+      160 |
+        at /home/claude/verif3-0014/apps/investor-site/tests/e2e-v3x/verif3-0014.spec.ts:157:15
+
+    Error Context: test-results/verif3-0014-ADV-0014-72-co-23c9c--el-scroll-mueven-la-escena-escritorio/error-context.md
+
+  4) [movil] › tests/e2e-v3x/orig-adv-hc2.spec.ts:44:1 › ADV-0014-71: el flujo SVG sigue animándose tras pulsar 'Pausar animación' y no tiene control propio 
+
+    Error: parpadeo infinito sin pausa
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: false
+    Received: true
+
+      56 |   console.log(`ADV-71 flujo en pausa=${paused} x0=${x0} x1=${x1} controles=${controls} blink=${JSON.stringify(blink)}`);
+      57 |   expect(paused || x0 === x1 || controls > 0, "contenido en movimiento > 5 s sin mecanismo de pausa (WCAG 2.2.2)").toBe(true);
+    > 58 |   expect(blink.some((b) => b.endsWith(":Infinity")), "parpadeo infinito sin pausa").toBe(false);
+         |                                                                                     ^
+      59 | });
+      60 |
+      61 | // ADV-0014-72: con movimiento reducido, mover el puntero sigue moviendo la cámara de la escena 3D.
+        at /home/claude/verif3-0014/apps/investor-site/tests/e2e-v3x/orig-adv-hc2.spec.ts:58:85
+
+    Error Context: test-results/orig-adv-hc2-ADV-0014-71-e-ad892-n-y-no-tiene-control-propio-movil/error-context.md
+
+  5) [movil] › tests/e2e-v3x/orig-verif2.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan 
+
+    Error: expect(received).toMatch(expected)
+
+    Expected pattern: /Precio consultado|Supuesto$/
+    Received string:  "Camera Module 3 Wide NoIR e iluminación IR US$50 a US$95 Consultado en parte, el resto es supuesto"
+
+      116 |   console.log(out.join("\n"));
+      117 |   expect(n).toBe(12);
+    > 118 |   for (const r of out) expect(r).toMatch(/Precio consultado|Supuesto$/);
+          |                                  ^
+      119 |   const costs = page.locator("#costos");
+      120 |   await costs.scrollIntoViewIfNeeded();
+      121 |   await expect(costs.locator("astro-island").first()).not.toHaveAttribute("ssr", { timeout: 15_000 });
+        at /home/claude/verif3-0014/apps/investor-site/tests/e2e-v3x/orig-verif2.spec.ts:118:34
+
+    Error Context: test-results/orig-verif2-V-0014-02-ADV--07e8f--las-filas-agregadas-avisan-movil/error-context.md
+
+  6) [movil] › tests/e2e-v3x/verif3-0014.spec.ts:139:3 › ADV-0014-72 con movimiento reducido › ni el puntero ni el scroll mueven la escena 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Array [
+        0,
+        0,
+    -   0,
+    +   1395591,
+      ]
+
+      155 |     const r = [await diff(page, a, b), await diff(page, a, c), await diff(page, a, d)];
+      156 |     console.log(`V3 ADV-72 reducido: puntero ${r[0]} px, puntero+3 s ${r[1]} px, scroll ${r[2]} px`);
+    > 157 |     expect(r).toEqual([0, 0, 0]);
+          |               ^
+      158 |   });
+      159 | });
+      160 |
+        at /home/claude/verif3-0014/apps/investor-site/tests/e2e-v3x/verif3-0014.spec.ts:157:15
+
+    Error Context: test-results/verif3-0014-ADV-0014-72-co-23c9c--el-scroll-mueven-la-escena-movil/error-context.md
+
+  6 failed
+    [escritorio] › tests/e2e-v3x/orig-adv-hc2.spec.ts:44:1 › ADV-0014-71: el flujo SVG sigue animándose tras pulsar 'Pausar animación' y no tiene control propio 
+    [escritorio] › tests/e2e-v3x/orig-verif2.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan 
+    [escritorio] › tests/e2e-v3x/verif3-0014.spec.ts:139:3 › ADV-0014-72 con movimiento reducido › ni el puntero ni el scroll mueven la escena 
+    [movil] › tests/e2e-v3x/orig-adv-hc2.spec.ts:44:1 › ADV-0014-71: el flujo SVG sigue animándose tras pulsar 'Pausar animación' y no tiene control propio 
+    [movil] › tests/e2e-v3x/orig-verif2.spec.ts:110:1 › V-0014-02 / ADV-0014-05: cada pieza dice consultado o supuesto, y las filas agregadas avisan 
+    [movil] › tests/e2e-v3x/verif3-0014.spec.ts:139:3 › ADV-0014-72 con movimiento reducido › ni el puntero ni el scroll mueven la escena 
+  34 passed (6.0m)
+EXIT 1

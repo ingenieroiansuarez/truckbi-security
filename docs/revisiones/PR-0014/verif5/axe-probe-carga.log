@@ -1,0 +1,23 @@
+
+Running 9 tests using 4 workers
+
+[]
+  ✓  1 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 2 (42.1s)
+[]
+  ✓  3 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 1 (45.6s)
+[]
+  ✓  2 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 0 (47.1s)
+[]
+  ✓  4 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 0 (51.7s)
+[]
+  ✓  5 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 1 (46.7s)
+[]
+  ✓  7 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 0 (44.5s)
+[]
+  ✓  6 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 2 (49.2s)
+[]
+  ✓  8 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 1 (45.8s)
+[]
+  ✓  9 [movil] › v5/own/axe-probe.spec.ts:6:3 › sonda axe contraste 2 (16.6s)
+
+  9 passed (1.8m)

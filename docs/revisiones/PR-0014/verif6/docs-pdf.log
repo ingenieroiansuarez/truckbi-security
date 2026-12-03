@@ -1,0 +1,34 @@
+
+> @truckbi-guardian/investor-site@0.1.0 docs:pdf /home/claude/wt-verif6/apps/investor-site
+> astro build && node --experimental-strip-types scripts/build-pdfs.mjs
+
+21:36:11 [types] Generated 66ms
+21:36:11 [build] output: "static"
+21:36:11 [build] mode: "static"
+21:36:11 [build] directory: /home/claude/wt-verif6/apps/investor-site/dist/
+21:36:11 [build] Collecting build info...
+21:36:11 [build] ✓ Completed in 116ms.
+21:36:11 [build] Building static entrypoints...
+21:36:12 [vite] ✓ built in 470ms
+21:36:12 [vite] ✓ built in 708ms
+21:36:12 [build] Rearranging server assets...
+
+ generating static routes 
+21:36:12   ├─ /documentos/dossier-completo/index.html (+20ms) 
+21:36:12   ├─ /documentos/resumen-ejecutivo/index.html (+3ms) 
+21:36:12   ├─ /documentos/presupuesto/index.html (+4ms) 
+21:36:12   ├─ /documentos/roadmap/index.html (+3ms) 
+21:36:12   ├─ /documentos/arquitectura-y-seguridad/index.html (+4ms) 
+21:36:12   ├─ /index.html (+50ms) 
+21:36:13 ✓ Completed in 129ms.
+
+21:36:13 [build] ✓ Completed in 1.39s.
+21:36:13 [build] 6 page(s) built in 1.52s
+21:36:13 [build] Complete!
+cabeceras de vercel.json en http://localhost:4373
+PDF: /home/claude/wt-verif6/apps/investor-site/public/documentos/dossier-completo.pdf
+PDF: /home/claude/wt-verif6/apps/investor-site/public/documentos/resumen-ejecutivo.pdf
+PDF: /home/claude/wt-verif6/apps/investor-site/public/documentos/presupuesto.pdf
+PDF: /home/claude/wt-verif6/apps/investor-site/public/documentos/roadmap.pdf
+PDF: /home/claude/wt-verif6/apps/investor-site/public/documentos/arquitectura-y-seguridad.pdf
+Huella de las fuentes: 04220c9cdf90e7

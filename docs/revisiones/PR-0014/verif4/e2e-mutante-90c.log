@@ -1,0 +1,66 @@
+
+Running 2 tests using 1 worker
+
+contraste p98 de la lede contra el fondo: que-es: 3.28:1 | diferencia: 4.89:1 | construccion: 4.24:1 | presupuesto-hardware: 2.06:1 | costos: 4.75:1 | roadmap: 7.88:1 | avance: 3.01:1
+  ✘  1 [escritorio] › v4/adv/adv3-0014.spec.ts:133:3 › ADV-0014-91b: contraste medido del texto que va directo sobre la escena › las ledes y titulares fuera de paneles tienen contraste ≥ 4,5:1 con lo que hay detrás (percentil 98) (1.3m)
+contraste p98 de la lede contra el fondo: que-es: 7.18:1 | diferencia: 6.93:1 | construccion: 2.59:1 | presupuesto-hardware: 3.28:1 | costos: 7.08:1 | roadmap: 6.11:1 | avance: 4.95:1
+  ✘  2 [movil] › v4/adv/adv3-0014.spec.ts:133:3 › ADV-0014-91b: contraste medido del texto que va directo sobre la escena › las ledes y titulares fuera de paneles tienen contraste ≥ 4,5:1 con lo que hay detrás (percentil 98) (1.2m)
+
+
+  1) [escritorio] › v4/adv/adv3-0014.spec.ts:133:3 › ADV-0014-91b: contraste medido del texto que va directo sobre la escena › las ledes y titulares fuera de paneles tienen contraste ≥ 4,5:1 con lo que hay detrás (percentil 98) 
+
+    Error: ledes con contraste por debajo de 4,5:1
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 6
+
+    - Array []
+    + Array [
+    +   "que-es: 3.28:1",
+    +   "construccion: 4.24:1",
+    +   "presupuesto-hardware: 2.06:1",
+    +   "avance: 3.01:1",
+    + ]
+
+      173 |     console.log("contraste p98 de la lede contra el fondo:", report.join(" | "));
+      174 |     const low = report.filter((r) => Number(r.split(": ")[1]!.split(":")[0]) < 4.5);
+    > 175 |     expect(low, "ledes con contraste por debajo de 4,5:1").toEqual([]);
+          |                                                            ^
+      176 |   });
+      177 | });
+      178 |
+        at /home/claude/wt-verif4/apps/investor-site/v4/adv/adv3-0014.spec.ts:175:60
+
+    Error Context: test-results/adv-adv3-0014-ADV-0014-91b-bb590-ue-hay-detrás-percentil-98--escritorio/error-context.md
+
+  2) [movil] › v4/adv/adv3-0014.spec.ts:133:3 › ADV-0014-91b: contraste medido del texto que va directo sobre la escena › las ledes y titulares fuera de paneles tienen contraste ≥ 4,5:1 con lo que hay detrás (percentil 98) 
+
+    Error: ledes con contraste por debajo de 4,5:1
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "construccion: 2.59:1",
+    +   "presupuesto-hardware: 3.28:1",
+    + ]
+
+      173 |     console.log("contraste p98 de la lede contra el fondo:", report.join(" | "));
+      174 |     const low = report.filter((r) => Number(r.split(": ")[1]!.split(":")[0]) < 4.5);
+    > 175 |     expect(low, "ledes con contraste por debajo de 4,5:1").toEqual([]);
+          |                                                            ^
+      176 |   });
+      177 | });
+      178 |
+        at /home/claude/wt-verif4/apps/investor-site/v4/adv/adv3-0014.spec.ts:175:60
+
+    Error Context: test-results/adv-adv3-0014-ADV-0014-91b-bb590-ue-hay-detrás-percentil-98--movil/error-context.md
+
+  2 failed
+    [escritorio] › v4/adv/adv3-0014.spec.ts:133:3 › ADV-0014-91b: contraste medido del texto que va directo sobre la escena › las ledes y titulares fuera de paneles tienen contraste ≥ 4,5:1 con lo que hay detrás (percentil 98) 
+    [movil] › v4/adv/adv3-0014.spec.ts:133:3 › ADV-0014-91b: contraste medido del texto que va directo sobre la escena › las ledes y titulares fuera de paneles tienen contraste ≥ 4,5:1 con lo que hay detrás (percentil 98) 

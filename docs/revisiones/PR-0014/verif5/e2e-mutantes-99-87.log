@@ -1,0 +1,101 @@
+
+Running 6 tests using 3 workers
+
+  ✘  3 [escritorio] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira (10.8s)
+  ✘  1 [escritorio] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena (12.4s)
+  ✓  2 [escritorio] › v5/author-e2e/adv4.spec.ts:122:1 › ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira (12.7s)
+  ✘  4 [movil] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira (10.1s)
+  ✘  6 [movil] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena (11.5s)
+  ✓  5 [movil] › v5/author-e2e/adv4.spec.ts:122:1 › ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira (12.3s)
+
+
+  1) [escritorio] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+
+    Error: el gabinete siguió girando con la animación de la página en pausa
+
+    expect(received).toBeLessThan(expected)
+
+    Expected: < 1000
+    Received:   7215
+
+      117 |   await page.waitForTimeout(1500);
+      118 |   const b = await canvas.screenshot();
+    > 119 |   expect(await changed(page, a, b), "el gabinete siguió girando con la animación de la página en pausa").toBeLessThan(1000);
+          |                                                                                                          ^
+      120 | });
+      121 |
+      122 | test("ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira", async ({ page }) => {
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/adv4.spec.ts:119:106
+
+    Error Context: test-results/adv4-ADV-0014-99-con-la-pa-64e82-nete-3D-el-gabinete-no-gira-escritorio/error-context.md
+
+  2) [escritorio] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 1
+    Received: 0.6
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   0.4
+
+      116 |     }
+      117 |     await page.waitForTimeout(500);
+    > 118 |     expect(await ratio()).toBeCloseTo(before, 3);
+          |                           ^
+      119 |   });
+      120 | });
+      121 |
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/journey.spec.ts:118:27
+
+    Error Context: test-results/journey-movimiento-reducid-c5026--la-resolución-de-la-escena-escritorio/error-context.md
+
+  3) [movil] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+
+    Error: el gabinete siguió girando con la animación de la página en pausa
+
+    expect(received).toBeLessThan(expected)
+
+    Expected: < 1000
+    Received:   17425
+
+      117 |   await page.waitForTimeout(1500);
+      118 |   const b = await canvas.screenshot();
+    > 119 |   expect(await changed(page, a, b), "el gabinete siguió girando con la animación de la página en pausa").toBeLessThan(1000);
+          |                                                                                                          ^
+      120 | });
+      121 |
+      122 | test("ADV-0014-99 (control): con la pausa pulsada después de cargar, el gabinete no gira", async ({ page }) => {
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/adv4.spec.ts:119:106
+
+    Error Context: test-results/adv4-ADV-0014-99-con-la-pa-64e82-nete-3D-el-gabinete-no-gira-movil/error-context.md
+
+  4) [movil] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena 
+
+    Error: expect(received).toBeCloseTo(expected, precision)
+
+    Expected: 1.5
+    Received: 0.8980582524271845
+
+    Expected precision:    3
+    Expected difference: < 0.0005
+    Received difference:   0.6019417475728155
+
+      116 |     }
+      117 |     await page.waitForTimeout(500);
+    > 118 |     expect(await ratio()).toBeCloseTo(before, 3);
+          |                           ^
+      119 |   });
+      120 | });
+      121 |
+        at /home/claude/wt-verif5/apps/investor-site/v5/author-e2e/journey.spec.ts:118:27
+
+    Error Context: test-results/journey-movimiento-reducid-c5026--la-resolución-de-la-escena-movil/error-context.md
+
+  4 failed
+    [escritorio] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+    [escritorio] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena 
+    [movil] › v5/author-e2e/adv4.spec.ts:104:1 › ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira 
+    [movil] › v5/author-e2e/journey.spec.ts:104:3 › movimiento reducido › ADV-0014-87: leer despacio no baja la resolución de la escena 
+  2 passed (26.4s)

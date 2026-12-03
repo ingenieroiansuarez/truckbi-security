@@ -1,0 +1,23 @@
+
+ RUN  v5.1.0 /home/claude/adv-0014-hc2/apps/investor-site
+
+stdout | adv/adv-0014-hc2.test.ts > ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 > ADV-0014-79: la propia estimación del sitio supera el objetivo de USD 350–700 (R11) sin decirlo
+unidad camión puesta en Colombia: 646 a 1443 USD
+
+ ❯ adv/adv-0014-hc2.test.ts (10 tests | 8 failed) 113ms
+   ❯ ADV-0014-hc2 (H): contradicciones de documentación (5)
+     × ADV-0014-73: PRD.md sigue diciendo F1-01 a F1-15 tras agregar F1-16 32ms
+     × ADV-0014-74: el pánico desde la app del conductor no tiene fuente en el contrato de eventos 11ms
+     × ADV-0014-75: ningún ADR registra la decisión de stack Kotlin/Android (METODOLOGIA §6) 14ms
+     × ADV-0014-76: QUALITY_GATES no tiene herramienta de cobertura ni de mutación para Kotlin y el roadmap exige G06/G07 en Kotlin 1ms
+   ❯ ADV-0014-hc2 (H): presupuesto del hardware frente a la BOM y R11 (4)
+     × ADV-0014-77: la unidad para camión no cotiza el BMS, el cargador ni la batería que la BOM sí lista 1ms
+     × ADV-0014-78: el gabinete se cobra dos veces en la unidad para camión 2ms
+     × ADV-0014-79: la propia estimación del sitio supera el objetivo de USD 350–700 (R11) sin decirlo 2ms
+     × ADV-0014-80: un kit de banco 'para desarrollo, HIL y repuesto' en el MVP y tres kits para lo mismo en la Fase 2 1ms
+
+ Test Files  1 failed (1)
+      Tests  8 failed | 2 passed (10)
+   Start at  18:10:17
+   Duration  429ms (tests 68%, import 23%, transform 8%, worker 2%)
+

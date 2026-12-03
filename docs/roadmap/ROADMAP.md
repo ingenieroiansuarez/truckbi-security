@@ -27,6 +27,7 @@ FASE 1 · MVP de software
   Sprint 5  Simulador web
   Sprint 6  Identidad, pánico, tamper y auditoría
   Sprint 7  Evidencia: video de archivo, clips y cifrado
+  Sprint 7B Apps Android del operador y del conductor
   Sprint 8  Biblioteca completa de escenarios y campaña de fallas
   Sprint 9  Empaquetado ARM64 y endurecimiento
   Sprint 10 Experimento de visión (no bloquea la salida)
@@ -158,6 +159,20 @@ FASE 3 · Del hardware al camión (piloto)
 - **Carga:** 10 clips concurrentes cifrándose mientras la ingesta corre a P1; presupuesto de disco al llenarse.
 - **Salida:** F1-10 demostrado.
 
+### Sprint 7B: Apps Android del operador y del conductor (zona crítica)
+
+Decisión de ian del 24 de noviembre de 2026: el MVP 1 incluye dos APK. La arquitectura está en [ADR-0019](../arquitectura/adr/0019-apps-android-y-panico-desde-el-telefono.md): Kotlin nativo, pánico del teléfono por enlace local al edge (fuente `driver_app`), y la identidad del teléfono nunca marca el vehículo como atendido. **Antes de empezar:** PR de metodología con las herramientas de cobertura y mutación para Kotlin en QUALITY_GATES (ADV-0014-76).
+
+- **Objetivo:** el operador atiende incidentes desde un teléfono y el conductor se identifica y pide ayuda desde el suyo, sin que la app del conductor pueda cerrar ni ocultar un incidente (regla 3, ADR-0010).
+- **Entregables:** `apps/operator-android` (Kotlin): cola de incidentes, línea de tiempo, evidencia con URL de corta duración, cierre en dos acciones firmadas (R-007 y R-008) contra el canal de acciones del Sprint 4. `apps/driver-android` (Kotlin): identidad (complemento de NFC + PIN, nunca reemplazo) y pánico discreto; ninguna pantalla, API ni intent para cerrar, confirmar o descartar un incidente. Ambas sin datos personales reales ni secretos en el APK; llaves en el Android Keystore.
+- **Unitarios:** view models, firma de acciones, validación de respuestas (cobertura G06/G07 en Kotlin).
+- **Integración:** cada app contra mock-cloud y edge reales en Compose.
+- **E2E:** emulador Android: el operador cierra y confirma un incidente de S03; el conductor presiona pánico y el incidente aparece en la app del operador; sin red hacia la nube, el pánico abre `INCIDENT` en el edge y el journal lo registra, y al volver la red llega al operador (ADR-0019); el conductor intenta cerrar y no puede.
+- **Adv:** C, E, H.
+- **Seguridad:** test de arquitectura de que el APK del conductor no contiene rutas de cierre; repetición y falsificación de acciones firmadas; almacenamiento local cifrado; certificado fijado; análisis estático del APK (MobSF o equivalente).
+- **Carga:** 20 operadores conectados recibiendo incidentes a P1.
+- **Salida:** F1-16 demostrado.
+
 ### Sprint 8: Biblioteca completa de escenarios y campaña de fallas (zona crítica)
 
 - **Objetivo:** los 21 escenarios pasan y el sistema sobrevive a todo lo que se le puede hacer en simulación.
@@ -196,7 +211,7 @@ FASE 3 · Del hardware al camión (piloto)
 
 ### Sprint 11: Cierre de Fase 1
 
-- **Objetivo:** demostrar todos los criterios F1-01 a F1-15.
+- **Objetivo:** demostrar todos los criterios F1-01 a F1-16.
 - **Entregables:** corrida completa de todas las compuertas; revisión externa de seguridad por especialista (F1-13); corrección de hallazgos; demo de ian (F1-12); informe de cierre de Fase 1.
 - **Pruebas:** todas las suites completas, mutación completa, P1–P5 en la máquina de referencia, prueba de 30 días, barrido de seguridad completo.
 - **Adv:** revisión adversarial completa de todo lo corregido en el sprint (A, B, C + los que aplique), además de la revisión externa F1-13.

@@ -1,0 +1,40 @@
+
+> @truckbi-guardian/investor-site@0.1.0 check /home/claude/wt-verif5/apps/investor-site
+> astro check
+
+20:57:39 [types] Generated 338ms
+20:57:39 [check] Getting diagnostics for Astro files in /home/claude/wt-verif5/apps/investor-site...
+[96msrc/components/JourneyScene.tsx[0m:[93m42[0m:[93m33[0m - [93mwarning[0m[90m ts(6385): [0m'MutableRefObject' is deprecated.
+
+[7m42[0m const FxContext = createContext<MutableRefObject<ShotFx>>({ current: FX_START });
+[7m  [0m [93m                                ~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[96msrc/components/JourneyScene.tsx[0m:[93m9[0m:[93m3[0m - [93mwarning[0m[90m ts(6385): [0m'MutableRefObject' is deprecated.
+
+[7m9[0m   type MutableRefObject,
+[7m [0m [93m  ~~~~~~~~~~~~~~~~~~~~~[0m
+
+[96mtests/e2e/adv4.spec.ts[0m:[93m13[0m:[93m49[0m - [91merror[0m[90m ts(2345): [0mArgument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+
+[7m13[0m     const [ia, ib] = [await load(x), await load(y)];
+[7m  [0m [91m                                                ~[0m
+[96mtests/e2e/adv4.spec.ts[0m:[93m13[0m:[93m34[0m - [91merror[0m[90m ts(2345): [0mArgument of type 'string | undefined' is not assignable to parameter of type 'string'.
+  Type 'undefined' is not assignable to type 'string'.
+
+[7m13[0m     const [ia, ib] = [await load(x), await load(y)];
+[7m  [0m [91m                                 ~[0m
+[96mtests/e2e/adv4.spec.ts[0m:[93m10[0m:[93m50[0m - [91merror[0m[90m ts(2591): [0mCannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.
+
+[7m10[0m async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
+[7m  [0m [91m                                                 ~~~~~~[0m
+[96mtests/e2e/adv4.spec.ts[0m:[93m10[0m:[93m39[0m - [91merror[0m[90m ts(2591): [0mCannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.
+
+[7m10[0m async function changed(page: Page, a: Buffer, b: Buffer): Promise<number> {
+[7m  [0m [91m                                      ~~~~~~[0m
+
+Result (44 files): 
+- 4 errors
+- 0 warnings
+- 2 hints
+
+ ELIFECYCLE  Command failed with exit code 1.
