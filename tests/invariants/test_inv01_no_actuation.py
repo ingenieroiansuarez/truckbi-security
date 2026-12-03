@@ -468,9 +468,17 @@ def _capability_offenses(source: str) -> list[tuple[int, str]]:
 # camino del vehículo: no es Python, así que no entra en el chequeo de abajo. A cambio, su
 # código no puede hacer ninguna llamada de red (decisión de ian del 2026-12-03).
 STATIC_SITE_SRC = ROOT / "apps/investor-site/src"
+# Cualquier mención de ``fetch`` (también ``window.fetch`` o ``globalThis["fetch"]``), las
+# API de red del navegador, ``import()`` y toda URL absoluta que el navegador cargaría sola
+# (``src``, ``href`` de un ``<link>``/``<script>``, ``action``, ``import ... from``)
+# (V6-0013-04). Los enlaces ``<a href>`` no cargan nada hasta que alguien hace clic.
 NETWORK_CALL = re.compile(
-    r"\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\("
+    r"\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\(|"
+    r"\b(?:src|action|formaction|srcset|poster|data)\s*=\s*[\"'`(]?\s*(?:https?:)?//|"
+    r"\bfrom\s*[\"'`](?:https?:)?//|<link\b[^>]*\bhref\s*=\s*[\"']?(?:https?:)?//"
 )
+# Las fuentes tipográficas de Google las carga el sitio desde su primera versión (PR #14).
+ALLOWED_SITE_LOADS = re.compile(r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com\b")
 
 
 def test_static_site_makes_no_network_calls() -> None:
@@ -480,7 +488,7 @@ def test_static_site_makes_no_network_calls() -> None:
         for path in sorted(STATIC_SITE_SRC.rglob("*"))
         if path.is_file()
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if NETWORK_CALL.search(line)
+        if NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", line))
     ]
     assert offenders == []
 
@@ -491,6 +499,12 @@ def test_static_site_check_detects_a_network_call() -> None:
     assert NETWORK_CALL.search("navigator.sendBeacon(u, d)")
     assert NETWORK_CALL.search("const m = await import('./x')")
     assert not NETWORK_CALL.search("const prefetch = true")
+    assert NETWORK_CALL.search('<script src="https://x.invalid/t.js"></script>')
+    assert NETWORK_CALL.search('<link rel="stylesheet" href="https://x.invalid/s.css">')
+    assert not NETWORK_CALL.search('<a href="https://x.invalid/">fuente</a>')
+    assert not NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<link href="https://fonts.googleapis.com/css2">')
+    )
 
 
 def test_src_trees_contain_only_inspected_files() -> None:

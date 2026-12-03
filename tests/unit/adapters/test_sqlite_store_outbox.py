@@ -302,3 +302,33 @@ def test_migration_7_backfills_readable_p0_conflicts_only(db: Path) -> None:
     with SqliteEventStore.open(db, boot_id=BOOT) as store:
         marks = store._live().execute("SELECT event_id, state FROM outbox_marks").fetchall()
     assert marks == [(str(make_event(0, eid=2).event_id), "pending")]
+
+
+def test_an_event_with_the_id_of_a_conflict_mark_is_event_id_reused(db: Path) -> None:
+    """V6-0013-02: otro evento con el ``event_id`` con que ya sale un P0 en conflicto no
+    entra al journal (chocaría en la nube y trabaría el outbox)."""
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        panic = _conflicting_panic(store)
+        other = make_event(5, eid=2, event_type="ignition.changed", payload={"ignition_on": True})
+        assert store.receive(other).status is sqlite_store.ReceiptStatus.CONFLICT
+        assert [a.kind for a in store.anomalies()] == ["sequence_reused", "event_id_reused"]
+        assert [i.event_id for i in store.outbox_batch()].count(panic.event_id) == 1
+
+
+def test_a_derived_event_in_conflict_is_not_a_conflict_mark(db: Path) -> None:
+    """V6-0013-01: el edge reescribe sus derivados con otra secuencia; no salen como marca."""
+    payload = {
+        "dimension": "security",
+        "from_state": "NORMAL",
+        "to_state": "ALERT",
+        "rule_id": "R-001",
+        "rule_version": 1,
+        "cause_event_ids": [str(make_event(0, eid=1).event_id)],
+    }
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _deliver(store, [make_event(0, eid=1)])
+        derived = make_event(
+            0, eid=9, event_type="security.state_changed", payload=payload, source="edge"
+        )
+        assert store.receive(derived).status is sqlite_store.ReceiptStatus.CONFLICT
+        assert store._live().execute("SELECT count(*) FROM outbox_marks").fetchone()[0] == 0

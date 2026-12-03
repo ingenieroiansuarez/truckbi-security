@@ -238,22 +238,12 @@ def test_v6_0013_01_precondition_the_derived_incident_was_rewritten(tmp_path: Pa
         assert len(created) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0013-01: el incident.created del edge que chocó en la secuencia queda en "
-    "outbox_marks y también en el journal con el mismo event_id: sale dos veces en el lote",
-)
 def test_v6_0013_01_outbox_batch_has_unique_event_ids(tmp_path: Path) -> None:
     with _edge_derived_after_a_sequence_clash(tmp_path) as store:
         ids = _outbox_ids(store)
     assert len(ids) == len(set(ids)), ids
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0013-01: con el event_id repetido en el lote, cada ACK sale repetido; el "
-    "cliente no marca ninguno de los dos (error de protocolo) y el outbox nunca se vacía",
-)
 def test_v6_0013_01_the_outbox_drains_after_a_derived_sequence_clash(tmp_path: Path) -> None:
     with _edge_derived_after_a_sequence_clash(tmp_path) as store:
         _, last = _sync(store, tmp_path / "cloud.db")
@@ -357,12 +347,6 @@ def _reopen_v6(db: Path) -> SqliteEventStore:
     return store
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0013-03: tras la migración 7 el pánico se cita con un event_id derivado; el "
-    "reinicio no reconoce el incidente ya escrito y escribe otro incident.created con otro "
-    "incident_id para el mismo pánico",
-)
 def test_v6_0013_03_upgrade_does_not_open_a_second_incident(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -415,10 +399,6 @@ def _network_call() -> Any:
     return module.NETWORK_CALL
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0013-04: NETWORK_CALL (8addb00) no ve llamadas de red escritas de otra forma",
-)
 @pytest.mark.parametrize(
     "line",
     [

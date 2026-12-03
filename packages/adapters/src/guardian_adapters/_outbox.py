@@ -201,10 +201,19 @@ def enqueue_mark(conn: Connection, mark_id: int, event_id: UUID, kind: str) -> U
     del inbox o de otra marca ya lo tiene), con ``uuid5(NS_CONFLICT_SYNC, "{id}:{mark}")``.
     Devuelve el ``event_id`` con que sale."""
     sync_id = event_id
-    if kind != "sequence_reused" or conn.execute(_SQL_ID_TAKEN, {"id": str(event_id)}).fetchone():
+    if not own_id_is_free(conn, event_id, kind):
         sync_id = uuid5(NS_CONFLICT_SYNC, f"{event_id}:{mark_id}")
     conn.execute(_SQL_ENQUEUE_MARK, (mark_id, str(sync_id)))
     return sync_id
+
+
+def own_id_is_free(conn: Connection, event_id: UUID, kind: str) -> bool:
+    """¿El P0 en conflicto puede salir con su propio ``event_id``? No si reusa uno
+    (``event_id_reused``) o si ya lo tiene una fila del journal, del inbox u otra marca."""
+    return (
+        kind == "sequence_reused"
+        and conn.execute(_SQL_ID_TAKEN, {"id": str(event_id)}).fetchone() is None
+    )
 
 
 def pending_marks(conn: Connection, limit: int) -> list[tuple[int, str, int, str, bytes, str]]:
