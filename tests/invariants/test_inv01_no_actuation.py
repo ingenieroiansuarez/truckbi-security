@@ -473,12 +473,22 @@ STATIC_SITE_SRC = ROOT / "apps/investor-site/src"
 # (``src``, ``href`` de un ``<link>``/``<script>``, ``action``, ``import ... from``)
 # (V6-0013-04). Los enlaces ``<a href>`` no cargan nada hasta que alguien hace clic.
 NETWORK_CALL = re.compile(
-    r"\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\(|"
+    r"\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\(|@import\b|"
     r"\b(?:src|action|formaction|srcset|poster|data)\s*=\s*[\"'`(]?\s*(?:https?:)?//|"
-    r"\bfrom\s*[\"'`](?:https?:)?//|<link\b[^>]*\bhref\s*=\s*[\"']?(?:https?:)?//"
+    r"\bfrom\s*[\"'`](?:https?:)?//|\burl\s*\(\s*[\"']?\s*(?:https?:)?//|"
+    # Un ``href`` absoluto que no es de un ``<a>`` en la misma línea: así se ve también un
+    # ``<link>`` escrito en varias líneas (V7-0013-02). Un ``<a>`` partido en varias líneas
+    # se marcaría también: es un falso positivo seguro.
+    r"^(?:(?!<a\b).)*?\bhref\s*=\s*[\"'`{]?\s*(?:https?:)?//|"
+    r"setAttribute\s*\(\s*[\"'`](?:src|srcset|href|action|formaction|poster|data)[\"'`]|"
+    r"http-equiv\s*=\s*[\"']?refresh"
 )
 # Las fuentes tipográficas de Google las carga el sitio desde su primera versión (PR #14).
-ALLOWED_SITE_LOADS = re.compile(r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com\b")
+# El host termina ahí: ``fonts.googleapis.com.otro`` o ``fonts.gstatic.com@otro`` no se
+# borran (V7-0013-02).
+ALLOWED_SITE_LOADS = re.compile(
+    r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com(?=[/\"'`?#\s)>]|$)"
+)
 
 
 def test_static_site_makes_no_network_calls() -> None:
@@ -504,6 +514,19 @@ def test_static_site_check_detects_a_network_call() -> None:
     assert not NETWORK_CALL.search('<a href="https://x.invalid/">fuente</a>')
     assert not NETWORK_CALL.search(
         ALLOWED_SITE_LOADS.sub("", '<link href="https://fonts.googleapis.com/css2">')
+    )
+    assert NETWORK_CALL.search('  href="https://x.invalid/s.css"')
+    assert NETWORK_CALL.search("background: url(https://x.invalid/p.png);")
+    assert NETWORK_CALL.search('@import "s.css";')
+    assert NETWORK_CALL.search('img.setAttribute("src", u)')
+    assert not NETWORK_CALL.search('el.setAttribute("data-shot", id)')
+    assert NETWORK_CALL.search('<meta http-equiv="refresh" content="0; url=/x">')
+    assert not NETWORK_CALL.search('<path marker-end="url(#arrow)"></path>')
+    assert NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<img src="https://fonts.gstatic.com@x.invalid/p.gif">')
+    )
+    assert NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<script src="//fonts.googleapis.com.x.invalid/t.js">')
     )
 
 

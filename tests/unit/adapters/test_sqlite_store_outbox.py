@@ -332,3 +332,20 @@ def test_a_derived_event_in_conflict_is_not_a_conflict_mark(db: Path) -> None:
         )
         assert store.receive(derived).status is sqlite_store.ReceiptStatus.CONFLICT
         assert store._live().execute("SELECT count(*) FROM outbox_marks").fetchone()[0] == 0
+
+
+def test_present_counts_the_id_of_a_conflict_mark_as_taken(db: Path) -> None:
+    """V7-0013-01: el edge no debe elegir para un derivado el ``event_id`` de una marca."""
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        panic = _conflicting_panic(store)
+        free = make_event(7, eid=7).event_id
+        assert store.present([panic.event_id, free]) == {panic.event_id}
+
+
+def test_occupied_separates_rows_from_conflict_marks(db: Path) -> None:
+    """V7-0013-01: la proyección necesita saber cuál está ocupado solo por una marca."""
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        panic = _conflicting_panic(store)
+        row = make_event(0, eid=1).event_id
+        assert store.present([row]) == {row}
+        assert store.occupied([panic.event_id, row]) == ({row}, {panic.event_id})

@@ -714,7 +714,10 @@ class LiveProjection:
         free: tuple[int, dict[str, Any]] | None = None
         ids = [_candidate(NS_DERIVED, base, attempt) for attempt in range(_ID_ATTEMPTS)]
         # El candidato 0 se lee siempre; los demás, solo si están (una lectura para todos).
-        present = {ids[0], *self._store.present(ids[1:])}
+        # El ID con que sale una marca del outbox está ocupado aunque no tenga fila
+        # (V7-0013-01).
+        rows, marks = self._store.occupied(ids)
+        present = {ids[0], *rows}
         for attempt, candidate_id in enumerate(ids):
             candidate = {**envelope, "event_id": str(candidate_id)}
             try:
@@ -730,7 +733,12 @@ class LiveProjection:
                     self._reasons.add("derived_id_taken")
                 return None
             # Un ID que ocupa un evento agregado no lo ve ``event_json`` (V5-0011-01).
-            if existing is None and free is None and not self._store.is_aggregated(candidate_id):
+            if (
+                existing is None
+                and free is None
+                and candidate_id not in marks
+                and not self._store.is_aggregated(candidate_id)
+            ):
                 free = (attempt, candidate)
         if free is None:
             self._reasons.add("derived_id_exhausted")

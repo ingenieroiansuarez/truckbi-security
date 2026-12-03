@@ -186,12 +186,6 @@ def test_v7_0013_01_precondition_the_mark_holds_the_derived_id(store_path: Path)
         assert all(a.device_id == EDGE.device_id for a in reused)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0013-01: _resolve no ve los event_id de outbox_marks (present/event_json solo "
-    "miran journal e inbox); reintenta el mismo id 64 veces, el incident.created nunca se "
-    "escribe y la salud queda edge_sequence_exhausted",
-)
 def test_v7_0013_01_the_incident_is_written_when_a_mark_holds_its_id(store_path: Path) -> None:
     with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
         live = _derived_id_taken_by_a_mark(store)
@@ -205,11 +199,6 @@ def test_v7_0013_01_the_incident_is_written_when_a_mark_holds_its_id(store_path:
         assert "edge_sequence_exhausted" not in live.reasons
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0013-01: cada catch_up vuelve a intentar el derivado pendiente y escribe 64 "
-    "anomalías event_id_reused nuevas (P0, sin tope por tipo): la tabla crece sin límite",
-)
 def test_v7_0013_01_anomalies_do_not_grow_with_each_catch_up(store_path: Path) -> None:
     with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
         live = _derived_id_taken_by_a_mark(store)
@@ -307,20 +296,10 @@ def _flags(text: str) -> bool:
     return any(network.search(allowed.sub("", line)) for line in text.splitlines())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0013-02: el chequeo lee línea a línea; un <link> en varias líneas (la forma "
-    "que ya usan Base.astro y DocLayout.astro) con href absoluto no se detecta",
-)
 def test_v7_0013_02_multiline_link_is_seen() -> None:
     assert _flags('<link\n  rel="stylesheet"\n  href="https://example.invalid/s.css"\n/>')
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0013-02: ALLOWED_SITE_LOADS borra el prefijo de Google sin anclar el host: "
-    "fonts.googleapis.com.example.invalid o fonts.gstatic.com@example.invalid pasan",
-)
 @pytest.mark.parametrize(
     "line",
     [
@@ -332,10 +311,6 @@ def test_v7_0013_02_allowed_host_prefix_does_not_hide_another_host(line: str) ->
     assert _flags(line)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V7-0013-02: cargas que el navegador hace solo y que NETWORK_CALL no ve",
-)
 @pytest.mark.parametrize(
     "line",
     [

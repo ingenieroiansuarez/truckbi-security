@@ -244,8 +244,16 @@ _SQL_EVENT_BY_ID = (
 )
 _SQL_INBOX_OF_DEVICE = "SELECT raw, raw_sha256 FROM inbox WHERE device_id = ? ORDER BY arrival"
 _SQL_PRESENT_IDS = (
-    "SELECT event_id FROM journal WHERE event_id IN (SELECT value FROM json_each(?)) "
-    "UNION SELECT event_id FROM inbox WHERE event_id IN (SELECT value FROM json_each(?))"
+    "SELECT event_id, 0 FROM journal WHERE event_id IN (SELECT value FROM json_each(:ids)) "
+    "UNION SELECT event_id, 0 FROM inbox WHERE event_id IN (SELECT value FROM json_each(:ids))"
+)
+# Con outbox (migración 7), también el ``event_id`` con que sale una marca (marcado con 1):
+# un derivado del edge que lo use chocaría con ella y no se escribiría nunca (V7-0013-01).
+_SQL_PRESENT_IDS_OR_MARK = (
+    "SELECT event_id, 0 FROM journal WHERE event_id IN (SELECT value FROM json_each(:ids)) "
+    "UNION SELECT event_id, 0 FROM inbox WHERE event_id IN (SELECT value FROM json_each(:ids)) "
+    "UNION SELECT event_id, 1 FROM outbox_marks "
+    "WHERE event_id IN (SELECT value FROM json_each(:ids))"
 )
 _SQL_HAS_EVENT = (
     "SELECT 1 FROM journal WHERE event_id = ? UNION ALL SELECT 1 FROM inbox WHERE event_id = ?"
@@ -916,6 +924,7 @@ class SqliteEventStore:
         "_mutex",
         "_path",
         "_policy",
+        "_present_sql",
         "_rolled_back",
         "_seen_sql",
     )
@@ -935,6 +944,7 @@ class SqliteEventStore:
         self._known: dict[str, GuardianEvent] = {}
         self._known_lock = threading.Lock()
         self._seen_sql = _SQL_SEEN_EVENT_ID
+        self._present_sql = _SQL_PRESENT_IDS
         self._path = path
         self._conn: sqlite3.Connection | None = conn
         self._lock: sqlite3.Connection | None = lock
@@ -1011,8 +1021,7 @@ class SqliteEventStore:
             raise
         store = cls(path, conn, (lock, inode_lock), boot_id, fault_hook)
         store._rolled_back = rolled_back
-        if _has_outbox(conn):
-            store._seen_sql = _SQL_SEEN_EVENT_ID_OR_MARK
+        store._seen_sql, store._present_sql = _id_queries(conn)
         store._policy = policy if policy is not None else RetentionPolicy()
         if clock is not None:
             store._clock = clock
@@ -1466,10 +1475,19 @@ class SqliteEventStore:
         return bool(self._rows(_SQL_HAS_EVENT, (str(event_id), str(event_id))))
 
     def present(self, event_ids: list[UUID]) -> set[UUID]:
-        """Cuáles de esos ``event_id`` están confirmados (journal o inbox), en una sola
-        lectura: el edge mira todos los candidatos de un derivado (V6-0011-02)."""
+        """Cuáles de esos ``event_id`` están ocupados (journal, inbox o, con outbox, el ID
+        con que sale una marca), en una sola lectura: el edge mira todos los candidatos de
+        un derivado (V6-0011-02, V7-0013-01)."""
+        rows, marks = self.occupied(event_ids)
+        return rows | marks
+
+    def occupied(self, event_ids: list[UUID]) -> tuple[set[UUID], set[UUID]]:
+        """Como ``present``, separados: los que tienen fila (journal o inbox) y los que son
+        solo el ID con que sale una marca del outbox (V7-0013-01)."""
         ids = json.dumps([str(e) for e in event_ids])
-        return {UUID(str(row[0])) for row in self._rows(_SQL_PRESENT_IDS, (ids, ids))}
+        found = self._rows(self._present_sql, {"ids": ids})
+        rows = {UUID(str(row[0])) for row in found if not row[1]}
+        return rows, {UUID(str(row[0])) for row in found if row[1]} - rows
 
     def is_aggregated(self, event_id: UUID) -> bool:
         """¿Ese evento se confirmó como ``AGGREGATED``? (entre los últimos
@@ -1617,7 +1635,9 @@ class SqliteEventStore:
         except sqlite3.Error as exc:
             raise _translate(exc) from None
 
-    def _rows(self, sql: str, params: tuple[object, ...] = ()) -> list[tuple[Any, ...]]:
+    def _rows(
+        self, sql: str, params: tuple[object, ...] | dict[str, object] = ()
+    ) -> list[tuple[Any, ...]]:
         with self._mutex:
             conn = self._live()
             try:
@@ -1878,6 +1898,13 @@ def _syncs_as_mark(event: GuardianEvent) -> bool:
     return priority_of(event.event_type) is Priority.P0 and event.event_type not in (
         DERIVED_EVENT_TYPES
     )
+
+
+def _id_queries(conn: sqlite3.Connection) -> tuple[str, str]:
+    """Las lecturas de ``event_id`` ocupados: con outbox, también los de las marcas."""
+    if _has_outbox(conn):
+        return _SQL_SEEN_EVENT_ID_OR_MARK, _SQL_PRESENT_IDS_OR_MARK
+    return _SQL_SEEN_EVENT_ID, _SQL_PRESENT_IDS
 
 
 def _has_outbox(conn: sqlite3.Connection) -> bool:
