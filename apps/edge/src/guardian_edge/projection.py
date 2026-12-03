@@ -114,9 +114,11 @@ def format_utc(at: datetime) -> str:
 
 
 def _conflict_input(mark: ConflictMark) -> InputEvent:
+    # Se cita con el ``event_id`` con que el P0 sale a la nube: si el suyo ya lo usa otra
+    # fila, el incidente y sus derivados citan la copia que sí llega (ADV-0013-01/-54).
     base = to_input_event(mark.event)
     return InputEvent(
-        base.event_id,
+        mark.cited_id,
         base.event_type,
         base.sequence,
         base.occurred_at,

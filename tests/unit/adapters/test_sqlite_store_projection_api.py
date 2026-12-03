@@ -169,6 +169,8 @@ def test_migration_6_adds_after_position_with_the_last_row(db: Path) -> None:
     for column in ("after_position", "after_arrival", "reduce_after"):
         conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
     conn.execute("DROP TABLE outbox")
+    conn.execute("DROP VIEW outbox_all")
+    conn.execute("DROP TABLE outbox_marks")
     conn.execute("DELETE FROM schema_migrations WHERE version >= 6")
     conn.commit()
     conn.close()
@@ -186,6 +188,8 @@ def test_migration_6_on_an_empty_journal_backfills_zero(db: Path) -> None:
     for column in ("after_position", "after_arrival", "reduce_after"):
         conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
     conn.execute("DROP TABLE outbox")
+    conn.execute("DROP VIEW outbox_all")
+    conn.execute("DROP TABLE outbox_marks")
     conn.execute("DELETE FROM schema_migrations WHERE version >= 6")
     conn.commit()
     conn.close()

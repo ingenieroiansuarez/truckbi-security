@@ -251,11 +251,6 @@ def test_incident_moved_to_recovery_without_verified_operator_action_is_rejected
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-54: el incident.created de un pánico en conflicto se retiene para siempre "
-    "como inv02_weak_sources: la nube nunca ve el incidente",
-)
 def test_panic_incident_in_conflict_reaches_the_cloud(tmp_path: Path, sim_env: None) -> None:
     store = _panic_in_conflict(tmp_path, "connectivity.gnss_lost", {"link": "gnss"})
     with store:
@@ -266,11 +261,6 @@ def test_panic_incident_in_conflict_reaches_the_cloud(tmp_path: Path, sim_env: N
     assert kinds == ["panic"], kinds
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-54: el panic.pressed en conflicto no está en el journal ni en el outbox: "
-    "la nube tiene un incidente de pánico cuya única fuente es un door.closed",
-)
 def test_panic_in_conflict_is_traceable_in_the_cloud(tmp_path: Path, sim_env: None) -> None:
     store = _panic_in_conflict(
         tmp_path, "door.closed", {"door": "driver", "sensor_id": "door-driver"}

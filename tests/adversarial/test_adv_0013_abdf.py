@@ -100,11 +100,6 @@ def store(tmp_path: Path) -> Iterator[SqliteEventStore]:
 # ---------------------------------------------------------------- ADV-0013-01
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0013-01: el incidente de un pánico en conflicto cita una fuente que nunca "
-    "entra al outbox; la nube lo rechaza missing_source y queda held_invalid para siempre",
-)
 def test_adv_0013_01_conflict_panic_incident_reaches_the_cloud(
     store: SqliteEventStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

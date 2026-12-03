@@ -191,6 +191,8 @@ def _as_before_migration_5(db: Path) -> None:
     conn.execute("DELETE FROM usage WHERE bucket = 'compaction'")
     # Las migraciones 6 (ADR-0017) y 7 (outbox) son posteriores: se deshacen también.
     conn.execute("DROP TABLE outbox")
+    conn.execute("DROP VIEW outbox_all")
+    conn.execute("DROP TABLE outbox_marks")
     conn.execute("DROP INDEX anomalies_after_arrival")
     for column in ("after_position", "after_arrival", "reduce_after"):
         conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")

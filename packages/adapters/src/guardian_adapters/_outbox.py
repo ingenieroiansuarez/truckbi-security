@@ -13,11 +13,12 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
-from uuid import UUID
+from uuid import UUID, uuid5
 
 __all__ = [
     "HOLD_CODES",
     "MIGRATION_SQL",
+    "NS_CONFLICT_SYNC",
     "OUTBOX_SINCE",
     "OutboxItem",
     "OutboxState",
@@ -37,8 +38,23 @@ MIGRATION_SQL = """
         ) STRICT;
         CREATE INDEX outbox_by_state ON outbox (state, position);
         INSERT INTO outbox (position, event_id, state)
-            SELECT position, event_id, 'pending' FROM journal ORDER BY position
+            SELECT position, event_id, 'pending' FROM journal ORDER BY position;
+        CREATE TABLE outbox_marks (
+            mark_id INTEGER PRIMARY KEY,
+            event_id TEXT NOT NULL UNIQUE,
+            state TEXT NOT NULL
+                CHECK (state IN ('pending', 'synced', 'held_invalid', 'held_version')),
+            reason TEXT
+        ) STRICT;
+        CREATE INDEX outbox_marks_by_state ON outbox_marks (state, mark_id);
+        CREATE VIEW outbox_all AS
+            SELECT event_id, state FROM outbox UNION ALL SELECT event_id, state FROM outbox_marks
         """
+
+# ``event_id`` con que sale a la nube un P0 en conflicto que no puede salir con el suyo (ya lo
+# usa otra fila: ``event_id_reused``), ``uuid5(NS_CONFLICT_SYNC, f"{event_id}:{mark_id}")``
+# (ADV-0013-01/-54, decisión de ian del 2026-12-03, PROTOCOLO_EVENTOS §3.6).
+NS_CONFLICT_SYNC = UUID("6f1d2c8a-3b47-5e90-8c2d-91a4e7b05f13")
 
 # El patrón de ``schema_version`` del schema v1.
 _VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
@@ -64,24 +80,59 @@ _SQL_PENDING = (
     "WHERE o.state = 'pending' "
     "AND CASE WHEN json_valid(CAST(j.raw AS TEXT)) THEN NOT EXISTS ("
     "SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') ELSE 1 END "
+    " AS r JOIN outbox_all AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    "ELSE 1 END "
     "AND CASE WHEN json_valid(CAST(j.raw AS TEXT)) THEN NOT EXISTS ("
     "SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') ELSE 1 END "
+    " AS r JOIN outbox_all AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    "ELSE 1 END "
     "ORDER BY o.position LIMIT ?"
 )
+# Las filas del journal (``outbox``) y los P0 en conflicto (``outbox_marks``) cambian juntas.
 _SQL_MARK_SYNCED = (
     "UPDATE outbox SET state = 'synced', reason = NULL "
-    "WHERE event_id IN (SELECT value FROM json_each(?)) AND state = 'pending'"
+    "WHERE event_id IN (SELECT value FROM json_each(?)) AND state = 'pending'",
+    "UPDATE outbox_marks SET state = 'synced', reason = NULL "
+    "WHERE event_id IN (SELECT value FROM json_each(?)) AND state = 'pending'",
 )
-_SQL_HOLD = "UPDATE outbox SET state = ?, reason = ? WHERE event_id = ? AND state = 'pending'"
+_SQL_HOLD = (
+    "UPDATE outbox SET state = ?, reason = ? WHERE event_id = ? AND state = 'pending'",
+    "UPDATE outbox_marks SET state = ?, reason = ? WHERE event_id = ? AND state = 'pending'",
+)
+_SQL_ID_TAKEN = (
+    "SELECT 1 FROM journal WHERE event_id = :id "
+    "UNION ALL SELECT 1 FROM inbox WHERE event_id = :id "
+    "UNION ALL SELECT 1 FROM outbox_marks WHERE event_id = :id"
+)
+_SQL_ENQUEUE_MARK = (
+    "INSERT OR IGNORE INTO outbox_marks (mark_id, event_id, state) VALUES (?, ?, 'pending')"
+)
+_SQL_PENDING_MARKS = (
+    "SELECT m.mark_id, m.event_id, a.after_position, a.event_id, a.raw, a.raw_sha256 "
+    "FROM outbox_marks AS m JOIN anomalies AS a ON a.id = m.mark_id "
+    "WHERE m.state = 'pending' ORDER BY m.mark_id LIMIT ?"
+)
+_SQL_MARK_SYNC_IDS = "SELECT mark_id, event_id FROM outbox_marks"
+_SQL_HELD_VERSION_MARKS = (
+    "SELECT m.mark_id, a.raw FROM outbox_marks AS m JOIN anomalies AS a ON a.id = m.mark_id "
+    "WHERE m.state = 'held_version' ORDER BY m.mark_id"
+)
+_SQL_RELEASE_MARK = (
+    "UPDATE outbox_marks SET state = 'pending', reason = NULL "
+    "WHERE mark_id = ? AND state = 'held_version'"
+)
+_SQL_COUNTS_MARKS = "SELECT state, count(*) FROM outbox_marks GROUP BY state"
+_SQL_OLDEST_MARK = (
+    "SELECT min(a.after_position) FROM outbox_marks AS m JOIN anomalies AS a ON a.id = m.mark_id "
+    "WHERE m.state = 'pending'"
+)
 _SQL_WAITS_FOR_VERSION = (
     "SELECT 1 FROM outbox AS o JOIN journal AS j ON j.position = o.position "
     "WHERE o.event_id = ? AND CASE WHEN json_valid(CAST(j.raw AS TEXT)) THEN ("
     "EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.source_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
+    " AS r JOIN outbox_all AS h ON h.event_id = r.value WHERE h.state = 'held_version') "
     "OR EXISTS (SELECT 1 FROM json_each(CAST(j.raw AS TEXT), '$.payload.cause_event_ids')"
-    " AS r JOIN outbox AS h ON h.event_id = r.value WHERE h.state = 'held_version')) "
+    " AS r JOIN outbox_all AS h ON h.event_id = r.value WHERE h.state = 'held_version')) "
     "ELSE 0 END"
 )
 _SQL_HELD_VERSION = (
@@ -144,10 +195,37 @@ def pending_rows(conn: Connection, limit: int) -> list[tuple[int, str, bytes, st
     ]
 
 
+def enqueue_mark(conn: Connection, mark_id: int, event_id: UUID, kind: str) -> UUID:
+    """La entrada ``pending`` de un P0 en conflicto (misma transacción que su anomalía). Sale
+    con su ``event_id`` si nadie más lo usa; si no (``event_id_reused``, o una fila del journal,
+    del inbox o de otra marca ya lo tiene), con ``uuid5(NS_CONFLICT_SYNC, "{id}:{mark}")``.
+    Devuelve el ``event_id`` con que sale."""
+    sync_id = event_id
+    if kind != "sequence_reused" or conn.execute(_SQL_ID_TAKEN, {"id": str(event_id)}).fetchone():
+        sync_id = uuid5(NS_CONFLICT_SYNC, f"{event_id}:{mark_id}")
+    conn.execute(_SQL_ENQUEUE_MARK, (mark_id, str(sync_id)))
+    return sync_id
+
+
+def pending_marks(conn: Connection, limit: int) -> list[tuple[int, str, int, str, bytes, str]]:
+    """Los P0 en conflicto pendientes, en orden de detección: ``(mark_id, sync_id,
+    after_position, event_id original, raw, huella)``."""
+    return [
+        (int(m), str(s), int(p), str(e), raw if isinstance(raw, bytes) else b"", str(d))
+        for m, s, p, e, raw, d in conn.execute(_SQL_PENDING_MARKS, (limit,)).fetchall()
+    ]
+
+
+def mark_sync_ids(conn: Connection) -> dict[int, UUID]:
+    """``mark_id`` → ``event_id`` con que ese P0 en conflicto sale a la nube."""
+    return {int(m): UUID(str(e)) for m, e in conn.execute(_SQL_MARK_SYNC_IDS).fetchall()}
+
+
 def mark_synced(conn: Connection, event_ids: Iterable[UUID]) -> None:
     ids = [str(e) for e in event_ids]
     if ids:
-        conn.execute(_SQL_MARK_SYNCED, (json.dumps(ids),))
+        for sql in _SQL_MARK_SYNCED:
+            conn.execute(sql, (json.dumps(ids),))
 
 
 def hold(conn: Connection, event_id: UUID, reason: str, code: str) -> None:
@@ -156,7 +234,8 @@ def hold(conn: Connection, event_id: UUID, reason: str, code: str) -> None:
         # el derivado sigue ``pending`` y no sale hasta que ``release_version`` la suelte
         # (ADV-0013-02, PROTOCOLO_EVENTOS §3.5).
         return
-    conn.execute(_SQL_HOLD, (HOLD_CODES[code], reason, str(event_id)))
+    for sql in _SQL_HOLD:
+        conn.execute(sql, (HOLD_CODES[code], reason, str(event_id)))
 
 
 def _waits_for_version(conn: Connection, event_id: UUID) -> bool:
@@ -167,6 +246,9 @@ def release_version(conn: Connection, max_minor: int) -> None:
     for position, raw in conn.execute(_SQL_HELD_VERSION).fetchall():
         if schema_minor(bytes(raw)) <= max_minor:
             conn.execute(_SQL_RELEASE, (int(position),))
+    for mark_id, raw in conn.execute(_SQL_HELD_VERSION_MARKS).fetchall():
+        if schema_minor(bytes(raw)) <= max_minor:
+            conn.execute(_SQL_RELEASE_MARK, (int(mark_id),))
 
 
 def schema_minor(raw: bytes) -> int:
@@ -186,15 +268,25 @@ def parse_minor(version: str) -> int:
 
 
 def state(conn: Connection) -> OutboxState:
-    counts = {str(s): int(n) for s, n in conn.execute(_SQL_COUNTS).fetchall()}
-    oldest = conn.execute(_SQL_OLDEST).fetchone()[0]
+    counts: dict[str, int] = {}
+    for sql in (_SQL_COUNTS, _SQL_COUNTS_MARKS):
+        for s, n in conn.execute(sql).fetchall():
+            counts[str(s)] = counts.get(str(s), 0) + int(n)
+    oldest = min(
+        (
+            int(o)
+            for o in (conn.execute(q).fetchone()[0] for q in (_SQL_OLDEST, _SQL_OLDEST_MARK))
+            if o is not None
+        ),
+        default=None,
+    )
     compacted = int(conn.execute(_SQL_TOTAL, (COMPACTED_UNSYNCED,)).fetchone()[0])
     return OutboxState(
         pending=counts.get("pending", 0),
         synced=counts.get("synced", 0),
         held_invalid=counts.get("held_invalid", 0),
         held_version=counts.get("held_version", 0),
-        oldest_pending=None if oldest is None else int(oldest),
+        oldest_pending=oldest,
         compacted_unsynced=compacted,
     )
 
@@ -211,6 +303,7 @@ def hold_corrupted(conn: Connection, event_ids: Iterable[str]) -> int:
     """Retiene las entradas de filas del journal que no pasan su huella o su contrato.
     Devuelve cuántas cambió: un índice desfasado puede devolver una ya retenida (V4-0013-02)."""
     return sum(
-        int(conn.execute(_SQL_HOLD, ("held_invalid", JOURNAL_CORRUPTED, e)).rowcount)
+        int(conn.execute(sql, ("held_invalid", JOURNAL_CORRUPTED, e)).rowcount)
         for e in event_ids
+        for sql in _SQL_HOLD
     )

@@ -221,6 +221,8 @@ _SQL_CONFLICT_MARKS = (
     "SELECT id, after_position, reduce_after, raw, raw_sha256 FROM anomalies "
     "WHERE id > ? ORDER BY id"
 )
+_SQL_ANOMALY_ID = "SELECT id FROM anomalies WHERE kind = ? AND event_id = ? AND raw_sha256 = ?"
+_SQL_ALL_MARKS = "SELECT id, kind, event_id, raw, raw_sha256 FROM anomalies ORDER BY id"
 _SQL_MARK_PLACES = "SELECT id, reduce_after FROM anomalies WHERE id <= ? ORDER BY id"
 _SQL_EVENT_BY_ID = (
     "SELECT raw, raw_sha256 FROM journal WHERE event_id = ? "
@@ -365,6 +367,18 @@ def _backfill_chain(conn: sqlite3.Connection) -> None:
         count += 1
     if count:
         conn.execute(_SQL_SET_HEAD, (count, chain))
+
+
+def _backfill_marks(conn: sqlite3.Connection) -> None:
+    # Una base anterior a la migración 7 puede tener P0 en conflicto: también salen a la nube
+    # (ADV-0013-01/-54). Una anomalía ilegible no es un P0 que se sepa: no entra.
+    for mark_id, kind, event_id, raw, digest in conn.execute(_SQL_ALL_MARKS).fetchall():
+        try:
+            event = _decode(bytes(raw), str(digest))
+        except JournalCorrupted:
+            continue
+        if str(event.event_id) == str(event_id) and priority_of(event.event_type) is Priority.P0:
+            _outbox.enqueue_mark(conn, int(mark_id), event.event_id, str(kind))
 
 
 def _backfill_usage(conn: sqlite3.Connection) -> None:
@@ -599,8 +613,9 @@ MIGRATIONS: tuple[Migration, ...] = (
         """,
     ),
     # Una entrada de outbox por fila del journal, escrita en la misma transacción que la
-    # fila (SPRINT-04-PLAN §4.2). Lo que ya estaba en el journal queda ``pending``.
-    Migration(7, "outbox", _outbox.MIGRATION_SQL),
+    # fila (SPRINT-04-PLAN §4.2). Lo que ya estaba en el journal queda ``pending``, y también
+    # los P0 en conflicto que ya estaban en ``anomalies`` (ADV-0013-01/-54).
+    Migration(7, "outbox", _outbox.MIGRATION_SQL, after=_backfill_marks),
 )
 LATEST_VERSION = MIGRATIONS[-1].version
 # Lote de sincronización por defecto (PROTOCOLO_EVENTOS §4: hasta 500 eventos).
@@ -674,6 +689,15 @@ class ConflictMark:
     # registrarla; si no, la de la última fila que llegó antes que ella, cuando pase al
     # journal. ``None`` mientras esa fila siga en el inbox (ADV-0011-01).
     reduce_after: int | None = None
+    # ``event_id`` con que el P0 sale a la nube (``None``: el suyo). Es otro cuando el suyo ya
+    # lo usa otra fila (``event_id_reused``): el reducer lo cita con este, así el incidente y
+    # sus fuentes llegan a la nube (ADV-0013-01/-54, PROTOCOLO_EVENTOS §3.6).
+    sync_id: UUID | None = None
+
+    @property
+    def cited_id(self) -> UUID:
+        """El ``event_id`` con que el reducer y la nube citan este P0."""
+        return self.event.event_id if self.sync_id is None else self.sync_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -861,6 +885,8 @@ class SqliteEventStore:
         "_dead",
         "_fault_hook",
         "_inode_lock",
+        "_known",
+        "_known_lock",
         "_lock",
         "_marks",
         "_marks_damaged",
@@ -881,6 +907,11 @@ class SqliteEventStore:
         fault_hook: FaultHook | None,
     ) -> None:
         lock, inode_lock = locks
+        # Eventos que este proceso validó al recibirlos, por su huella: la lectura del journal
+        # no los vuelve a validar contra el schema si sus bytes tienen esa huella (la proyección
+        # relee lo que acaba de escribir, ADV-0011-55). Acotado y vaciado al leer.
+        self._known: dict[str, GuardianEvent] = {}
+        self._known_lock = threading.Lock()
         self._path = path
         self._conn: sqlite3.Connection | None = conn
         self._lock: sqlite3.Connection | None = lock
@@ -1026,7 +1057,28 @@ class SqliteEventStore:
                 self._close_windows(conn)
                 return [self._receive_one(conn, e, r) for e, r in prepared]
 
-            return self._transaction(conn, body)
+            receipts = self._transaction(conn, body)
+        self._remember(
+            (e, r)
+            for (e, r), receipt in zip(prepared, receipts, strict=True)
+            if receipt.status is ReceiptStatus.ACCEPTED
+        )
+        return receipts
+
+    def _remember(self, accepted: Iterable[tuple[GuardianEvent, bytes]]) -> None:
+        with self._known_lock:
+            for event, raw in accepted:
+                self._known[_sha256(raw)] = event
+                if len(self._known) > _READ_CHUNK:
+                    del self._known[next(iter(self._known))]
+
+    def _decode_known(self, raw: bytes, digest: str) -> GuardianEvent:
+        if _sha256(raw) == digest:
+            with self._known_lock:
+                known = self._known.pop(digest, None)
+            if known is not None:
+                return known
+        return _decode(raw, digest)
 
     def process_inbox(self, limit: int | None = None) -> int:
         """Mueve eventos del inbox al journal en orden de llegada, en una transacción."""
@@ -1209,7 +1261,8 @@ class SqliteEventStore:
                 conn.execute(_SQL_COUNT_OVERFLOW, (kind, scope))
                 return Receipt(event.event_id, ReceiptStatus.CONFLICT)
         # Una re-entrega de la misma anomalía no la repite: la tabla no crece sin límite.
-        inserted = conn.execute(
+        digest = _sha256(raw)
+        cursor = conn.execute(
             _SQL_INSERT_ANOMALY,
             (
                 kind,
@@ -1217,12 +1270,16 @@ class SqliteEventStore:
                 event.device_id,
                 event.sequence,
                 raw,
-                _sha256(raw),
+                digest,
                 str(self._boot_id),
             ),
-        ).rowcount
-        if inserted:
+        )
+        if cursor.rowcount:
             _retention.add_usage(conn, ANOMALIES_BUCKET, len(raw))
+            if priority_of(event.event_type) is Priority.P0 and _has_outbox(conn):
+                # El P0 en conflicto también sale a la nube (ADV-0013-01/-54).
+                mark_id = conn.execute(_SQL_ANOMALY_ID, (kind, str(event.event_id), digest))
+                _outbox.enqueue_mark(conn, int(mark_id.fetchone()[0]), event.event_id, kind)
         return Receipt(event.event_id, ReceiptStatus.CONFLICT)
 
     # ---------- lectura ----------
@@ -1277,7 +1334,9 @@ class SqliteEventStore:
         (ADV-0011-55)."""
         with self._marks_lock:
             seen = self._marks_seen
-            for mark_id, after, place, raw, digest in self._rows(_SQL_CONFLICT_MARKS, (seen,)):
+            rows = self._rows(_SQL_CONFLICT_MARKS, (seen,))
+            sync_ids = self._read(_mark_sync_ids) if rows else {}
+            for mark_id, after, place, raw, digest in rows:
                 seen = int(mark_id)
                 try:
                     event = _decode(bytes(raw), str(digest))
@@ -1285,8 +1344,13 @@ class SqliteEventStore:
                     self._marks_damaged += 1
                     continue
                 if priority_of(event.event_type) is Priority.P0:
+                    sync_id = sync_ids.get(seen)
                     self._marks[seen] = ConflictMark(
-                        int(after), event, seen, None if place is None else int(place)
+                        int(after),
+                        event,
+                        seen,
+                        None if place is None else int(place),
+                        None if sync_id == event.event_id else sync_id,
                     )
             self._marks_seen = seen
             if any(m.reduce_after is None for m in self._marks.values()):
@@ -1359,7 +1423,7 @@ class SqliteEventStore:
         self._live()
         while rows := self._rows(_SQL_JOURNAL_SINCE, (position, _READ_CHUNK)):
             for row_position, event_id, row_device, sequence, raw, digest in rows:
-                event = _decode(bytes(raw), str(digest))
+                event = self._decode_known(bytes(raw), str(digest))
                 if (str(event.event_id), event.device_id, event.sequence) != (
                     event_id,
                     row_device,
@@ -1421,11 +1485,25 @@ class SqliteEventStore:
         ``JournalCorrupted`` (ADV-0013-03). Fuera de eso solo lee."""
         _positive("limit", limit)
         _positive("max_bytes", max_bytes)
-        rows = self._read(lambda c: _outbox.pending_rows(c, limit))
         items: list[OutboxItem] = []
         total = 0
         decoded: list[tuple[int, GuardianEvent, bytes]] = []
         damaged: list[str] = []
+        # Primero los P0 en conflicto: salen antes que los derivados que los citan, y con el
+        # ``event_id`` que les tocó si el suyo ya estaba usado (ADV-0013-01/-54).
+        marks = self._read(lambda c: _outbox.pending_marks(c, limit) if _has_outbox(c) else [])
+        for _mark_id, sync_id, after, event_id, stored, digest in marks:
+            try:
+                event = _decode_row(stored, digest, event_id)
+            except JournalCorrupted:
+                damaged.append(sync_id)
+                continue
+            if str(event.event_id) == sync_id:
+                decoded.append((after, event, stored))
+            else:
+                event = event.model_copy(update={"event_id": UUID(sync_id)})
+                decoded.append((after, event, serialize_event(event)))
+        rows = self._read(lambda c: _outbox.pending_rows(c, limit - len(marks)))
         for position, event_id, raw, digest in rows:
             try:
                 decoded.append((position, _decode_row(raw, digest, event_id), raw))
@@ -1690,7 +1768,7 @@ def _move_inbox(conn: sqlite3.Connection, limit: int | None, boot_id: UUID) -> i
     head = conn.execute(_SQL_HEAD).fetchone()
     count, chain = (int(head[0]), str(head[1])) if head is not None else (0, _GENESIS)
     moved = 0
-    outbox = int(conn.execute(_SQL_SCHEMA_VERSION).fetchone()[0]) >= _outbox.OUTBOX_SINCE
+    outbox = _has_outbox(conn)
     for arrival, raw, digest in rows:
         try:
             event = _decode(bytes(raw), digest)
@@ -1768,6 +1846,14 @@ def _verify_chain(reader: sqlite3.Connection) -> None:
         count, chain = count + beats, after
     if (count, chain) != expected:
         raise JournalCorrupted("la cadena del journal no coincide")
+
+
+def _has_outbox(conn: sqlite3.Connection) -> bool:
+    return int(conn.execute(_SQL_SCHEMA_VERSION).fetchone()[0]) >= _outbox.OUTBOX_SINCE
+
+
+def _mark_sync_ids(conn: sqlite3.Connection) -> dict[int, UUID]:
+    return _outbox.mark_sync_ids(conn) if _has_outbox(conn) else {}
 
 
 def _decode_row(raw: bytes, digest: str, event_id: str) -> GuardianEvent:
