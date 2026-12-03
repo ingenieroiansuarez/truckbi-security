@@ -474,20 +474,26 @@ STATIC_SITE_SRC = ROOT / "apps/investor-site/src"
 # (V6-0013-04). Los enlaces ``<a href>`` no cargan nada hasta que alguien hace clic.
 NETWORK_CALL = re.compile(
     r"\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\(|@import\b|"
-    r"\b(?:src|action|formaction|srcset|poster|data)\s*=\s*[\"'`(]?\s*(?:https?:)?//|"
-    r"\bfrom\s*[\"'`](?:https?:)?//|\burl\s*\(\s*[\"']?\s*(?:https?:)?//|"
-    # Un ``href`` absoluto que no es de un ``<a>`` en la misma línea: así se ve también un
-    # ``<link>`` escrito en varias líneas (V7-0013-02). Un ``<a>`` partido en varias líneas
-    # se marcaría también: es un falso positivo seguro.
-    r"^(?:(?!<a\b).)*?\bhref\s*=\s*[\"'`{]?\s*(?:https?:)?//|"
-    r"setAttribute\s*\(\s*[\"'`](?:src|srcset|href|action|formaction|poster|data)[\"'`]|"
-    r"http-equiv\s*=\s*[\"']?refresh"
+    r"\bnew\s+(?:Audio|Image|Worker|SharedWorker)\b|\blocation\s*\.\s*(?:replace|assign)\b|"
+    r"\blocation(?:\s*\.\s*href)?\s*=[^=]|\bwindow\s*\.\s*open\s*\(|"
+    r"setAttribute\s*\(\s*[\"'`](?:src|srcset|href|action|formaction|poster|data|background)[\"'`]|"
+    r"http-equiv\s*=\s*[\"']?refresh|"
+    # Lista positiva (V8-0013-02): toda URL absoluta cuenta como carga salvo las que
+    # ``ALLOWED_SITE_LOADS`` borra antes. Así no hace falta conocer cada forma de cargar
+    # (``src={...}``, ``srcset``, ``image-set``, ``background=``, un ``<link>`` partido).
+    r"(?:https?:)?//[A-Za-z0-9\[]"
 )
-# Las fuentes tipográficas de Google las carga el sitio desde su primera versión (PR #14).
-# El host termina ahí: ``fonts.googleapis.com.otro`` o ``fonts.gstatic.com@otro`` no se
-# borran (V7-0013-02).
+# Lo único con URL absoluta que el sitio puede tener:
+# - las fuentes tipográficas de Google, que carga desde su primera versión (PR #14), con el
+#   host terminado ahí (``fonts.googleapis.com.otro`` no se borra, V7-0013-02);
+# - el ``href`` literal de un ``<a>`` y el campo ``url:`` de una cita (enlaces que el
+#   navegador no sigue solo);
+# - el ``xmlns`` de SVG del W3C (un nombre, no una carga).
 ALLOWED_SITE_LOADS = re.compile(
-    r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com(?=[/\"'`?#\s)>]|$)"
+    r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com(?=[/\"'`?#\s)>]|$)|"
+    r"<a\b[^>]*?\bhref\s*=\s*([\"'])https://[^\"'\s]*\1|"
+    r"\burl:\s*([\"'])https://[^\"'\s]*\2|"
+    r"\bxmlns(?::\w+)?\s*=\s*([\"'])http://www\.w3\.org/[^\"'\s]*\3"
 )
 
 
@@ -511,7 +517,12 @@ def test_static_site_check_detects_a_network_call() -> None:
     assert not NETWORK_CALL.search("const prefetch = true")
     assert NETWORK_CALL.search('<script src="https://x.invalid/t.js"></script>')
     assert NETWORK_CALL.search('<link rel="stylesheet" href="https://x.invalid/s.css">')
-    assert not NETWORK_CALL.search('<a href="https://x.invalid/">fuente</a>')
+    assert not NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", '<a href="https://x.invalid/">f</a>'))
+    assert not NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", 'url: "https://x.invalid/a",'))
+    assert NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", '<img src={"https://x.invalid/p"} />'))
+    assert NETWORK_CALL.search('const a = new Audio("/a.mp3");')
+    assert NETWORK_CALL.search('location.replace("/x")')
+    assert not NETWORK_CALL.search("if (location.hash === x) {}")
     assert not NETWORK_CALL.search(
         ALLOWED_SITE_LOADS.sub("", '<link href="https://fonts.googleapis.com/css2">')
     )

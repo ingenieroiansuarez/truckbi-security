@@ -209,13 +209,6 @@ def test_v8_0013_01_precondition_the_tick_is_written_after_skipping(store_path: 
         assert [t.sequence for t in ticks] == [sequence + 1]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V8-0013-01: _free_tick_id solo mira has_event/is_aggregated, no outbox_marks: el "
-    "edge elige para su clock.tick el id de una marca, recibe CONFLICT event_id_reused, deja "
-    "una anomalía a su propio nombre y pierde una secuencia (lo que V7-0013-01 corrigió para "
-    "los derivados)",
-)
 def test_v8_0013_01_the_tick_does_not_take_the_id_of_a_mark(store_path: Path) -> None:
     with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
         _tick_after_a_mark_on_its_id(store)
@@ -251,11 +244,6 @@ def test_v8_v7_02_current_site_is_clean() -> None:
     _inv01.test_static_site_makes_no_network_calls()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V8-0013-02: NETWORK_CALL sigue siendo una lista negativa; estas cargas automáticas "
-    "con URL absoluta de otro host no se detectan",
-)
 @pytest.mark.parametrize(
     "line",
     [

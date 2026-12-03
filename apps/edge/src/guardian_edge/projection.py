@@ -675,7 +675,8 @@ class LiveProjection:
         base = _tick_id(self._edge.device_id, self._edge.boot_id, sequence)
         for attempt in range(_ID_ATTEMPTS):
             candidate = _candidate(NS_TICK, base, attempt)
-            if not self._store.has_event(candidate) and not self._store.is_aggregated(candidate):
+            # ``present`` ve también el ID con que sale una marca del outbox (V8-0013-01).
+            if not self._store.present([candidate]) and not self._store.is_aggregated(candidate):
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return candidate
