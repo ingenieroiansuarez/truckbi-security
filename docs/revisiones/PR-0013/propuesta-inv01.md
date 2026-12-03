@@ -1,6 +1,11 @@
 # Propuesta para ian: ampliar el test de INV-01 (a) para el Sprint 4
 
-**Estado:** propuesta, sin aplicar. El autor no modifica el test de un invariante de seguridad física; lo decide ian.
+**Estado:** aplicada el 2026-12-03, con la aprobación de ian ("sí a tus recomendaciones"). Al aplicarla, dos partes del diff de abajo fallaban y se ajustaron sin agregar permisos fuera de lo propuesto:
+
+1. **`os`:** en la lista positiva, `import os` dejaba de contar como evasión en todo el código (fallaba `test_capability_scan_catches_stdlib_bypasses[import os]`). Ahora `os` queda fuera de la lista positiva, y la única excepción es la línea `import os` de `guardian_mock_cloud/_env.py` (`OS_ENVIRON_FILE`), que `test_os_is_only_environ` limita a `os.environ`. Se comprobó que `import os` en otro archivo, o `os.system` en `_env.py`, ponen el test en rojo.
+2. **starlette:** `fastapi.Request`, `Response` y `JSONResponse` se definen en `starlette.requests` y `starlette.responses`. Se agregaron esos dos módulos a la lista positiva y `starlette` a `RESTRICTED_MODULES`, solo para `guardian_mock_cloud.app`.
+
+Texto original de la propuesta:
 
 ## Por qué
 
