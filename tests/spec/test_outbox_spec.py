@@ -21,12 +21,19 @@ están marcados con su ambigüedad):
 - `SqliteEventStore.outbox_state() -> OutboxState` con `pending`, `synced`, `held_invalid`,
   `held_version`, `oldest_pending` (`position` del pendiente más viejo o `None`) y
   `compacted_unsynced` (AMBIGÜEDAD S4A-05: el plan no nombra los dos últimos campos).
+- `ConflictMark.cited_id` (`sqlite_store.ConflictMark`, de `p0_conflict_marks()`): el
+  `event_id` con que sale a la nube un P0 en conflicto (nombre tomado de la API pública del
+  store; el requisito no lo nombra).
 
 Cubre: migración y relleno de lo que ya estaba en el journal (desde las bases de prueba v5 y
 v6), una entrada de outbox por fila del journal y en la misma transacción (también los
-resúmenes de inundación que emite el store), nunca por el inbox, duplicados ni conflictos;
-orden, `limit` y `max_bytes` de `outbox_batch`; bytes revalidados con su huella; estados y
-transiciones; `release_version`; compactación de latidos; persistencia; y kill -9 a mitad de
+resúmenes de inundación que emite el store), nunca por el inbox, duplicados ni conflictos
+de eventos que no son P0; un P0 en conflicto también entra, una sola vez (decisión de ian
+del 2026-12-03 sobre ADV-0013-01/-54, docs/revisiones/PR-0013.md: "se sincroniza el P0 en
+conflicto, con un `event_id` derivado si repite uno"), con su `event_id` si no lo usa otra
+fila y si no con otro, determinista y que no choca con ninguna fila; orden, `limit` y
+`max_bytes` de `outbox_batch`; bytes revalidados con su huella; estados y transiciones;
+`release_version`; compactación de latidos; persistencia; y kill -9 a mitad de
 `process_inbox` (L4) sin filas del journal sin outbox ni outbox sin fila.
 
 Escrito por el especificador desde la documentación, sin mirar la implementación.
@@ -192,15 +199,32 @@ def test_migration_7_backfills_pending_entries_for_the_existing_journal(
 
 
 def test_migration_7_from_a_version_5_store(tmp_path: Path, spec: SimpleNamespace) -> None:
-    """La base v5 (tres `ignition.changed` en el journal y conflictos en `anomalies`) pasa
-    por las migraciones 6 y 7: los conflictos nunca entran al outbox."""
+    """La base v5 (tres `ignition.changed` en el journal y, en `anomalies`, dos
+    `panic.pressed` y un `door.opened` en conflicto `sequence_reused`) pasa por las
+    migraciones 6 y 7. Decisión de ian del 2026-12-03 (ADV-0013-01/-54): los dos pánicos en
+    conflicto (P0) también entran al outbox, con su propio `event_id` (ninguna otra fila lo
+    usa) y sus bytes sin cambios; el `door.opened` en conflicto (no es P0) nunca entra."""
     path = _copy_fixture("store_v5", tmp_path / "data")
     with SqliteEventStore.open(path, boot_id=spec.boot_uuid(9)) as migrated:
         assert migrated.schema_version() == 7
         journal = _journal(migrated)
         assert [e.event.sequence for e in journal] == [0, 1, 2]
-        assert _ids(migrated.outbox_batch()) == [e.event.event_id for e in journal]
-        assert _state(migrated) == (3, 0, 0, 0)
+        journal_ids = [e.event.event_id for e in journal]
+        marks = migrated.p0_conflict_marks()
+        assert [m.event.event_type for m in marks] == ["panic.pressed", "panic.pressed"]
+        batch = migrated.outbox_batch()
+        batch_ids = _ids(batch)
+        assert len(batch_ids) == len(set(batch_ids)) == 5
+        # Las filas del journal siguen en el orden del journal.
+        assert [i for i in batch_ids if i in journal_ids] == journal_ids
+        for mark in marks:
+            assert mark.cited_id == mark.event.event_id
+            (item,) = [i for i in batch if i.event_id == mark.event.event_id]
+            assert parse_event(item.raw) == mark.event
+        door = UUID(spec.synth_uuid(0xE005))
+        assert door not in batch_ids
+        assert set(batch_ids) == {*journal_ids, *(m.event.event_id for m in marks)}
+        assert _state(migrated) == (5, 0, 0, 0)
 
 
 # ---------------------------------------------------------------------------
@@ -239,9 +263,13 @@ def test_inbox_rows_are_not_in_the_outbox_until_they_reach_the_journal(
     assert len(store.outbox_batch()) == 3
 
 
-def test_duplicates_and_conflicts_never_create_outbox_entries(
+def test_duplicates_and_non_p0_conflicts_never_create_outbox_entries(
     store: Any, spec: SimpleNamespace
 ) -> None:
+    """Un duplicado nunca crea otra entrada. Un conflicto de un evento que no es P0
+    (`ignition.changed` con la secuencia reusada, `door.opened` con el `event_id` reusado)
+    nunca entra al outbox: la decisión de ian del 2026-12-03 (ADV-0013-01/-54) solo
+    sincroniza el P0 en conflicto."""
     first = spec.journal_event(0)
     _deliver(store, [first])
     assert store.receive(first).status == ReceiptStatus.DUPLICATE
@@ -253,6 +281,147 @@ def test_duplicates_and_conflicts_never_create_outbox_entries(
         pass
     assert _ids(store.outbox_batch()) == [first.event_id]
     assert _state(store) == (1, 0, 0, 0)
+
+
+# ---------------------------------------------------------------------------
+# P0 en conflicto (decisión de ian del 2026-12-03, ADV-0013-01/-54)
+# ---------------------------------------------------------------------------
+
+
+def _panic(spec: SimpleNamespace, n: int, **kwargs: Any) -> Any:
+    return spec.journal_event(
+        n,
+        event_type="panic.pressed",
+        payload={"input_id": f"panic-{n}", "mode": "silent"},
+        **kwargs,
+    )
+
+
+def _items_of(store: Any, event_id: UUID) -> list[Any]:
+    return [i for i in store.outbox_batch() if i.event_id == event_id]
+
+
+def _without_id(event: GuardianEvent) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(serialize_event(event))
+    data.pop("event_id")
+    return data
+
+
+def test_p0_in_conflict_enters_the_outbox_once_with_its_own_event_id(
+    db: Path, spec: SimpleNamespace
+) -> None:
+    """Decisión de ian del 2026-12-03 (ADV-0013-01/-54): un P0 (`panic.pressed`) que recibe
+    `CONFLICT` por secuencia reusada sale a la nube por el outbox. Su `event_id` no lo usa
+    ninguna otra fila, así que sale con el suyo y con sus bytes. Entra una sola vez aunque se
+    reentregue, antes y después de sincronizarse, y aunque se reabra el store."""
+    first = spec.journal_event(0)
+    panic = _panic(spec, 1, sequence=0)
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(1)) as store:
+        _deliver(store, [first])
+        assert store.receive(panic).status == ReceiptStatus.CONFLICT
+        while store.process_inbox():
+            pass
+        (mark,) = store.p0_conflict_marks()
+        assert mark.cited_id == panic.event_id
+        (item,) = _items_of(store, panic.event_id)
+        assert parse_event(item.raw) == panic
+        assert set(_ids(store.outbox_batch())) == {first.event_id, panic.event_id}
+        assert _state(store) == (2, 0, 0, 0)
+        store.receive(panic)  # reentrega del mismo P0
+        while store.process_inbox():
+            pass
+        assert len(_items_of(store, panic.event_id)) == 1
+        assert _state(store) == (2, 0, 0, 0)
+        store.mark_synced([panic.event_id])
+        assert _items_of(store, panic.event_id) == []
+        assert _state(store) == (1, 1, 0, 0)
+        store.receive(panic)  # reentrega después de sincronizarse
+        while store.process_inbox():
+            pass
+        assert _state(store) == (1, 1, 0, 0)
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as again:
+        assert _state(again) == (1, 1, 0, 0)
+        assert _ids(again.outbox_batch()) == [first.event_id]
+
+
+def _reused_id_store(db: Path, spec: SimpleNamespace, where: str) -> tuple[Any, Any, Any]:
+    """Store con un `ignition.changed` (en el journal o todavía en el inbox) y un pánico en
+    conflicto que reusa su `event_id` (`event_id_reused`)."""
+    first = spec.journal_event(0)
+    panic = _panic(spec, 1, sequence=7, event_id=str(first.event_id))
+    store = SqliteEventStore.open(db, boot_id=spec.boot_uuid(1))
+    if where == "journal":
+        _deliver(store, [first])
+    else:
+        store.receive(first)
+    assert store.receive(panic).status == ReceiptStatus.CONFLICT
+    while store.process_inbox():
+        pass
+    return store, first, panic
+
+
+@pytest.mark.parametrize("where", ["journal", "inbox"])
+def test_p0_in_conflict_reusing_an_event_id_goes_out_with_a_derived_one(
+    tmp_path: Path, spec: SimpleNamespace, where: str
+) -> None:
+    """Decisión de ian del 2026-12-03 (ADV-0013-01/-54): un P0 en conflicto que repite el
+    `event_id` de otra fila (del journal o que estaba en el inbox) sale con otro `event_id`:
+    distinto del suyo, que no choca con ninguna fila, determinista (el mismo en otro store con
+    la misma historia y al reabrir) y con el resto del evento igual. Entra una sola vez aunque
+    se reentregue y `mark_synced` con ese `event_id` lo saca del lote."""
+    db = tmp_path / "a" / "journal.db"
+    store, first, panic = _reused_id_store(db, spec, where)
+    with store:
+        (mark,) = store.p0_conflict_marks()
+        sent = mark.cited_id
+        assert sent != panic.event_id
+        batch = store.outbox_batch()
+        assert sorted(map(str, _ids(batch))) == sorted(map(str, [first.event_id, sent]))
+        (item,) = _items_of(store, sent)
+        out = parse_event(item.raw)
+        assert out.event_id == sent
+        assert _without_id(out) == _without_id(panic)
+        assert sent not in {e.event.event_id for e in _journal(store)}
+        assert store.has_event(sent) is False
+        assert _state(store) == (2, 0, 0, 0)
+        store.receive(panic)
+        while store.process_inbox():
+            pass
+        assert len(_items_of(store, sent)) == 1
+        assert _state(store) == (2, 0, 0, 0)
+        store.mark_synced([sent])
+        assert _items_of(store, sent) == []
+        assert _state(store) == (1, 1, 0, 0)
+    with SqliteEventStore.open(db, boot_id=spec.boot_uuid(2)) as again:
+        assert [m.cited_id for m in again.p0_conflict_marks()] == [sent]
+        assert _state(again) == (1, 1, 0, 0)
+    twin, _, _ = _reused_id_store(tmp_path / "b" / "journal.db", spec, where)
+    with twin:
+        assert [m.cited_id for m in twin.p0_conflict_marks()] == [sent]
+
+
+def test_two_p0_in_conflict_reusing_the_same_event_id_get_distinct_ids(
+    store: Any, spec: SimpleNamespace
+) -> None:
+    """Decisión de ian del 2026-12-03 (ADV-0013-01/-54): dos pánicos distintos en conflicto
+    con el mismo `event_id` reusado salen los dos, cada uno con un `event_id` que no choca con
+    ninguna fila ni con el otro."""
+    first = spec.journal_event(0)
+    _deliver(store, [first])
+    a = _panic(spec, 1, sequence=7, event_id=str(first.event_id))
+    b = _panic(spec, 2, sequence=8, event_id=str(first.event_id))
+    assert store.receive(a).status == ReceiptStatus.CONFLICT
+    assert store.receive(b).status == ReceiptStatus.CONFLICT
+    while store.process_inbox():
+        pass
+    sent = [m.cited_id for m in store.p0_conflict_marks()]
+    assert len(sent) == len(set(sent)) == 2
+    assert first.event_id not in sent
+    ids = _ids(store.outbox_batch())
+    assert len(ids) == len(set(ids)) == 3
+    assert set(ids) == {first.event_id, *sent}
+    panics = [parse_event(i.raw) for i in store.outbox_batch() if i.event_id in sent]
+    assert sorted(str(e.payload["input_id"]) for e in panics) == ["panic-1", "panic-2"]
 
 
 def test_store_emitted_flood_summary_also_enters_the_outbox(

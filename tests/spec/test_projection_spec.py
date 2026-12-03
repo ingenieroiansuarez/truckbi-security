@@ -20,7 +20,11 @@ Fuente: SPRINT-03-PLAN §6.5 y §6.6 y ADR-0017:
   `IncidentUpdated` → `incident.updated`, `SensorFaultDetected` → `device.sensor_fault`;
   `ActionRejected` no tiene tipo. `event_id = uuid5(NS_DERIVED, f"{cause}:{i}")`; los de un
   P0 en conflicto, `uuid5(NS_DERIVED, f"{cause}:conflict:{mark_id}:{i}")` con
-  `mark_id = ConflictMark.mark_id` (53a061c, resuelve S3B-17 y S3B-40). En un
+  `mark_id = ConflictMark.mark_id` (53a061c, resuelve S3B-17 y S3B-40). Para un P0 en
+  conflicto, `cause` es el `event_id` con que ese P0 sale a la nube
+  (`ConflictMark.cited_id`): el suyo, o uno derivado si repite el de otra fila (decisión de
+  ian del 2026-12-03 sobre ADV-0013-01/-54); el P0 sale por el outbox antes que los
+  derivados que lo citan. En un
   `incident.updated`, `security_state` es el nivel del vehículo en esa decisión; un cierre
   sale con RECOVERY o NORMAL aunque un pánico del mismo paso lleve después a INCIDENT.
   `causation_id = cause`, `correlation_id` el `incident_id` en los de incidente y `null` en
@@ -60,7 +64,12 @@ from uuid import UUID, uuid5
 
 import pytest
 
-from guardian_contracts import DERIVED_EVENT_TYPES, serialize_event, validate_event
+from guardian_contracts import (
+    DERIVED_EVENT_TYPES,
+    parse_event,
+    serialize_event,
+    validate_event,
+)
 
 pytestmark = pytest.mark.spec
 
@@ -213,18 +222,23 @@ def lk_plain(value: Any) -> Any:
 def _steps_with_causes(lk: SimpleNamespace, store: Any, live: Any) -> list[tuple[Any, UUID, Any]]:
     """`(paso, causa, mark_id)`: `mark_id` es el de la marca de conflicto de ese paso o
     `None`. Las marcas se emparejan con los `InputEvent` en conflicto del orden de reducción
-    por `event_id`, en el orden de `p0_conflict_marks()` (§6.4 y §6.5)."""
+    por `event_id` (el del evento o el `cited_id` de la marca), en el orden de
+    `p0_conflict_marks()` (§6.4 y §6.5). La causa de un paso en conflicto es
+    `ConflictMark.cited_id`, el `event_id` con que el P0 sale a la nube (decisión de ian del
+    2026-12-03, ADV-0013-01/-54)."""
     stream = list(lk.projection.reduction_stream(store))
     assert len(stream) == len(live.steps)
     pending = list(store.p0_conflict_marks())
     out: list[tuple[Any, UUID, Any]] = []
     for step, event in zip(live.steps, stream, strict=True):
         mark_id = None
+        cause = event.event_id
         if event.conflict:
-            mark = next(m for m in pending if m.event.event_id == event.event_id)
+            mark = next(m for m in pending if event.event_id in (m.event.event_id, m.cited_id))
             pending.remove(mark)
             mark_id = mark.mark_id
-        out.append((step, event.event_id, mark_id))
+            cause = mark.cited_id
+        out.append((step, cause, mark_id))
     return out
 
 
@@ -821,7 +835,11 @@ def test_panic_reusing_the_event_id_of_a_reduced_event_still_gets_its_derived(
 ) -> None:
     """AMBIGÜEDAD S3B-17 (riesgo): un pánico en conflicto `event_id_reused` tiene el mismo
     `event_id` que una fila ya reducida, y los IDs de derivado salen de `cause:i`. El
-    `incident.created` del pánico tiene que llegar al journal igual."""
+    `incident.created` del pánico tiene que llegar al journal igual. Decisión de ian del
+    2026-12-03 (ADV-0013-01/-54): el pánico sale a la nube con otro `event_id`
+    (`ConflictMark.cited_id`, distinto del de la puerta) y su incidente y sus derivados lo
+    citan con ese (`causation_id`, `source_event_ids`); la fórmula del ID de derivado usa
+    esa causa."""
     live = lk.project(store, lk.rk.initial(parked=True))
     feed = lk.feed()
     door = feed.ev("door.opened", 10, sequence=0)
@@ -834,17 +852,81 @@ def test_panic_reusing_the_event_id_of_a_reduced_event_still_gets_its_derived(
     kinds = [e.payload["kind"] for e in lk.derived(store) if e.event_type == "incident.created"]
     assert sorted(kinds) == ["panic", "unauthorized_entry"]
     assert len({e.event_id for e in lk.derived(store)}) == len(lk.derived(store))
-    # §6.5 (53a061c): los derivados del conflicto llevan la marca en su ID.
     (mark,) = store.p0_conflict_marks()
+    cited = mark.cited_id
+    assert cited != door.event_id
     created = next(
         e
         for e in lk.derived(store)
         if e.event_type == "incident.created" and e.payload["kind"] == "panic"
     )
+    assert created.causation_id == cited
+    assert list(created.payload["source_event_ids"]) == [str(cited)]
+    # §6.5 (53a061c): los derivados del conflicto llevan la marca en su ID, con la causa con
+    # que se cita el pánico.
     ns = lk.projection.NS_DERIVED
-    assert created.event_id in {
-        uuid5(ns, f"{door.event_id}:conflict:{mark.mark_id}:{i}") for i in range(8)
-    }
+    assert created.event_id in {uuid5(ns, f"{cited}:conflict:{mark.mark_id}:{i}") for i in range(8)}
+    _check_derived(lk, store, live)
+
+
+def _cited(event: Any) -> set[UUID]:
+    """Los `event_id` que cita un derivado: `causation_id`, `cause_event_ids`,
+    `source_event_ids` y `action_event_id`."""
+    payload = lk_plain(event.payload)
+    ids = {event.causation_id} if event.causation_id is not None else set()
+    for key in ("cause_event_ids", "source_event_ids"):
+        ids |= {UUID(str(v)) for v in payload.get(key, [])}
+    if payload.get("action_event_id") is not None:
+        ids.add(UUID(str(payload["action_event_id"])))
+    return ids
+
+
+@pytest.mark.parametrize("kind", ["sequence_reused", "event_id_reused"])
+def test_panic_in_conflict_leaves_through_the_outbox_before_what_cites_it(
+    lk: SimpleNamespace, store: Any, kind: str
+) -> None:
+    """Decisión de ian del 2026-12-03 (ADV-0013-01/-54): el pánico en conflicto sale a la nube
+    por el outbox con `ConflictMark.cited_id` (el suyo si no lo repite otra fila; otro, si
+    repite uno), y antes que los derivados que lo citan. El incidente del pánico lo cita con
+    ese `event_id` y todo lo que cita un derivado del outbox también está en el outbox: la
+    nube recibe el incidente con su fuente. Una reentrega del pánico no agrega nada."""
+    live = lk.project(store)
+    feed = lk.feed()
+    first = feed.ev("ignition.changed", 0, sequence=0)
+    lk.deliver(store, first)
+    if kind == "sequence_reused":
+        panic = feed.ev("panic.pressed", 5, sequence=0)
+    else:
+        panic = feed.ev("panic.pressed", 5, sequence=7, event_id=str(first.event_id))
+    assert store.receive(panic).status == lk.store_module.ReceiptStatus.CONFLICT
+    live.catch_up()
+    assert live.state.security == lk.rk.S.INCIDENT
+    (mark,) = store.p0_conflict_marks()
+    cited = mark.cited_id
+    if kind == "sequence_reused":
+        assert cited == panic.event_id
+    else:
+        assert cited != panic.event_id
+    out = [parse_event(i.raw) for i in store.outbox_batch(limit=10_000, max_bytes=1 << 30)]
+    ids = [e.event_id for e in out]
+    assert len(ids) == len(set(ids))
+    assert ids.count(cited) == 1
+    sent_panic = out[ids.index(cited)]
+    assert sent_panic.event_type == "panic.pressed"
+    (created,) = [e for e in out if e.event_type == "incident.created"]
+    assert created.payload["kind"] == "panic"
+    assert lk_plain(created.payload["source_event_ids"]) == [str(cited)]
+    citing = [i for i, e in enumerate(out) if cited in _cited(e) and e.event_id != cited]
+    assert citing
+    assert all(ids.index(cited) < i for i in citing)
+    for event in out:
+        if event.event_type in DERIVED_EVENT_TYPES:
+            assert _cited(event) <= set(ids), event.event_type
+    before = len(out)
+    store.receive(panic)
+    lk.deliver(store)
+    live.catch_up()
+    assert len(store.outbox_batch(limit=10_000, max_bytes=1 << 30)) == before
     _check_derived(lk, store, live)
 
 

@@ -204,12 +204,13 @@ def _initial_params(lk: SimpleNamespace, params: dict[str, Any]) -> dict[str, An
 
 def _check_inv03(lk: SimpleNamespace, store: Any) -> None:
     """INV-03: toda traza apunta a eventos de entrada que existen (en el journal o como P0
-    en conflicto), nunca a un derivado ni a sí misma; todo cierre a un `close` de operador
-    por `remote_signed` del mismo incidente."""
+    en conflicto, citado con `ConflictMark.cited_id`, el `event_id` con que sale a la nube:
+    decisión de ian del 2026-12-03, ADV-0013-01/-54), nunca a un derivado ni a sí misma;
+    todo cierre a un `close` de operador por `remote_signed` del mismo incidente."""
     journal = lk.journal(store)
     by_id = {e.event_id: e for e in journal}
     inputs = {e.event_id for e in journal if e.event_type not in lk.derived_types}
-    inputs |= {m.event.event_id for m in store.p0_conflict_marks()}
+    inputs |= {m.cited_id for m in store.p0_conflict_marks()}
     derived = lk.derived(store)
     assert len({e.event_id for e in derived}) == len(derived), "derivado repetido"
     for event in derived:
