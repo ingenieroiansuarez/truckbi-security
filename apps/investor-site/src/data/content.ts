@@ -180,7 +180,7 @@ export interface KeyFigure {
 export const REPO_FIGURES: readonly KeyFigure[] = [
   { value: "4.023", label: "tests unitarios y de especificación pasan al cierre del Sprint 3", source: "docs/sprints/SPRINT-03.md" },
   { value: "100 %", label: "de líneas y ramas cubiertas en el núcleo", source: "Compuertas G06 y G07" },
-  { value: "18", label: "decisiones de arquitectura registradas", source: "docs/arquitectura/adr" },
+  { value: "19", label: "decisiones de arquitectura registradas", source: "docs/arquitectura/adr" },
   { value: "21", label: "escenarios de amenaza y falla definidos", source: "docs/simulador/ESCENARIOS.md" },
 ];
 
