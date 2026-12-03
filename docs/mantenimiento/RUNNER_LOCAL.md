@@ -4,6 +4,7 @@ La decisión está en [ADR-0015](../arquitectura/adr/0015-ci-en-runner-propio.md
 
 ## Estado
 
+- **Desde el 2026-12-03 el CI corre otra vez en GitHub (`ubuntu-latest`).** ian pagó GitHub y borró la variable `CI_RUNNER`. Los runners del PC quedan instalados por si hay que volver (ver abajo). El motivo del cambio: con el PC apagado, los jobs quedaban en cola y GitHub los cancelaba a las 24 h (PR #13, 19 al 26 de noviembre).
 - Distribución: `Ubuntu-24.04` en WSL2, con `systemd=true` y el usuario `runner` (en los grupos `sudo` y `docker`).
 - La misma distribución tiene los runners de otro repositorio (`helio-wsl-01` y `helio-wsl-02`). Los de este repo van en directorios aparte, `~/truckbi-runner-NN`, y se registran solo en `ingenieroiansuarez/truckbi-security`.
 - Hay varios runners porque el CI tiene jobs en paralelo, y un solo runner los ejecutaría uno detrás de otro. La excepción es G19 (carga): espera a que terminen los demás para medir throughput sin contención.
