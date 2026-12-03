@@ -53,7 +53,7 @@ MIGRATION_SQL = """
 
 # ``event_id`` con que sale a la nube un P0 en conflicto que no puede salir con el suyo (ya lo
 # usa otra fila: ``event_id_reused``), ``uuid5(NS_CONFLICT_SYNC, f"{event_id}:{mark_id}")``
-# (ADV-0013-01/-54, decisión de ian del 2026-12-03, PROTOCOLO_EVENTOS §3.6).
+# (ADV-0013-01/-54, decisión de ian del 2026-12-03, PROTOCOLO_EVENTOS §3.5).
 NS_CONFLICT_SYNC = UUID("6f1d2c8a-3b47-5e90-8c2d-91a4e7b05f13")
 
 # El patrón de ``schema_version`` del schema v1.

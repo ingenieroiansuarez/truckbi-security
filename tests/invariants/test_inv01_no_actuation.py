@@ -464,10 +464,41 @@ def _capability_offenses(source: str) -> list[tuple[int, str]]:
     return found
 
 
+# El sitio de inversionistas (PR #14) es una página estática en TypeScript/Astro, fuera del
+# camino del vehículo: no es Python, así que no entra en el chequeo de abajo. A cambio, su
+# código no puede hacer ninguna llamada de red (decisión de ian del 2026-12-03).
+STATIC_SITE_SRC = ROOT / "apps/investor-site/src"
+NETWORK_CALL = re.compile(
+    r"\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\("
+)
+
+
+def test_static_site_makes_no_network_calls() -> None:
+    assert STATIC_SITE_SRC.is_dir()
+    offenders = [
+        f"{path.relative_to(ROOT)}:{n}"
+        for path in sorted(STATIC_SITE_SRC.rglob("*"))
+        if path.is_file()
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if NETWORK_CALL.search(line)
+    ]
+    assert offenders == []
+
+
+def test_static_site_check_detects_a_network_call() -> None:
+    assert NETWORK_CALL.search("const r = await fetch('/v1/x')")
+    assert NETWORK_CALL.search("new WebSocket(url)")
+    assert NETWORK_CALL.search("navigator.sendBeacon(u, d)")
+    assert NETWORK_CALL.search("const m = await import('./x')")
+    assert not NETWORK_CALL.search("const prefetch = true")
+
+
 def test_src_trees_contain_only_inspected_files() -> None:
     offenders = []
     for root in SOURCE_ROOTS:
         for src in root.glob("*/src"):
+            if src == STATIC_SITE_SRC:
+                continue
             for path in src.rglob("*"):
                 if path.is_dir():
                     continue

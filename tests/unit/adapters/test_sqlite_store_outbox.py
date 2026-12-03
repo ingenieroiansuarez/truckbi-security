@@ -233,3 +233,72 @@ def test_a_damaged_row_that_was_already_held_is_plain_corruption(
         with pytest.raises(JournalCorrupted) as caught:
             store.outbox_batch()
         assert not isinstance(caught.value, sqlite_store.JournalRowsHeld)
+
+
+# ---------------------------------------------------------------------------
+# P0 en conflicto (ADV-0013-01/-54)
+# ---------------------------------------------------------------------------
+
+PANIC = {"input_id": "panic-1", "mode": "silent"}
+
+
+def _conflicting_panic(store: SqliteEventStore) -> Any:
+    """Un pánico que reusa la secuencia 0 de una fila ya aceptada."""
+    _deliver(store, [make_event(0, eid=1)])
+    panic = make_event(0, eid=2, event_type="panic.pressed", payload=PANIC)
+    store.receive(panic)
+    return panic
+
+
+def test_a_damaged_conflict_mark_is_held_and_never_sent(db: Path) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        panic = _conflicting_panic(store)
+        store._live().execute("UPDATE anomalies SET raw_sha256 = ?", ("0" * 64,))
+        with pytest.raises(JournalCorrupted):
+            store.outbox_batch()
+        state = store._live().execute("SELECT event_id, state, reason FROM outbox_marks")
+        assert state.fetchall() == [(str(panic.event_id), "held_invalid", "journal_corrupted")]
+        assert [i.event_id for i in store.outbox_batch()] == [make_event(0, eid=1).event_id]
+
+
+def test_a_conflict_mark_held_by_version_is_released_only_up_to_the_announced_minor(
+    db: Path,
+) -> None:
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        panic = _conflicting_panic(store)
+        store.hold(panic.event_id, "schema", "unsupported_version")
+        assert store.outbox_state().held_version == 1
+        # La versión se lee de los bytes guardados de la anomalía.
+        raw = store._live().execute("SELECT raw FROM anomalies").fetchone()[0]
+        newer = bytes(raw).replace(b'"schema_version":"1.0"', b'"schema_version":"1.5"')
+        store._live().execute("UPDATE anomalies SET raw = ?", (newer,))
+        store.release_version("1.4")
+        assert store.outbox_state().held_version == 1
+        store.release_version("1.5")
+        assert store.outbox_state().held_version == 0
+        assert store.outbox_state().pending >= 1
+
+
+def test_migration_7_backfills_readable_p0_conflicts_only(db: Path) -> None:
+    import sqlite3
+
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        _deliver(store, [make_event(0, eid=1), make_event(1, eid=3)])
+        store.receive(make_event(0, eid=2, event_type="panic.pressed", payload=PANIC))
+        store.receive(
+            make_event(1, eid=4, event_type="panic.pressed", payload={**PANIC, "input_id": "b"})
+        )
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "UPDATE anomalies SET raw_sha256 = ? WHERE event_id = ?",
+        ("0" * 64, str(make_event(1, eid=4).event_id)),
+    )
+    conn.execute("DROP TABLE outbox")
+    conn.execute("DROP VIEW outbox_all")
+    conn.execute("DROP TABLE outbox_marks")
+    conn.execute("DELETE FROM schema_migrations WHERE version >= 7")
+    conn.commit()
+    conn.close()
+    with SqliteEventStore.open(db, boot_id=BOOT) as store:
+        marks = store._live().execute("SELECT event_id, state FROM outbox_marks").fetchall()
+    assert marks == [(str(make_event(0, eid=2).event_id), "pending")]

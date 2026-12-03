@@ -691,7 +691,7 @@ class ConflictMark:
     reduce_after: int | None = None
     # ``event_id`` con que el P0 sale a la nube (``None``: el suyo). Es otro cuando el suyo ya
     # lo usa otra fila (``event_id_reused``): el reducer lo cita con este, así el incidente y
-    # sus fuentes llegan a la nube (ADV-0013-01/-54, PROTOCOLO_EVENTOS §3.6).
+    # sus fuentes llegan a la nube (ADV-0013-01/-54, PROTOCOLO_EVENTOS §3.5).
     sync_id: UUID | None = None
 
     @property
