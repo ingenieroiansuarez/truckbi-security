@@ -151,37 +151,119 @@ jobs:
       - name: L6 abuso y fuzzing del validador (hypothesis, perfil ci)
         run: uv run pytest tests/security
 
-  mutation:
-    name: G08 mutation testing sobre lo cambiado (mutmut)
+  mutation-plan:
+    name: G08 archivos a mutar
     if: github.event_name == 'pull_request'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # mutmut muta los archivos cambiados completos: un PR que toca sqlite_store.py genera
-    # unos 4000 mutantes, cerca de 2,5 h en el runner propio. 90 min lo cortaban (PR #9).
-    timeout-minutes: 240
+    timeout-minutes: 10
+    outputs:
+      files: ${{ steps.plan.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: ${{ env.UV_VERSION }}
-      - run: uv sync --python "$PYTHON_VERSION"
-      # Umbrales de QUALITY_GATES G08: >= 90 % en domain, >= 80 % en el resto. En PR se muta
-      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml.
-      - name: G08 mutmut sobre los archivos fuente cambiados
+      # Un job de mutmut por archivo fuente cambiado: los runners de GitHub tienen 4 vCPU y un
+      # PR de 12 archivos (9 306 mutantes, PR #13) no cabía en 240 min en un solo job.
+      - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
-            'packages/*/src/*.py' 'apps/*/src/*.py')
-          mapfile -t globs < <(uv run python tools/check_mutation.py --globs "${files[@]}")
-          if [ "${#globs[@]}" -eq 0 ]; then
+          files=$(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
+            'packages/*/src/*.py' 'apps/*/src/*.py' | jq -R . | jq -cs .)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "$files"
+
+  mutation-shard:
+    name: G08 mutmut de ${{ matrix.file }}
+    needs: mutation-plan
+    if: needs.mutation-plan.outputs.files != '[]'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Un archivo como sqlite_store.py tiene miles de mutantes; el límite de un job alojado es 6 h.
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        file: ${{ fromJSON(needs.mutation-plan.outputs.files) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      # Muta solo este archivo y guarda su .meta con la ruta fuente; los umbrales se aplican
+      # en mutation, sobre todos los archivos juntos. Un archivo sin funciones (no hay nada
+      # que mutar) no deja .meta: mutation lo marca salvo que esté en EXEMPT.
+      - name: G08 mutmut sobre el archivo
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          set -euo pipefail
+          glob=$(uv run python tools/check_mutation.py --globs "$FILE")
+          mkdir -p g08-meta
+          if [ -z "$glob" ]; then
+            echo "$FILE no es código mutado"
+            exit 0
+          fi
+          if ! uv run python tools/mutation.py run "$glob" 2>&1 | tee g08.log; then
+            grep -q "Filtered for specific mutants, but nothing matches" g08.log || exit 1
+            echo "$FILE no tiene mutantes"
+            exit 0
+          fi
+          meta="mutants/$FILE.meta"
+          test -f "$meta"
+          mkdir -p "g08-meta/$(dirname "$FILE")"
+          cp "$meta" "g08-meta/$FILE.meta"
+      - name: Guardar el resultado del archivo
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: g08-meta-${{ strategy.job-index }}
+          path: g08-meta
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mutation:
+    name: G08 mutation testing sobre lo cambiado (mutmut)
+    needs: [mutation-plan, mutation-shard]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: Bajar los resultados de cada archivo
+        if: needs.mutation-plan.outputs.files != '[]'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: g08-meta-*
+          path: mutants
+          merge-multiple: true
+      # Umbrales de QUALITY_GATES G08: >= 90 % en domain, >= 80 % en el resto. En PR se muta
+      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml. Un job
+      # de archivo que falló o se cortó hace fallar la compuerta aunque los demás pasen.
+      - name: G08 umbrales sobre los archivos fuente cambiados
+        env:
+          FILES: ${{ needs.mutation-plan.outputs.files }}
+          SHARDS: ${{ needs.mutation-shard.result }}
+          PLAN: ${{ needs.mutation-plan.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN" = success
+          mapfile -t files < <(jq -r '.[]' <<<"$FILES")
+          if [ "${#files[@]}" -eq 0 ]; then
             echo "sin código fuente cambiado: G08 no aplica en este PR"
             exit 0
           fi
-          uv run python tools/mutation.py run "${globs[@]}"
+          test "$SHARDS" = success
           uv run python tools/check_mutation.py --only "${files[@]}"
 
   faults:
