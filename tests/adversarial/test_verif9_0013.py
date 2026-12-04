@@ -78,12 +78,6 @@ def test_v9_v8_02_allowed_forms_are_not_flagged() -> None:
 # ---------- V9-0013-01: regresión, URL absolutas que antes se veían ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V9-0013-01: la lista positiva exige [A-Za-z0-9[] tras '//' y quitó las reglas "
-    "de src=/href= que antes marcaban cualquier '//': un host con %XX, Unicode o '_' ya no "
-    "se ve (antes de 7281428 sí)",
-)
 @pytest.mark.parametrize(
     "line",
     [
@@ -99,12 +93,6 @@ def test_v9_0013_01_hosts_seen_before_7281428_are_still_seen(line: str) -> None:
 # ---------- V9-0013-02: la excepción de <a href> borra otros atributos ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V9-0013-02: ALLOWED_SITE_LOADS borra desde '<a' hasta el href ('[^>]*?'), así "
-    "que una carga automática en un atributo anterior al href (style con url()) desaparece "
-    "(antes de 7281428 se veía)",
-)
 def test_v9_0013_02_a_style_url_before_href_is_seen() -> None:
     assert _flags(
         '<a style="background-image:url(https://evil.invalid/p.gif)" href="https://ok.invalid/">'
@@ -115,12 +103,6 @@ def test_v9_0013_02_a_style_url_before_href_is_seen() -> None:
 # ---------- V9-0013-03: URL que el navegador carga sin '//' literal ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V9-0013-03: la lista positiva solo reconoce '//' literal; el parser de URL del "
-    "navegador acepta '\\\\', 'http:host', tabuladores y saltos de línea dentro de la URL, y "
-    "una plantilla '//${...}'",
-)
 @pytest.mark.parametrize(
     "text",
     [
@@ -140,12 +122,6 @@ def test_v9_0013_03_urls_without_a_literal_double_slash_are_seen(text: str) -> N
 # ---------- V9-0013-04: la excepción ``url:`` vale en cualquier archivo ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V9-0013-04: 'url: \"https://…\"' se borra en cualquier archivo y contexto, no solo "
-    "en los datos de citas: un componente puede declarar ahí la URL y cargarla por variable "
-    "(src={s.url}) sin que ninguna línea se marque",
-)
 def test_v9_0013_04_a_url_field_loaded_through_a_variable_is_seen() -> None:
     component = (
         'const s = { url: "https://evil.invalid/t.js" };\n'

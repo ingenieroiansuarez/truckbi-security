@@ -478,20 +478,29 @@ NETWORK_CALL = re.compile(
     r"\blocation(?:\s*\.\s*href)?\s*=[^=]|\bwindow\s*\.\s*open\s*\(|"
     r"setAttribute\s*\(\s*[\"'`](?:src|srcset|href|action|formaction|poster|data|background)[\"'`]|"
     r"http-equiv\s*=\s*[\"']?refresh|"
-    # Lista positiva (V8-0013-02): toda URL absoluta cuenta como carga salvo las que
-    # ``ALLOWED_SITE_LOADS`` borra antes. Así no hace falta conocer cada forma de cargar
-    # (``src={...}``, ``srcset``, ``image-set``, ``background=``, un ``<link>`` partido).
-    r"(?:https?:)?//[A-Za-z0-9\[]"
+    # Lista positiva (V8-0013-02, V9-0013-01 y -03): todo ``http:``/``https:`` y todo ``//``
+    # seguido de algo que no sea espacio, ``/`` o ``*`` cuenta como carga salvo lo que
+    # ``ALLOWED_SITE_LOADS`` borra antes. Cubre hosts con ``%XX``, Unicode o ``_``,
+    # ``http:host``, una URL partida o con tabulador y una plantilla ``https://${...}``.
+    r"\bhttps?:|//[^\s/*]|"
+    # Las formas con barra invertida que el navegador lee como ``//`` (V9-0013-03).
+    r"(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
+    r"[\"'`]?\s*[/\\]\\|"
+    # Un atributo que carga con valor calculado (``src={s.url}``): la URL puede venir de
+    # cualquier variable (V9-0013-04). Solo se permite una ruta relativa literal.
+    r"(?<![\w-])(?:src|srcset|poster|data|background)\s*=\s*\{(?!\s*[\"'`]?[/.])|"
+    r"<link\b[^>]*\bhref\s*=\s*\{"
 )
 # Lo único con URL absoluta que el sitio puede tener:
-# - las fuentes tipográficas de Google, que carga desde su primera versión (PR #14), con el
-#   host terminado ahí (``fonts.googleapis.com.otro`` no se borra, V7-0013-02);
-# - el ``href`` literal de un ``<a>`` y el campo ``url:`` de una cita (enlaces que el
-#   navegador no sigue solo);
+# - las fuentes tipográficas de Google por ``https``, que carga desde su primera versión
+#   (PR #14), con el host terminado ahí (``fonts.googleapis.com.otro`` no se borra);
+# - el ``href`` literal de un ``<a>`` cuando entre ``<a`` y el ``href`` no hay ``:``,
+#   ``/``, ``\`` ni paréntesis (un ``style`` con ``url()`` antes no se borra, V9-0013-02);
+# - el campo ``url:`` de una cita (los enlaces de las fuentes);
 # - el ``xmlns`` de SVG del W3C (un nombre, no una carga).
 ALLOWED_SITE_LOADS = re.compile(
     r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com(?=[/\"'`?#\s)>]|$)|"
-    r"<a\b[^>]*?\bhref\s*=\s*([\"'])https://[^\"'\s]*\1|"
+    r"<a\b[^>:\\/()]*?\bhref\s*=\s*([\"'])https://[^\"'\s]*\1|"
     r"\burl:\s*([\"'])https://[^\"'\s]*\2|"
     r"\bxmlns(?::\w+)?\s*=\s*([\"'])http://www\.w3\.org/[^\"'\s]*\3"
 )
@@ -523,6 +532,14 @@ def test_static_site_check_detects_a_network_call() -> None:
     assert NETWORK_CALL.search('const a = new Audio("/a.mp3");')
     assert NETWORK_CALL.search('location.replace("/x")')
     assert not NETWORK_CALL.search("if (location.hash === x) {}")
+    assert NETWORK_CALL.search("<script src={s.url}></script>")
+    assert not NETWORK_CALL.search('<img src={"/a.png"} />')
+    assert not NETWORK_CALL.search("<button data-action={c.action}>")
+    assert NETWORK_CALL.search('<img src="/\\evil.invalid/p.gif">')
+    assert not NETWORK_CALL.search('t.replace(/\\s/g, "")')
+    assert NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<link href="http://fonts.gstatic.com/x">')
+    )
     assert not NETWORK_CALL.search(
         ALLOWED_SITE_LOADS.sub("", '<link href="https://fonts.googleapis.com/css2">')
     )

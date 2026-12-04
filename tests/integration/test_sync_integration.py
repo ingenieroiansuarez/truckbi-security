@@ -109,3 +109,65 @@ def test_cloud_rejection_holds_the_event_and_the_rest_syncs(
         state = edge.outbox_state()
         assert (state.synced, state.held_invalid) == (3, 1)
         assert bad.event_id not in {e.event_id for e in cloud_store.events()}
+
+
+def test_a_derived_whose_id_a_conflict_mark_holds_reaches_the_cloud_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V7-0013-01 en L2: una fuente planta un P0 en conflicto con el ``event_id`` del primer
+    derivado de un pánico. El edge toma otro id, todo drena por HTTP y la nube recibe un solo
+    ``incident.created`` del pánico."""
+    from uuid import uuid5
+
+    from guardian_domain.state import (
+        ConnectivityState,
+        Context,
+        GuardianState,
+        HealthState,
+        PowerState,
+        SecurityState,
+    )
+    from guardian_edge.projection import NS_DERIVED, EdgeIdentity, LiveProjection
+
+    monkeypatch.delenv("GUARDIAN_ENV", raising=False)
+    private, public = keypair()
+    initial = GuardianState.initial(
+        security=SecurityState.NORMAL,
+        connectivity=ConnectivityState.ONLINE,
+        power=PowerState.MAIN,
+        health=HealthState.HEALTHY,
+        context=Context(parked=True, maintenance_window=False, driver_authenticated=False),
+        at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    panic_payload = {"input_id": "panic-1", "mode": "silent"}
+    with (
+        SqliteEventStore.open(tmp_path / "edge.db", boot_id=BOOT) as edge,
+        CloudStore.open(tmp_path / "cloud.db") as cloud_store,
+    ):
+        live = LiveProjection(
+            edge, initial=initial, edge=EdgeIdentity("sim-tenant", "sim-vehicle-01", EDGE, BOOT)
+        )
+        edge.receive(make_event(0, source="teltonika"))
+        edge.process_inbox()
+        live.catch_up()
+        panic = make_event(
+            1, eid=0xA, event_type="panic.pressed", payload=panic_payload, source="sensor_board"
+        )
+        edge.receive(panic)
+        planted = make_event(
+            0, event_type="panic.pressed", payload=panic_payload, source="sensor_board"
+        ).model_copy(update={"event_id": uuid5(NS_DERIVED, f"{panic.event_id}:0")})
+        assert edge.receive(planted).status.value == "conflict"
+        edge.process_inbox()
+        live.catch_up()
+        app = create_app(registry=[_record(public)], store=cloud_store, clock=WallClock())
+        with Server(app) as base:
+            _drain(base, private, edge)
+        state = edge.outbox_state()
+        created = [
+            e
+            for e in cloud_store.events()
+            if e.event_type == "incident.created" and e.causation_id == panic.event_id
+        ]
+    assert (state.pending, state.held_invalid) == (0, 0)
+    assert len(created) == 1
