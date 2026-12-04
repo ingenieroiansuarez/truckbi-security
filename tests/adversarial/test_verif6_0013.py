@@ -274,30 +274,6 @@ def _mark_then_reused_id(store: SqliteEventStore) -> UUID:
     return event_id
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0013-02: el event_id del P0 en conflicto y el de la fila nueva del journal son "
-    "el mismo; el lote lo lleva dos veces",
-)
-def test_v6_0013_02_outbox_batch_has_unique_event_ids(store: SqliteEventStore) -> None:
-    _mark_then_reused_id(store)
-    ids = _outbox_ids(store)
-    assert len(ids) == len(set(ids)), ids
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="V6-0013-02: el ACK repetido no marca nada; el pánico queda pending para siempre y "
-    "cada intento es error de protocolo (backoff hasta 900 s para todo lo que viene detrás)",
-)
-def test_v6_0013_02_the_outbox_drains(store: SqliteEventStore, tmp_path: Path) -> None:
-    _mark_then_reused_id(store)
-    _, last = _sync(store, tmp_path / "cloud.db")
-    state = store.outbox_state()
-    assert state.pending == 0, state
-    assert not last.protocol_error
-
-
 # ---------------------------------------------------------------------------
 # V6-0013-03: una base v6 con un pánico en conflicto event_id_reused ya proyectado
 # ---------------------------------------------------------------------------

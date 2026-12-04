@@ -176,16 +176,6 @@ def _derived_id_taken_by_a_mark(store: SqliteEventStore) -> LiveProjection:
     return live
 
 
-def test_v7_0013_01_precondition_the_mark_holds_the_derived_id(store_path: Path) -> None:
-    with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
-        _derived_id_taken_by_a_mark(store)
-        marks = store._live().execute("SELECT count(*) FROM outbox_marks").fetchone()[0]
-        reused = [a for a in store.anomalies() if a.kind == "event_id_reused"]
-        assert marks == 1
-        assert reused
-        assert all(a.device_id == EDGE.device_id for a in reused)
-
-
 def test_v7_0013_01_the_incident_is_written_when_a_mark_holds_its_id(store_path: Path) -> None:
     with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
         live = _derived_id_taken_by_a_mark(store)

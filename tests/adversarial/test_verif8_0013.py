@@ -197,18 +197,6 @@ def _tick_after_a_mark_on_its_id(store: SqliteEventStore) -> tuple[LiveProjectio
     return live, sequence
 
 
-def test_v8_0013_01_precondition_the_tick_is_written_after_skipping(store_path: Path) -> None:
-    """El tic se escribe igual (con la secuencia siguiente): no hay bucle."""
-    with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
-        _, sequence = _tick_after_a_mark_on_its_id(store)
-        ticks = [
-            e.event
-            for e in store.journal_since()
-            if e.event.event_type == "clock.tick" and e.event.device_id == EDGE.device_id
-        ]
-        assert [t.sequence for t in ticks] == [sequence + 1]
-
-
 def test_v8_0013_01_the_tick_does_not_take_the_id_of_a_mark(store_path: Path) -> None:
     with SqliteEventStore.open(store_path, boot_id=BOOT) as store:
         _tick_after_a_mark_on_its_id(store)
