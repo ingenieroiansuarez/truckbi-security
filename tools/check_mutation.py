@@ -38,6 +38,11 @@ EXEMPT = {
         "tabla a nivel de módulo, que mutmut 3 no muta; la cubre "
         "tests/spec/test_journal_priority_spec.py tipo por tipo"
     ),
+    # Exento por decisión de ian (2026-12-04, PR #13).
+    "apps/mock-cloud/src/guardian_mock_cloud/__init__.py": (
+        "solo reexporta nombres (imports y __all__), sin funciones que mutmut pueda mutar; "
+        "la cubre tests/unit/mock_cloud/test_mock_cloud.py, que importa del paquete"
+    ),
 }
 
 
