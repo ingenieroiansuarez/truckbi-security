@@ -490,6 +490,9 @@ NETWORK_CALL = re.compile(
     r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
     r"\{?\s*[\"'`][^\"'`]*?[/\\]\s*[/\\])|"
     r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background)\s*=\s*\{?\s*[\"'`][^\"'`]*$)|"
+    # Sin comillas: ``src=\\host`` o ``src=/\host`` (V11-0013-01, regresión de 3d11fde).
+    r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
+    r"[/\\]\s*[/\\])|"
     r"(?i:(?<![\w-])(?:src|srcset|poster|data|background)\s*=\s*\{"
     r"(?!\s*[\"'`](?:[^\"'`/\\]|/(?![/\\]))*[\"'`]\s*\}))|"
     # Otras formas de cargar un valor calculado (V10-0013-03): ``<link>``, ``<base>`` o

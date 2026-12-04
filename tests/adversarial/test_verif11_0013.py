@@ -96,8 +96,8 @@ _R01 = (
 @pytest.mark.parametrize(
     "line",
     [
-        _xf("<img src=\\\\evil.invalid/p.gif>", _R01),
-        _xf("<img src=/\\evil.invalid/p.gif>", _R01),
+        "<img src=\\\\evil.invalid/p.gif>",
+        "<img src=/\\evil.invalid/p.gif>",
     ],
 )
 def test_v11_0013_01_unquoted_backslash_urls_seen_by_6d02b5a_are_still_seen(line: str) -> None:
@@ -130,7 +130,7 @@ _R02 = (
         _xf('<div style={{ backgroundImage: "url(/" + "/evil.invalid/p.gif)" }} />', _R02),
         _xf("<div style={{ backgroundImage: `url(/\n/evil.invalid/p.gif)` }} />", _R02),
         # atributo sin comillas y atributo que carga fuera de la lista
-        _xf("<img src=\\/\\evil.invalid/p.gif>", _R02),
+        "<img src=\\/\\evil.invalid/p.gif>",
         _xf('<link rel="preload" as="image" imagesrcset="\\\\evil.invalid/p.gif 1x" />', _R02),
     ],
 )
@@ -253,11 +253,6 @@ def _csp() -> dict[str, str]:
     return {d.split()[0]: d.strip() for d in value.split(";") if d.strip()}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V11-0013-07: PR-0013.md dice que la CSP lleva \"script-src 'self'\"; vercel.json "
-    "lleva \"script-src 'self' 'unsafe-inline'\"",
-)
 def test_v11_0013_07_pr_0013_quotes_the_csp_of_vercel_json() -> None:
     doc = (ROOT / "docs/revisiones/PR-0013.md").read_text(encoding="utf-8")
     claim = re.search(r"CSP de `vercel\.json` \(([^)]*)\)", doc)
