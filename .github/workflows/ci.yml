@@ -208,6 +208,11 @@ jobs:
             echo "$FILE no es código mutado"
             exit 0
           fi
+          # Tope de 2 GB de memoria virtual por proceso: un mutante que entra en un bucle que
+          # acumula (p. ej. `index = 1` en projection._ordered) llenaba los 16 GB del runner y
+          # GitHub lo apagaba. Con el tope, el test cae con MemoryError y el mutante cuenta como
+          # detectado. Si la corrida limpia de mutmut no cabe en el tope, falla y no da verde.
+          ulimit -v 2097152
           if ! uv run python tools/mutation.py run "$glob" 2>&1 | tee g08.log; then
             grep -q "Filtered for specific mutants, but nothing matches" g08.log || exit 1
             echo "$FILE no tiene mutantes"
