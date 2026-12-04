@@ -82,12 +82,6 @@ def test_v10_v9_allowed_forms_are_not_flagged() -> None:
 # ---------- V10-0013-01: regresión que sigue abierta (V9-0013-01) ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V10-0013-01: '//[^\\s/*]' no marca '//' seguido de '*' ni de un tabulador; el "
-    "navegador carga https://*.evil.invalid y quita el tabulador. Antes de 7281428 los dos "
-    "se veían (regresión de V9-0013-01 que sigue abierta)",
-)
 @pytest.mark.parametrize(
     "line",
     [
@@ -102,13 +96,6 @@ def test_v10_0013_01_hosts_seen_before_7281428_are_still_seen(line: str) -> None
 # ---------- V10-0013-02: URL sin '//' literal ni 'http(s):' en minúsculas (V9-0013-03) ----
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V10-0013-02: la corrección de V9-0013-03 se apoya en 'http(s):' en minúsculas y "
-    "en '//' literal; el navegador carga '/<TAB>/host', '/' + salto + '/host', 'h' + salto + "
-    "'ttp:host', 'HTTP:host', 'HTTPS:\\\\host', '\\/\\host', '/\\host' dentro de srcset o "
-    "de una expresión JSX que empieza por '/'",
-)
 @pytest.mark.parametrize(
     "text",
     [
@@ -133,13 +120,6 @@ def test_v10_0013_02_urls_without_a_lowercase_scheme_or_double_slash_are_seen(
 # ---------- V10-0013-03: la excepción 'url:' sigue global (V9-0013-04) ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V10-0013-03: 'url: \"https://…\"' sigue borrándose en cualquier archivo; la "
-    "corrección de V9-0013-04 solo marca src/srcset/poster/data/background={…} en "
-    "minúsculas y <link href={…}> en una línea. srcSet (JSX), <base href>, <image href>, "
-    "style con url(${…}), e.src = …, un <link> partido y un spread cargan la URL",
-)
 @pytest.mark.parametrize(
     "load",
     [
@@ -160,11 +140,6 @@ def test_v10_0013_03_a_url_field_loaded_through_a_variable_is_seen(load: str) ->
 # ---------- V10-0013-04: escapes que se decodifican antes de cargar ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V10-0013-04 (PLAUSIBLE): el chequeo lee el texto fuente sin decodificar; el "
-    "escape CSS '\\2f' y la referencia HTML '&#58;' dan '//' o ':' al navegador",
-)
 @pytest.mark.parametrize(
     "text",
     [
@@ -179,12 +154,6 @@ def test_v10_0013_04_escaped_urls_are_seen(text: str) -> None:
 # ---------- V10-0013-05: la excepción de <a href> puede borrar otra etiqueta (V9-0013-02) ---
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V10-0013-05: entre '<a' y 'href' la excepción admite '<', '{', '}', '=' y "
-    "comillas, así que borra una etiqueta entera si antes en la línea hay un '<a' sin '>' "
-    "(texto JSX o una comparación 'i <a.length') y el 'href' es otro atributo (data-href)",
-)
 @pytest.mark.parametrize(
     "line",
     [

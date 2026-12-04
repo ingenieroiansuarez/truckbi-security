@@ -482,14 +482,25 @@ NETWORK_CALL = re.compile(
     # seguido de algo que no sea espacio, ``/`` o ``*`` cuenta como carga salvo lo que
     # ``ALLOWED_SITE_LOADS`` borra antes. Cubre hosts con ``%XX``, Unicode o ``_``,
     # ``http:host``, una URL partida o con tabulador y una plantilla ``https://${...}``.
-    r"\bhttps?:|//[^\s/*]|"
-    # Las formas con barra invertida que el navegador lee como ``//`` (V9-0013-03).
-    r"(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
-    r"[\"'`]?\s*[/\\]\\|"
-    # Un atributo que carga con valor calculado (``src={s.url}``): la URL puede venir de
-    # cualquier variable (V9-0013-04). Solo se permite una ruta relativa literal.
-    r"(?<![\w-])(?:src|srcset|poster|data|background)\s*=\s*\{(?!\s*[\"'`]?[/.])|"
-    r"<link\b[^>]*\bhref\s*=\s*\{"
+    r"(?i:\bhttps?:)|//[^ /\n]|"
+    # Atributos que cargan (en cualquier caja: ``srcSet``), V9-0013-03 y V10-0013-02/-03:
+    # - dos barras seguidas (``/`` o ``\``, con espacios entre ellas) en el valor;
+    # - un valor que queda abierto al final de la línea (URL partida en dos líneas);
+    # - un valor calculado, salvo una ruta relativa literal sin ``//``.
+    r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
+    r"\{?\s*[\"'`][^\"'`]*?[/\\]\s*[/\\])|"
+    r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background)\s*=\s*\{?\s*[\"'`][^\"'`]*$)|"
+    r"(?i:(?<![\w-])(?:src|srcset|poster|data|background)\s*=\s*\{"
+    r"(?!\s*[\"'`](?:[^\"'`/\\]|/(?![/\\]))*[\"'`]\s*\}))|"
+    # Otras formas de cargar un valor calculado (V10-0013-03): ``<link>``, ``<base>`` o
+    # ``<image>`` de SVG con ``href={...}``, un ``href={...}`` al inicio de una línea (etiqueta
+    # partida), ``url(${...})``, asignar ``.src``/``.href`` y un spread con ``src``.
+    r"<(?:link|base|image)\b[^>]*\bhref\s*=\s*\{|<base\b|^\s*href\s*=\s*\{|"
+    r"\burl\(\s*[\"'`]?\s*\$\{|"
+    r"(?i:\.(?:src|srcset|href|data|poster|background)\s*=(?!=))|"
+    r"\{\s*\.\.\.\s*\{[^}]*\b(?i:src|srcset|href)\b|"
+    # Escapes que el navegador decodifica antes de cargar (V10-0013-04).
+    r"(?i:\\0*2f|\\0*3a\b|&#0*(?:47|58);|&#x0*(?:2f|3a);|&(?:sol|colon);)"
 )
 # Lo único con URL absoluta que el sitio puede tener:
 # - las fuentes tipográficas de Google por ``https``, que carga desde su primera versión
@@ -500,7 +511,7 @@ NETWORK_CALL = re.compile(
 # - el ``xmlns`` de SVG del W3C (un nombre, no una carga).
 ALLOWED_SITE_LOADS = re.compile(
     r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com(?=[/\"'`?#\s)>]|$)|"
-    r"<a\b[^>:\\/()]*?\bhref\s*=\s*([\"'])https://[^\"'\s]*\1|"
+    r"<a(?:\s+[\w-]+(?:\s*=\s*\"[^\"<>{}:/\\()]*\")?)*?\s+href\s*=\s*([\"'])https://[^\"'\s]*\1|"
     r"\burl:\s*([\"'])https://[^\"'\s]*\2|"
     r"\bxmlns(?::\w+)?\s*=\s*([\"'])http://www\.w3\.org/[^\"'\s]*\3"
 )
