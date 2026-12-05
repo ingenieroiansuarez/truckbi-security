@@ -152,40 +152,58 @@ jobs:
         run: uv run pytest tests/security
 
   mutation-plan:
-    name: G08 archivos a mutar
+    name: G08 trozos a mutar
     if: github.event_name == 'pull_request'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     outputs:
       files: ${{ steps.plan.outputs.files }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Un job de mutmut por archivo fuente cambiado: los runners de GitHub tienen 4 vCPU y un
-      # PR de 12 archivos (9 306 mutantes, PR #13) no cabía en 240 min en un solo job.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      # Los runners de GitHub tienen 4 vCPU y un job dura como mucho 6 h: el PR #13 (9 306
+      # mutantes) no cabía en un job, y sqlite_store.py solo (~1 800) tampoco. Cada archivo
+      # cambiado se parte en trozos de a lo sumo 600 mutantes (tools/g08_shards.py).
       - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          files=$(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
-            'packages/*/src/*.py' 'apps/*/src/*.py' | jq -R . | jq -cs .)
-          echo "files=$files" >> "$GITHUB_OUTPUT"
-          echo "$files"
+          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
+            'packages/*/src/*.py' 'apps/*/src/*.py')
+          echo "files=$(printf '%s\n' "${files[@]}" | jq -R 'select(. != "")' | jq -cs .)" \
+            >> "$GITHUB_OUTPUT"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "shards=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # mutmut genera mutants/ antes de filtrar; un patrón sin mutantes solo sirve para
+          # generarlos sin correr nada. Cualquier otro error hace fallar el plan.
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > gen.log 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" gen.log \
+              || { cat gen.log; exit 1; }
+          fi
+          shards=$(uv run python tools/g08_shards.py plan "${files[@]}")
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "$shards" | jq .
 
   mutation-shard:
-    name: G08 mutmut de ${{ matrix.file }}
+    name: G08 mutmut de ${{ matrix.file }} (${{ matrix.part }} de ${{ matrix.parts }})
     needs: mutation-plan
-    if: needs.mutation-plan.outputs.files != '[]'
+    if: needs.mutation-plan.outputs.shards != '[]'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # Un archivo como sqlite_store.py tiene miles de mutantes; el límite de un job alojado es 6 h.
     timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
-        file: ${{ fromJSON(needs.mutation-plan.outputs.files) }}
+        include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,16 +212,18 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      # Muta solo este archivo y guarda su .meta con la ruta fuente; los umbrales se aplican
-      # en mutation, sobre todos los archivos juntos. Un archivo sin funciones (no hay nada
-      # que mutar) no deja .meta: mutation lo marca salvo que esté en EXEMPT.
-      - name: G08 mutmut sobre el archivo
+      # Muta solo los mutantes de este trozo y guarda el .meta del archivo con su ruta; los
+      # umbrales se aplican en mutation, con los trozos juntos. Un archivo sin mutantes (no
+      # tiene funciones) no deja .meta: mutation lo marca salvo que esté en EXEMPT.
+      - name: G08 mutmut sobre el trozo
         env:
           FILE: ${{ matrix.file }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
         run: |
           set -euo pipefail
-          glob=$(uv run python tools/check_mutation.py --globs "$FILE")
           mkdir -p g08-meta
+          glob=$(uv run python tools/check_mutation.py --globs "$FILE")
           if [ -z "$glob" ]; then
             echo "$FILE no es código mutado"
             exit 0
@@ -213,16 +233,24 @@ jobs:
           # GitHub lo apagaba. Con el tope, el test cae con MemoryError y el mutante cuenta como
           # detectado. Si la corrida limpia de mutmut no cabe en el tope, falla y no da verde.
           ulimit -v 2097152
-          if ! uv run python tools/mutation.py run "$glob" 2>&1 | tee g08.log; then
-            grep -q "Filtered for specific mutants, but nothing matches" g08.log || exit 1
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > gen.log 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" gen.log \
+              || { cat gen.log; exit 1; }
+          fi
+          listed=$(uv run python tools/g08_shards.py names "$FILE" "$PART" "$PARTS")
+          mapfile -t names <<<"$listed"
+          [ -n "$listed" ] || names=()
+          if [ "${#names[@]}" -eq 0 ]; then
             echo "$FILE no tiene mutantes"
             exit 0
           fi
+          echo "${#names[@]} mutantes en este trozo"
+          uv run python tools/mutation.py run "${names[@]}"
           meta="mutants/$FILE.meta"
           test -f "$meta"
           mkdir -p "g08-meta/$(dirname "$FILE")"
           cp "$meta" "g08-meta/$FILE.meta"
-      - name: Guardar el resultado del archivo
+      - name: Guardar el resultado del trozo
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -245,16 +273,16 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      - name: Bajar los resultados de cada archivo
-        if: needs.mutation-plan.outputs.files != '[]'
+      - name: Bajar los resultados de cada trozo
+        if: needs.mutation-plan.outputs.shards != '[]'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: g08-meta-*
-          path: mutants
-          merge-multiple: true
+          path: g08-parts
       # Umbrales de QUALITY_GATES G08: >= 90 % en domain, >= 80 % en el resto. En PR se muta
-      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml. Un job
-      # de archivo que falló o se cortó hace fallar la compuerta aunque los demás pasen.
+      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml. Un
+      # trozo que falló o se cortó hace fallar la compuerta aunque los demás pasen, y un
+      # mutante que ningún trozo corrió queda sin resultado y también la hace fallar.
       - name: G08 umbrales sobre los archivos fuente cambiados
         env:
           FILES: ${{ needs.mutation-plan.outputs.files }}
@@ -269,6 +297,8 @@ jobs:
             exit 0
           fi
           test "$SHARDS" = success
+          mkdir -p g08-parts
+          uv run python tools/g08_shards.py merge mutants g08-parts/*/
           uv run python tools/check_mutation.py --only "${files[@]}"
 
   faults:
