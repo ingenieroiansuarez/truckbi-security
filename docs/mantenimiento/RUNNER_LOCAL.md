@@ -48,7 +48,7 @@ gh variable delete CI_RUNNER -R ingenieroiansuarez/truckbi-security             
 - Si un job queda **en cola** mucho rato, probablemente el PC está apagado o WSL se detuvo. Abre WSL o borra la variable para que el job corra en GitHub.
 - Los runners se detienen con `sudo systemctl stop actions.runner.ingenieroiansuarez-truckbi-security.truckbi-wsl-NN.service`. **No** uses `pkill`, porque deja una sesión abierta en GitHub y el runner no vuelve a arrancar.
 - Para dar de baja un runner: detén el servicio, corre `./svc.sh uninstall` y después `./config.sh remove --token <token de remoción>`.
-- G08 muta completos los archivos que cambia el PR. Si toca `sqlite_store.py` son unos 4000 mutantes y el job tarda cerca de 2,5 h, por eso su `timeout-minutes` es 240.
+- G08 muta completos los archivos que cambia el PR, repartidos en trozos de a lo sumo 600 mutantes (`tools/g08_shards.py`), cada uno con `timeout-minutes: 340`. `sqlite_store.py` tiene unos 1 800 mutantes y va en 3 trozos; el más lento tardó 117 min en un runner alojado de 4 vCPU (2026-12-15).
 - Disco: `docker builder prune -a -f` libera caché que se puede regenerar. No uses `docker image prune -a`, porque borra imágenes de otros proyectos.
 
 ## Pendiente de probar

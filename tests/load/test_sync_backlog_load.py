@@ -123,12 +123,18 @@ def test_p3_72h_offline_backlog_drains_without_loss_or_duplicates(tmp_path: Path
             sync = SyncClient(edge, transport, SyncPolicy(), random.Random(3))  # noqa: S311 - determinista
             started = time.perf_counter()
             batches = 0
-            while edge.outbox_state().pending:
+            # Se corta al pasar el umbral para fallar con la medida y no por el timeout del
+            # job (ADV-0013-CI-06); el umbral no cambia.
+            while edge.outbox_state().pending and time.perf_counter() - started <= DRAIN_LIMIT_S:
                 result = sync.run_once(datetime.now(UTC))
                 assert not result.protocol_error
                 assert not result.sync_unauthorized
                 batches += 1
             drain_s = time.perf_counter() - started
+            assert drain_s <= DRAIN_LIMIT_S, (
+                f"drenaje de {drain_s:.0f} s > {DRAIN_LIMIT_S} s con "
+                f"{edge.outbox_state().pending} eventos pendientes"
+            )
         state = edge.outbox_state()
         stored = [e.event_id for e in cloud_store.events()]
     assert (state.pending, state.synced, state.held_invalid, state.held_version) == (0, total, 0, 0)

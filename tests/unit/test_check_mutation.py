@@ -123,3 +123,17 @@ def test_exempt_entries_name_existing_files_and_a_reason() -> None:
     for source, reason in tool.EXEMPT.items():
         assert (ROOT / source).is_file(), source
         assert "tests/" in reason
+
+
+def test_only_exempt_or_out_of_scope_files_is_not_applicable(tmp_path: Path) -> None:
+    # ADV-0013-CI-08: un PR que solo toca archivos exentos no deja G08 en rojo.
+    exempt = sorted(tool.EXEMPT)[0]
+    args = ["--mutants", str(tmp_path), "--only", exempt, "README.md"]
+    assert tool.main(args) == 0
+
+
+def test_an_in_scope_file_without_results_still_fails(tmp_path: Path) -> None:
+    # Basta un archivo en alcance para que la compuerta se aplique completa.
+    exempt = sorted(tool.EXEMPT)[0]
+    source = "packages/adapters/src/guardian_adapters/cloud.py"
+    assert tool.main(["--mutants", str(tmp_path), "--only", exempt, source]) == 1

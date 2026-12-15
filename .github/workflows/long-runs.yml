@@ -24,10 +24,15 @@ env:
   UV_FROZEN: "1"
 
 jobs:
-  mutation:
-    name: G08 mutación completa
+  # La mutación completa (9 306 mutantes) no cabe en un job de 6 h: se reparte igual que G08 en
+  # ci.yml, con todos los archivos fuente, en trozos de a lo sumo 600 mutantes y con el mismo
+  # tope de memoria (ADV-0013-CI-04).
+  mutation-plan:
+    name: G08 trozos de la mutación completa
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 300
+    timeout-minutes: 30
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,8 +41,116 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      - run: uv run python tools/mutation.py run
-      - run: uv run python tools/check_mutation.py
+      - id: plan
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(git -c core.quotePath=false ls-files -- \
+            'packages/*/src/*.py' 'apps/*/src/*.py')
+          for f in "${files[@]}"; do
+            case "$f" in
+              \"*) echo "::error::nombre de archivo citado por git: $f"; exit 1 ;;
+            esac
+          done
+          gen_log="$RUNNER_TEMP/gen.log"
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > "$gen_log" 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" "$gen_log" \
+              || { cat "$gen_log"; exit 1; }
+          fi
+          shards=$(uv run python tools/g08_shards.py plan "${files[@]}")
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "$shards" | jq .
+
+  mutation:
+    name: G08 mutmut de ${{ matrix.file }} (${{ matrix.part }} de ${{ matrix.parts }})
+    needs: mutation-plan
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      # Igual que mutation-shard en ci.yml, incluido el tope de 2 GB por proceso.
+      - name: G08 mutmut sobre el trozo
+        env:
+          FILE: ${{ matrix.file }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+        run: |
+          set -euo pipefail
+          mkdir -p g08-meta
+          glob=$(uv run python tools/check_mutation.py --globs "$FILE")
+          if [ -z "$glob" ]; then
+            echo "$FILE no es código mutado"
+            exit 0
+          fi
+          ulimit -v 2097152
+          gen_log="$RUNNER_TEMP/gen.log"
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > "$gen_log" 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" "$gen_log" \
+              || { cat "$gen_log"; exit 1; }
+          fi
+          listed=$(uv run python tools/g08_shards.py names "$FILE" "$PART" "$PARTS")
+          mapfile -t names <<<"$listed"
+          [ -n "$listed" ] || names=()
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "$FILE no tiene mutantes"
+            exit 0
+          fi
+          echo "${#names[@]} mutantes en este trozo"
+          uv run python tools/mutation.py run "${names[@]}"
+          meta="mutants/$FILE.meta"
+          test -f "$meta"
+          mkdir -p "g08-meta/$(dirname "$FILE")"
+          cp "$meta" "g08-meta/$FILE.meta"
+      - name: Guardar el resultado del trozo
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: g08-meta-${{ strategy.job-index }}
+          path: g08-meta
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mutation-gate:
+    name: G08 umbrales de la mutación completa
+    needs: [mutation-plan, mutation]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: Bajar los resultados de cada trozo
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: g08-meta-*
+          path: g08-parts
+      # Un trozo que falló o se cortó hace fallar la compuerta, y un mutante sin resultado
+      # también. Sin --only, como antes de repartir, se aplican los umbrales a todo el repo.
+      - name: G08 umbrales sobre todo el código fuente
+        env:
+          SHARDS: ${{ needs.mutation.result }}
+          PLAN: ${{ needs.mutation-plan.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN" = success
+          test "$SHARDS" = success
+          mkdir -p g08-parts
+          uv run python tools/g08_shards.py merge mutants g08-parts/*/
+          uv run python tools/check_mutation.py
 
   faults:
     name: G11 kill -9 completo

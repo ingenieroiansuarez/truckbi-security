@@ -168,16 +168,25 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      # Los runners de GitHub tienen 4 vCPU y un job dura como mucho 6 h: el PR #13 (9 306
-      # mutantes) no cabía en un job, y sqlite_store.py solo (~1 800) tampoco. Cada archivo
+      # Un job de GitHub dura como mucho 6 h y el runner alojado tiene 4 vCPU con el repo
+      # público y 2 con el repo privado: los archivos que cambia el PR #13 (5 336 mutantes)
+      # no cabían en un job, y sqlite_store.py solo (~1 800) tampoco. Cada archivo
       # cambiado se parte en trozos de a lo sumo 600 mutantes (tools/g08_shards.py).
       - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
-            'packages/*/src/*.py' 'apps/*/src/*.py')
+          # --no-renames: un archivo renombrado y cambiado cuenta como agregado (ADV-0013-CI-01).
+          # core.quotePath=false: un nombre no ASCII llega tal cual (ADV-0013-CI-02); uno con
+          # comillas o saltos de línea sigue citado y el plan falla en vez de descartarlo.
+          mapfile -t files < <(git -c core.quotePath=false diff --name-only --no-renames \
+            --diff-filter=AM "$BASE_SHA"...HEAD -- 'packages/*/src/*.py' 'apps/*/src/*.py')
+          for f in "${files[@]}"; do
+            case "$f" in
+              \"*) echo "::error::nombre de archivo citado por git: $f"; exit 1 ;;
+            esac
+          done
           echo "files=$(printf '%s\n' "${files[@]}" | jq -R 'select(. != "")' | jq -cs .)" \
             >> "$GITHUB_OUTPUT"
           if [ "${#files[@]}" -eq 0 ]; then
@@ -186,9 +195,11 @@ jobs:
           fi
           # mutmut genera mutants/ antes de filtrar; un patrón sin mutantes solo sirve para
           # generarlos sin correr nada. Cualquier otro error hace fallar el plan.
-          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > gen.log 2>&1; then
-            grep -q "Filtered for specific mutants, but nothing matches" gen.log \
-              || { cat gen.log; exit 1; }
+          # El log va fuera del árbol: dentro, mutmut lo ve como archivo cambiado (ADV-0013-CI-11).
+          gen_log="$RUNNER_TEMP/gen.log"
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > "$gen_log" 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" "$gen_log" \
+              || { cat "$gen_log"; exit 1; }
           fi
           shards=$(uv run python tools/g08_shards.py plan "${files[@]}")
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
@@ -233,9 +244,11 @@ jobs:
           # GitHub lo apagaba. Con el tope, el test cae con MemoryError y el mutante cuenta como
           # detectado. Si la corrida limpia de mutmut no cabe en el tope, falla y no da verde.
           ulimit -v 2097152
-          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > gen.log 2>&1; then
-            grep -q "Filtered for specific mutants, but nothing matches" gen.log \
-              || { cat gen.log; exit 1; }
+          # El log va fuera del árbol: dentro, mutmut lo ve como archivo cambiado (ADV-0013-CI-11).
+          gen_log="$RUNNER_TEMP/gen.log"
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > "$gen_log" 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" "$gen_log" \
+              || { cat "$gen_log"; exit 1; }
           fi
           listed=$(uv run python tools/g08_shards.py names "$FILE" "$PART" "$PARTS")
           mapfile -t names <<<"$listed"
@@ -338,13 +351,14 @@ jobs:
   load-p3:
     name: G19 carga P3 (72 h offline y drenaje del outbox)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # Mismas dependencias que G19 para medir sin contención en el runner propio (ADR-0015).
-    # Medido el 2026-12-15 en 4 vCPU: armar el backlog ~10 min, drenar ~11 min (el test exige
-    # <= 15 min de drenaje, QUALITY_GATES P3) y verificar la nube ~3 min. 45 min deja margen
-    # para el peor caso del drenaje (15 min) sin tocar el umbral del test.
-    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site]
+    # Espera también a G19 (load): en el runner propio dos jobs de carga a la vez se miden
+    # con contención (ADR-0015, ADV-0013-CI-03). Medido el 2026-12-15 en 4 vCPU (repo
+    # público): armar el backlog ~10 min, drenar ~11 min y verificar la nube ~3 min. El test
+    # corta el drenaje a los 15 min de QUALITY_GATES P3 y falla con la medida. 90 min cubren
+    # el doble de tiempo del runner de 2 vCPU que toca con el repo privado (ADV-0013-CI-05).
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site, load]
     if: ${{ !cancelled() }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

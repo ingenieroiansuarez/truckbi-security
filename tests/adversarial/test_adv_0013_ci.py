@@ -39,7 +39,7 @@ def _plan_diff_command() -> str:
     """El `git diff` exacto que usa el job mutation-plan para elegir los archivos."""
     steps = CI["jobs"]["mutation-plan"]["steps"]
     script = next(s["run"] for s in steps if s.get("id") == "plan")
-    match = re.search(r"git diff --name-only.*?\)", script, re.DOTALL)
+    match = re.search(r"git (?:-c \S+ )*diff --name-only.*?\)", script, re.DOTALL)
     assert match is not None
     return match.group(0)[:-1].replace("\\\n", " ")
 
