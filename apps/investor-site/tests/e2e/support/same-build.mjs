@@ -2,12 +2,28 @@
 // Con puertos fijos y reuseExistingServer, un servidor que dejó otra sesión o worktree hacía que el E2E probara
 // otro build y diera verde sobre código que no es el del cambio (ADV-0015-03). Compara todas las páginas del
 // build, no solo la portada: un build ajeno puede diferir solo en /documentos/* (V1-0015-02).
+// En 4322 compara además las cabeceras con las reglas de vercel.json leído ahora: headers-server.mjs lo lee solo al
+// arrancar y uno reutilizado servía la CSP vieja (V2-0015-01).
 // Es .mjs, como los demás scripts de Node del sitio: astro check no tiene los tipos de Node (V1-0015-01).
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const dist = fileURLToPath(new URL("../../../dist", import.meta.url));
+const app = fileURLToPath(new URL("../../..", import.meta.url));
+const dist = join(app, "dist");
+
+/** Cabeceras que vercel.json manda para una ruta, con la misma regla de coincidencia que headers-server.mjs. */
+function expectedHeaders(path) {
+  const config = JSON.parse(readFileSync(join(app, "vercel.json"), "utf8"));
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const toRegExp = (source) => new RegExp(`^${source.split("(.*)").map(escape).join("(.*)")}$`);
+  const target = path === "/" ? "/index.html" : path;
+  const out = new Map();
+  for (const rule of config.headers) {
+    if (toRegExp(rule.source).test(target)) for (const h of rule.headers) out.set(h.key.toLowerCase(), h.value);
+  }
+  return out;
+}
 
 /** Rutas de las páginas del build: dist/index.html → "/", dist/documentos/x/index.html → "/documentos/x/". */
 function pages(dir) {
@@ -31,9 +47,16 @@ export default async function sameBuild() {
   for (const origin of ["http://localhost:4321", "http://localhost:4322"]) {
     for (const file of files) {
       const path = route(file);
-      const served = await (await fetch(`${origin}${path}`)).text();
-      if (served !== readFileSync(file, "utf8")) {
+      const res = await fetch(`${origin}${path}`);
+      if ((await res.text()) !== readFileSync(file, "utf8")) {
         throw new Error(`${origin}${path} no sirve el dist/ de ${dist}: detén el servidor que quedó abierto y vuelve a correr`);
+      }
+      if (origin.endsWith(":4322")) {
+        for (const [key, value] of expectedHeaders(path)) {
+          if (res.headers.get(key) !== value) {
+            throw new Error(`${origin}${path} no sirve la cabecera ${key} del vercel.json actual: reinicia headers-server.mjs y vuelve a correr`);
+          }
+        }
       }
     }
   }
