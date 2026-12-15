@@ -414,4 +414,8 @@ jobs:
       - name: Chromium de Playwright, sin root
         run: pnpm exec playwright install chromium
       - name: E2E contra el build real, escritorio y móvil, con axe y la CSP de vercel.json
-        run: pnpm e2e
+        # --timeout es el presupuesto de tiempo por test, no una aserción. En los runners alojados (4 vCPU, WebGL
+        # por software, 2 workers) los tests que recorren todo el sitio pasaban de 30 s esperando a que cada
+        # capítulo quedara quieto y se cortaban sin fallar ninguna aserción (run 49564732968, 9 cortes). Mismo
+        # cambio que el PR #15.
+        run: pnpm e2e --timeout=90000
