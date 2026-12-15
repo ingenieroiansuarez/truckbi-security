@@ -21,8 +21,10 @@ function expectedHeaders(path) {
   const toRegExp = (source) => new RegExp(`^${source.split("(.*)").map(escape).join("(.*)")}$`);
   const target = path === "/" ? "/index.html" : path;
   const out = new Map();
-  for (const rule of config.headers) {
-    if (toRegExp(rule.source).test(target)) for (const h of rule.headers) out.set(h.key.toLowerCase(), h.value);
+  const rules = config.headers ?? [];
+  if (!Array.isArray(rules)) throw new Error('vercel.json: "headers" no es una lista');
+  for (const rule of rules) {
+    if (toRegExp(rule.source).test(target)) for (const h of rule.headers ?? []) out.set(h.key.toLowerCase(), h.value);
   }
   return out;
 }

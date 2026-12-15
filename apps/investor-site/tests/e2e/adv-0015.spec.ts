@@ -1,11 +1,11 @@
 // Tests del adversario 1 de PR-0015 (docs/revisiones/PR-0015/adv1/e2e/adv-0015.spec.ts), adoptados por el autor.
-// Cambios del autor (V1-0015-03, V3-0015-01, V4-0015-04, 2026-12-15), decide ian (V2-0015-02):
+// Cambios del autor (V1-0015-03, V3-0015-01, V4-0015-04, V5-0015-01, 2026-12-15), decide ian (V2-0015-02):
 // - En ADV-0015-01 las muestras se toman con el reloj de la página bajo control del test, cada 32 ms (dos cuadros),
 //   con support/count-clock.ts; con el reloj real, en una máquina cargada la página no recibía cuadros al arrancar
 //   la cuenta y el test daba rojo sin haber medido.
-// - Se mide además un estado que escribe el test: la cifra en 0 antes del primer cuadro de la cuenta (`zero`), el
-//   de la cifra más corta, que el reloj falso no deja ver de otra forma.
-// - "Contó" exige ver, entre las muestras que escribió la página, el arranque de la cuenta (un valor por debajo
+// - El primer cuadro de la cuenta llega 1 ms después del arranque, con la cifra casi en 0 (la más corta), y se
+//   compara con los demás cuadros, hasta los de después de la cifra final. El test no escribe en la página.
+// - "Contó" exige ver, entre las muestras de la cuenta, el arranque de la cuenta (un valor por debajo
 //   del 10 % del final), como el test de CLS de adv4.spec.ts.
 // - ADV-0015-01 se parte en un test por cifra; esos tests y ADV-0015-02 llevan test.slow() (presupuesto de tiempo).
 // Las magnitudes medidas (ancho y alto de la cabecera, posición del siguiente elemento) y la aserción no cambian.
@@ -31,10 +31,10 @@ for (const id of IDS) {
   test(`ADV-0015-01: la cabecera del capítulo no cambia de ancho ni de alto mientras cuenta (${id})`, async ({ page }) => {
     test.slow(); // ~50 pasos del reloj de la página, cada uno lento en una máquina cargada: presupuesto, no aserción
     const report: string[] = [];
-    const { zero, samples } = await sampleHead(page, id);
+    const { samples } = await sampleHead(page, id);
     const values = samples.map((x) => Number((x.t.match(/\d[\d.]*/)?.[0] ?? "").replace(/\./g, "")));
     const counted = values.length > 0 && Math.min(...values) < 0.1 * Math.max(...values);
-    const s = zero ? [zero, ...samples] : samples;
+    const s = samples;
     const ws = new Set(s.map((x) => x.w));
     const hs = new Set(s.map((x) => x.h));
     const ns = new Set(s.map((x) => Math.round(x.n)));
