@@ -22,9 +22,10 @@ async function sampleHead(page: Page, id: string) {
 
 // ADV-0015-01: lo que el bug describe (cabecera fit-content que se angosta y la lede que se reacomoda) se mide en la
 // cabecera y en lo que viene debajo de ella, no en lede.offsetTop.
-// Un test por cifra (cada uno carga la página una vez), para que cada uno quepa en su presupuesto de tiempo.
+// Un test por cifra: cada uno carga la página una vez y mide una sola cuenta.
 for (const id of IDS) {
   test(`ADV-0015-01: la cabecera del capítulo no cambia de ancho ni de alto mientras cuenta (${id})`, async ({ page }) => {
+    test.slow(); // ~50 pasos del reloj de la página, cada uno lento en una máquina cargada: presupuesto, no aserción
     const report: string[] = [];
     const s = await sampleHead(page, id);
     const values = s.map((x) => Number((x.t.match(/\d[\d.]*/)?.[0] ?? "").replace(/\./g, "")));

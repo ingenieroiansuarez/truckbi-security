@@ -2,11 +2,19 @@
 // Con el reloj real, en una máquina cargada (runners de GitHub, WebGL por software) la página no recibía cuadros
 // en el tramo inicial de la cuenta, cuando la cifra es más corta: el test no veía lo que tenía que medir
 // (run 49597273386, "la cifra no contó"). Con el reloj falso, la cuenta solo avanza cuando el test lo pide y se
-// mide después de cada paso, así que se ve el arranque y el final de la cuenta en cualquier máquina.
-// No depende de cómo el sitio evita el salto: el arranque se reconoce porque el texto deja de ser la cifra final.
+// mide después de cada paso. No depende de cómo el sitio evita el salto: el arranque se reconoce porque el texto
+// deja de ser la cifra final.
+//
+// Qué se ve y qué no (V3-0015-01 y -02):
+// - El primer cuadro de la cuenta (t = 0, todas las cifras en 0: "US$0 a US$0") no se puede alcanzar con el reloj
+//   falso, porque su primer requestAnimationFrame llega de 1 a 16 ms después del arranque. Ese estado, el de la
+//   cifra más corta, se mide aparte: con la cuenta ya en marcha se ponen en 0 los números de la cifra, se mide y el
+//   cuadro siguiente de la página los vuelve a escribir.
+// - Después se mide cada 32 ms (dos cuadros a 60 Hz) hasta que vuelve la cifra final. Un salto que dure menos de
+//   dos cuadros puede quedar entre dos medidas: es el límite conocido de este muestreo.
 import type { Page } from "@playwright/test";
 
-/** Carga la página con el reloj falso, lleva la cifra `id` a la vista y mide `measure` en cada paso de la cuenta. */
+/** Carga la página con el reloj falso, lleva la cifra `id` a la vista y mide `measure` durante la cuenta. */
 export async function samplesWhileCounting<S extends { t: string }>(page: Page, id: string, measure: (key: HTMLElement) => S): Promise<S[]> {
   await page.clock.install();
   await page.goto("/");
@@ -20,7 +28,7 @@ export async function samplesWhileCounting<S extends { t: string }>(page: Page, 
   });
   // La cuenta arranca cuando IntersectionObserver ve la cifra, en un cuadro real del navegador, y su primer cuadro
   // llega con el siguiente paso del reloj: se espera tiempo real y se avanza 16 ms hasta que el texto cambia
-  // (tope: 200 intentos, unos 10 s reales).
+  // (tope: 200 intentos de 50 ms reales más el paso del reloj; en una máquina cargada, 25 a 30 s).
   const samples: S[] = [];
   for (let i = 0; i < 200 && samples.length === 0; i++) {
     await page.waitForTimeout(50);
@@ -29,14 +37,16 @@ export async function samplesWhileCounting<S extends { t: string }>(page: Page, 
     if (s.t !== final) samples.push(s);
   }
   if (samples.length === 0) return samples;
-  // Pasos: 10 de 16 ms (los primeros 160 ms, donde la cifra es más corta: con easeOutCubic pasa del 10 % del final
-  // a los ~50 ms) y luego de 100 ms hasta volver a la cifra final (la cuenta dura 1,4 s), más uno después. Cada
-  // runFor cuesta cientos de ms en una máquina cargada (corre los timers de toda la página), por eso no se mide
-  // cada cuadro.
-  const steps = [...Array<number>(10).fill(16), ...Array<number>(16).fill(100)];
+  // Estado de t = 0, medido aparte (ver arriba).
+  // Con el reloj detenido no llega ningún cuadro entre estas dos llamadas.
+  await key.evaluate((el) => {
+    for (const n of el.querySelectorAll<HTMLElement>("[data-count]")) n.textContent = (n.textContent ?? "").replace(/\d[\d.,]*/g, "0");
+  });
+  samples.push(await key.evaluate(measure));
+  // 1,4 s de cuenta a 32 ms por paso: 44 pasos. Se dan hasta 50 y se mide uno más después de la cifra final.
   let done = 0;
-  for (const ms of steps) {
-    await page.clock.runFor(ms);
+  for (let i = 0; i < 50; i++) {
+    await page.clock.runFor(32);
     const s = await key.evaluate(measure);
     samples.push(s);
     if (s.t === final && ++done > 1) break;

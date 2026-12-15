@@ -87,9 +87,10 @@ test("ADV-0014-105c (control): sin reducción, las cifras sí cuentan", async ({
   expect((await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).length).toBeGreaterThan(0);
 });
 
-// Un test por cifra (cada uno carga la página una vez), para que cada uno quepa en su presupuesto de tiempo.
+// Un test por cifra: cada uno carga la página una vez y mide una sola cuenta.
 for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"]) {
   test(`control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS, ${id})`, async ({ page }) => {
+    test.slow(); // ~50 pasos del reloj de la página, cada uno lento en una máquina cargada: presupuesto, no aserción
     const report: string[] = [];
     // Reloj de la página bajo control del test (support/count-clock.ts). Mide la altura de la cifra y la posición
     // de la lede mientras cuenta.

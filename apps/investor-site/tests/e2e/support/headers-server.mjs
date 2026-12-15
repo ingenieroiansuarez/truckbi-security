@@ -6,7 +6,9 @@ import { extname, join, normalize, resolve } from "node:path";
 
 const app = resolve(import.meta.dirname, "../../..");
 const dist = join(app, "dist");
-const config = JSON.parse(readFileSync(join(app, "vercel.json"), "utf8"));
+// vercel.json se lee en cada petición: un servidor que quedó abierto sirve siempre las cabeceras del árbol actual
+// (V2-0015-01, V3-0015-03).
+const readConfig = () => JSON.parse(readFileSync(join(app, "vercel.json"), "utf8"));
 const port = Number(process.argv[2] ?? 4322);
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -24,7 +26,7 @@ const toRegExp = (source) => new RegExp(`^${source.split("(.*)").map(escape).joi
 createServer((req, res) => {
   let path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
   if (path === "/") path = "/index.html";
-  for (const rule of config.headers) {
+  for (const rule of readConfig().headers) {
     if (toRegExp(rule.source).test(path)) for (const h of rule.headers) res.setHeader(h.key, h.value);
   }
   let file = normalize(join(dist, path));
