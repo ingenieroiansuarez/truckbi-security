@@ -85,6 +85,7 @@ test("ADV-0014-105c (control): sin reducción, las cifras sí cuentan", async ({
 });
 
 test("control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS)", async ({ page }) => {
+  test.slow(); // hasta 3 cargas de la página por cifra: presupuesto de tiempo, no una aserción (V1-0015-03)
   const report: string[] = [];
   for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"]) {
     // Con la máquina cargada el primer cuadro de la cuenta puede llegar pasados sus 1,4 s y la cifra salta al

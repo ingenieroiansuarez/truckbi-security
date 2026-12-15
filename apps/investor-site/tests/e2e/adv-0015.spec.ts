@@ -1,4 +1,7 @@
-// Tests del adversario 1 de PR-0015 (docs/revisiones/PR-0015/adv1/e2e/adv-0015.spec.ts), adoptados por el autor sin cambios.
+// Tests del adversario 1 de PR-0015 (docs/revisiones/PR-0015/adv1/e2e/adv-0015.spec.ts), adoptados por el autor.
+// Único cambio (V1-0015-03, 2026-12-15): en ADV-0015-01, "contó" exige ver el arranque de la cuenta, como el test de
+// CLS de adv4.spec.ts, y se reintenta hasta 3 veces con la página recién cargada; con la máquina cargada la cuenta
+// podía terminar antes del primer cuadro y el test daba rojo sin haber medido. Las aserciones no cambian.
 // Tests del adversario de PR-0015 (enfoques A, B, C). No modifican código de producción.
 import { expect, test, type Page } from "@playwright/test";
 
@@ -27,14 +30,19 @@ async function sampleHead(page: Page, id: string) {
 // cabecera y en lo que viene debajo de ella, no en lede.offsetTop.
 test("ADV-0015-01: la cabecera del capítulo no cambia de ancho ni de alto mientras cuenta", async ({ page }) => {
   const report: string[] = [];
+  test.slow(); // hasta 3 cargas de la página por cifra: presupuesto de tiempo, no una aserción
   for (const id of IDS) {
-    const s = await sampleHead(page, id);
-    const texts = new Set(s.map((x) => x.t));
-    const ws = new Set(s.map((x) => x.w));
-    const hs = new Set(s.map((x) => x.h));
-    const ns = new Set(s.map((x) => Math.round(x.n)));
-    if (texts.size > 1 && (ws.size > 1 || hs.size > 1 || ns.size > 1)) report.push(`${id}: ancho ${[...ws].join("/")} alto ${[...hs].join("/")} siguiente ${[...ns].join("/")} key.h ${[...new Set(s.map((x) => x.kh))].join("/")} key-v.w ${[...new Set(s.map((x) => x.vw))].join("/")} lede.h ${[...new Set(s.map((x) => x.lh))].join("/")}`);
-    if (texts.size <= 1) report.push(`${id}: no contó`);
+    let counted = false;
+    for (let attempt = 0; attempt < 3 && !counted; attempt++) {
+      const s = await sampleHead(page, id);
+      const values = s.map((x) => Number((x.t.match(/\d[\d.]*/)?.[0] ?? "").replace(/\./g, "")));
+      counted = Math.min(...values) < 0.1 * Math.max(...values);
+      const ws = new Set(s.map((x) => x.w));
+      const hs = new Set(s.map((x) => x.h));
+      const ns = new Set(s.map((x) => Math.round(x.n)));
+      if (counted && (ws.size > 1 || hs.size > 1 || ns.size > 1)) report.push(`${id}: ancho ${[...ws].join("/")} alto ${[...hs].join("/")} siguiente ${[...ns].join("/")} key.h ${[...new Set(s.map((x) => x.kh))].join("/")} key-v.w ${[...new Set(s.map((x) => x.vw))].join("/")} lede.h ${[...new Set(s.map((x) => x.lh))].join("/")}`);
+    }
+    if (!counted) report.push(`${id}: no contó en 3 intentos`);
   }
   expect(report).toEqual([]);
 });
