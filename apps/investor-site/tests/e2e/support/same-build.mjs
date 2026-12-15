@@ -4,7 +4,8 @@
 // build, no solo la portada: un build ajeno puede diferir solo en /documentos/* (V1-0015-02).
 // En 4322 compara además las cabeceras con las reglas de vercel.json leído ahora: headers-server.mjs lo lee solo al
 // arrancar y uno reutilizado servía la CSP vieja (V2-0015-01). También aborta si 4322 manda una cabecera de
-// seguridad que el vercel.json actual ya no declara para esa ruta (V3-0015-03).
+// seguridad que el vercel.json actual ya no declara para esa ruta (V3-0015-03). Revisa también las cabeceras de un
+// archivo de dist/_astro/, cuya regla de vercel.json no coincide con ninguna página (V4-0015-03).
 // Es .mjs, como los demás scripts de Node del sitio: astro check no tiene los tipos de Node (V1-0015-01).
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -35,6 +36,14 @@ function pages(dir) {
   });
 }
 
+/** Un archivo de dist/_astro/, para comprobar la regla de cabeceras que no es de páginas. */
+function asset() {
+  const dir = join(dist, "_astro");
+  const name = readdirSync(dir, { withFileTypes: true }).find((e) => e.isFile())?.name;
+  if (!name) throw new Error(`${dir} no tiene archivos: corre pnpm build`);
+  return `/_astro/${name}`;
+}
+
 function route(file) {
   const rel = relative(dist, file).split(sep).join("/");
   if (rel === "index.html") return "/";
@@ -48,6 +57,7 @@ const SECURITY = ["content-security-policy", "strict-transport-security", "x-con
 export default async function sameBuild() {
   const files = pages(dist);
   if (files.length === 0) throw new Error(`${dist} no tiene páginas: corre pnpm build`);
+  const extra = asset();
   for (const origin of ["http://localhost:4321", "http://localhost:4322"]) {
     for (const file of files) {
       const path = route(file);
@@ -56,18 +66,26 @@ export default async function sameBuild() {
         throw new Error(`${origin}${path} no sirve el dist/ de ${dist}: detén el servidor que quedó abierto y vuelve a correr`);
       }
       if (origin.endsWith(":4322")) {
-        const expected = expectedHeaders(path);
-        for (const [key, value] of expected) {
-          if (res.headers.get(key) !== value) {
-            throw new Error(`${origin}${path} no sirve la cabecera ${key} del vercel.json actual: reinicia headers-server.mjs y vuelve a correr`);
-          }
-        }
-        for (const key of SECURITY) {
-          if (!expected.has(key) && res.headers.has(key)) {
-            throw new Error(`${origin}${path} manda la cabecera ${key}, que el vercel.json actual no declara: reinicia headers-server.mjs y vuelve a correr`);
-          }
-        }
+        checkHeaders(origin, path, res);
       }
+    }
+  }
+  const res = await fetch(`http://localhost:4322${extra}`);
+  if (!res.ok) throw new Error(`http://localhost:4322${extra} respondió ${res.status}: reinicia headers-server.mjs y vuelve a correr`);
+  checkHeaders("http://localhost:4322", extra, res);
+}
+
+/** Aborta si 4322 no manda para `path` exactamente las cabeceras de seguridad del vercel.json actual. */
+function checkHeaders(origin, path, res) {
+  const expected = expectedHeaders(path);
+  for (const [key, value] of expected) {
+    if (res.headers.get(key) !== value) {
+      throw new Error(`${origin}${path} no sirve la cabecera ${key} del vercel.json actual: reinicia headers-server.mjs y vuelve a correr`);
+    }
+  }
+  for (const key of SECURITY) {
+    if (!expected.has(key) && res.headers.has(key)) {
+      throw new Error(`${origin}${path} manda la cabecera ${key}, que el vercel.json actual no declara: reinicia headers-server.mjs y vuelve a correr`);
     }
   }
 }

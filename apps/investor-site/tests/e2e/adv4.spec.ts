@@ -4,9 +4,10 @@
 // Además, en el test de CLS (V2-0013-CI-01, 2026-12-15): el desplazamiento es instantáneo, porque con
 // `scroll-behavior: smooth` el segundo desplazamiento cortaba al primero y la cifra quedaba a miles de px
 // fuera de la ventana sin contar; el test exige ver el arranque de la cuenta (un valor por debajo del 10 % del
-// final), para no pasar sin medirla; las muestras se toman con el reloj de la página bajo control del test, una por
-// cuadro (support/count-clock.ts, V1-0015-03), porque en una máquina cargada no llegaban cuadros al arrancar la
-// cuenta, con un test por cifra; y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
+// final, entre las muestras que escribió la página), para no pasar sin medirla; las muestras se toman con el reloj
+// de la página bajo control del test, cada 32 ms (support/count-clock.ts, V1-0015-03), porque en una máquina
+// cargada no llegaban cuadros al arrancar la cuenta, más un estado escrito por el test, la cifra en 0 antes del
+// primer cuadro (V3-0015-01, V4-0015-01), con un test por cifra; y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
 // getBoundingClientRect, que suma la animación de entrada `lede-in` (translateY de 16 px), que no es un salto
 // de layout. La aserción final no cambia.
 import AxeBuilder from "@axe-core/playwright";
@@ -94,18 +95,20 @@ for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"])
     const report: string[] = [];
     // Reloj de la página bajo control del test (support/count-clock.ts). Mide la altura de la cifra y la posición
     // de la lede mientras cuenta.
-    const samples = await samplesWhileCounting(page, id, (el) => {
+    const { zero, samples } = await samplesWhileCounting(page, id, (el) => {
       const lede = el.parentElement?.querySelector(".lede") as HTMLElement | null;
       return { h: el.getBoundingClientRect().height, y: lede ? lede.offsetTop : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" };
     });
-    const hs = new Set(samples.map((s) => Math.round(s.h)));
-    const ys = new Set(samples.map((s) => Math.round(s.y)));
+    // La altura y la lede se comparan en todos los estados, incluido el de t = 0 que escribe el test.
+    const all = zero ? [zero, ...samples] : samples;
+    const hs = new Set(all.map((s) => Math.round(s.h)));
+    const ys = new Set(all.map((s) => Math.round(s.y)));
     // Cuenta vista si se vio el arranque (un valor por debajo del 10 % del final), que es cuando la cifra es más
-    // corta; dos textos cualesquiera no bastan (ADV-0015-02).
+    // corta; dos textos cualesquiera no bastan (ADV-0015-02). Solo cuentan las muestras que escribió la página.
     const values = samples.map((s) => Number((s.t.match(/\d[\d.]*/)?.[0] ?? "").replace(/\./g, "")));
     const counted = values.length > 0 && Math.min(...values) < 0.1 * Math.max(...values);
     if (!counted) report.push(`${id}: la cifra no contó mientras se medía`);
-    else if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
+    else if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(all.map((s) => s.t))].slice(0, 3).join(" | ")}`);
     expect(report).toEqual([]);
   });
 }

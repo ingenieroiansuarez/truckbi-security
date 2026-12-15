@@ -26,7 +26,16 @@ const toRegExp = (source) => new RegExp(`^${source.split("(.*)").map(escape).joi
 createServer((req, res) => {
   let path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
   if (path === "/") path = "/index.html";
-  for (const rule of readConfig().headers) {
+  // Un vercel.json a medio guardar no tumba el servidor: responde 500 con la causa (V4-0015-02).
+  let config;
+  try {
+    config = readConfig();
+  } catch (err) {
+    res.statusCode = 500;
+    res.end(`vercel.json no se puede leer: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  for (const rule of config.headers) {
     if (toRegExp(rule.source).test(path)) for (const h of rule.headers) res.setHeader(h.key, h.value);
   }
   let file = normalize(join(dist, path));
