@@ -332,7 +332,28 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      - run: uv run pytest tests/load
+      # P3 corre en su propio job (load-p3): sola tarda ~24 min en 4 vCPU y no cabe aquí.
+      - run: uv run pytest tests/load --ignore=tests/load/test_sync_backlog_load.py
+
+  load-p3:
+    name: G19 carga P3 (72 h offline y drenaje del outbox)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Mismas dependencias que G19 para medir sin contención en el runner propio (ADR-0015).
+    # Medido el 2026-12-15 en 4 vCPU: armar el backlog ~10 min, drenar ~11 min (el test exige
+    # <= 15 min de drenaje, QUALITY_GATES P3) y verificar la nube ~3 min. 45 min deja margen
+    # para el peor caso del drenaje (15 min) sin tocar el umbral del test.
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - run: uv run pytest tests/load/test_sync_backlog_load.py -s
 
   tools:
     name: tests bats de tools/
