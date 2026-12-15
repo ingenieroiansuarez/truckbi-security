@@ -1046,6 +1046,14 @@ const WIRING = [
       const run = (el: HTMLElement) => {
         const parts = parseFigure(el.textContent ?? "");
         if (!parts || document.documentElement.hasAttribute("data-motion-paused")) return;
+        // La caja de la cifra queda fija en el tamaño de la cifra final mientras cuenta: un texto más corto
+        // la angostaba (la cabecera es fit-content y la lede se reacomodaba) o le quitaba una línea en móvil.
+        const box = el.closest<HTMLElement>(".key-v");
+        if (box && !box.style.minWidth) {
+          const r = box.getBoundingClientRect();
+          box.style.minWidth = `${r.width}px`;
+          box.style.minHeight = `${r.height}px`;
+        }
         const start = performance.now();
         const frame = (now: number) => {
           const t = (now - start) / 1400;

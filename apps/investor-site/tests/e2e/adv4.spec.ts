@@ -1,6 +1,12 @@
 // Tests del adversario 4 de PR-0014 (docs/revisiones/PR-0014/adv4/e2e/adv4-0014.spec.ts), adoptados por el autor.
 // Cambios respecto del original: el puerto del servidor con cabeceras (4352 -> 4322) y los títulos, que ahora llevan
 // el id del hallazgo que cubren (el adversario numeró sus tests de otra forma). Las aserciones no cambian.
+// Además, en el test de CLS (V2-0013-CI-01, 2026-12-15): el desplazamiento es instantáneo, porque con
+// `scroll-behavior: smooth` el segundo desplazamiento cortaba al primero y la cifra quedaba a miles de px
+// fuera de la ventana sin contar; el test exige ver la cuenta (más de un texto, con hasta 3 intentos), para no
+// pasar sin medirla; y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
+// getBoundingClientRect, que suma la animación de entrada `lede-in` (translateY de 16 px), que no es un salto
+// de layout. La aserción final no cambia.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -79,26 +85,33 @@ test("ADV-0014-105c (control): sin reducción, las cifras sí cuentan", async ({
 });
 
 test("control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS)", async ({ page }) => {
-  await page.goto("/");
   const report: string[] = [];
   for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"]) {
-    const key = page.getByTestId(`key-${id}`);
-    await key.evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await page.evaluate(() => window.scrollBy(0, -120));
-    // Mide la altura de la cifra y la posición de la lede mientras cuenta.
-    const samples = await key.evaluate(async (el) => {
-      const lede = el.parentElement?.querySelector(".lede") as HTMLElement | null;
-      const out: { h: number; y: number; t: string }[] = [];
-      const t0 = performance.now();
-      while (performance.now() - t0 < 1800) {
-        out.push({ h: el.getBoundingClientRect().height, y: lede ? lede.getBoundingClientRect().top : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" });
-        await new Promise((r) => requestAnimationFrame(r));
-      }
-      return out;
-    });
-    const hs = new Set(samples.map((s) => Math.round(s.h)));
-    const ys = new Set(samples.map((s) => Math.round(s.y)));
-    if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
+    // Con la máquina cargada el primer cuadro de la cuenta puede llegar pasados sus 1,4 s y la cifra salta al
+    // final sin contar: entonces no se midió nada y se repite con la página recién cargada (hasta 3 veces).
+    let counted = false;
+    for (let attempt = 0; attempt < 3 && !counted; attempt++) {
+      await page.goto("/");
+      const key = page.getByTestId(`key-${id}`);
+      // Desplaza y mide en la misma llamada. Mide la altura de la cifra y la posición de la lede mientras cuenta.
+      const samples = await key.evaluate(async (el) => {
+        el.scrollIntoView({ block: "start", behavior: "instant" });
+        window.scrollBy({ top: -120, behavior: "instant" });
+        const lede = el.parentElement?.querySelector(".lede") as HTMLElement | null;
+        const out: { h: number; y: number; t: string }[] = [];
+        const t0 = performance.now();
+        while (performance.now() - t0 < 1800) {
+          out.push({ h: el.getBoundingClientRect().height, y: lede ? lede.offsetTop : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" });
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        return out;
+      });
+      const hs = new Set(samples.map((s) => Math.round(s.h)));
+      const ys = new Set(samples.map((s) => Math.round(s.y)));
+      counted = new Set(samples.map((s) => s.t)).size > 1;
+      if (counted && (hs.size > 1 || ys.size > 1)) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
+    }
+    if (!counted) report.push(`${id}: la cifra no contó mientras se medía en 3 intentos`);
   }
   expect(report).toEqual([]);
 });
