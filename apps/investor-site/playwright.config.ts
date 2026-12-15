@@ -5,6 +5,10 @@ export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
   reporter: "list",
+  // Presupuesto de tiempo por test, no una aserción. En los runners alojados de GitHub (4 vCPU, WebGL por
+  // software, 2 workers) los tests que recorren todo el sitio tardan más de 30 s esperando a que cada
+  // capítulo quede quieto ("waiting for element to be stable") y se cortaban sin fallar ninguna aserción.
+  timeout: process.env["CI"] ? 90_000 : 30_000,
   // Los servidores de abajo se reutilizan si ya están abiertos; este paso exige que sirvan el dist/ de este árbol.
   globalSetup: "./tests/e2e/support/same-build.ts",
   use: { baseURL: "http://localhost:4321" },
