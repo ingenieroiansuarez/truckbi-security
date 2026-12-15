@@ -3,8 +3,8 @@
 // el id del hallazgo que cubren (el adversario numeró sus tests de otra forma). Las aserciones no cambian.
 // Además, en el test de CLS (V2-0013-CI-01, 2026-12-15): el desplazamiento es instantáneo, porque con
 // `scroll-behavior: smooth` el segundo desplazamiento cortaba al primero y la cifra quedaba a miles de px
-// fuera de la ventana sin contar; el test exige ver la cuenta (más de un texto, con hasta 3 intentos), para no
-// pasar sin medirla; y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
+// fuera de la ventana sin contar; el test exige ver el arranque de la cuenta (un valor por debajo del 10 % del
+// final, con hasta 3 intentos), para no pasar sin medirla; y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
 // getBoundingClientRect, que suma la animación de entrada `lede-in` (translateY de 16 px), que no es un salto
 // de layout. La aserción final no cambia.
 import AxeBuilder from "@axe-core/playwright";
@@ -108,7 +108,10 @@ test("control del adversario 4: la cuenta de la cifra no mueve el contenido de a
       });
       const hs = new Set(samples.map((s) => Math.round(s.h)));
       const ys = new Set(samples.map((s) => Math.round(s.y)));
-      counted = new Set(samples.map((s) => s.t)).size > 1;
+      // Cuenta vista si se vio el arranque (un valor por debajo del 10 % del final), que es cuando la cifra es más
+      // corta; dos textos cualesquiera no bastan (ADV-0015-02).
+      const values = samples.map((s) => Number((s.t.match(/\d[\d.]*/)?.[0] ?? "").replace(/\./g, "")));
+      counted = Math.min(...values) < 0.1 * Math.max(...values);
       if (counted && (hs.size > 1 || ys.size > 1)) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
     }
     if (!counted) report.push(`${id}: la cifra no contó mientras se medía en 3 intentos`);

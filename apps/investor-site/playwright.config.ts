@@ -5,6 +5,8 @@ export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
   reporter: "list",
+  // Los servidores de abajo se reutilizan si ya están abiertos; este paso exige que sirvan el dist/ de este árbol.
+  globalSetup: "./tests/e2e/support/same-build.ts",
   use: { baseURL: "http://localhost:4321" },
   webServer: [
     {
