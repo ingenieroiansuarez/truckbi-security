@@ -85,20 +85,24 @@ test("control del adversario 4: la cuenta de la cifra no mueve el contenido de a
     const key = page.getByTestId(`key-${id}`);
     await key.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await page.evaluate(() => window.scrollBy(0, -120));
-    // Mide la altura de la cifra y la posición de la lede mientras cuenta.
+    // Mide la altura de la cifra y la posición de la lede respecto de la cifra mientras
+    // cuenta. Respecto de la cifra y no de la ventana: una isla de más arriba que termina de
+    // montarse mueve las dos por igual y no es un salto que cause la cuenta (falló así en
+    // CI el 2026-12-15: lede.top 17165/15599 con la altura de la cifra fija en 207).
     const samples = await key.evaluate(async (el) => {
       const lede = el.parentElement?.querySelector(".lede") as HTMLElement | null;
       const out: { h: number; y: number; t: string }[] = [];
       const t0 = performance.now();
       while (performance.now() - t0 < 1800) {
-        out.push({ h: el.getBoundingClientRect().height, y: lede ? lede.getBoundingClientRect().top : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" });
+        const box = el.getBoundingClientRect();
+        out.push({ h: box.height, y: lede ? lede.getBoundingClientRect().top - box.top : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" });
         await new Promise((r) => requestAnimationFrame(r));
       }
       return out;
     });
     const hs = new Set(samples.map((s) => Math.round(s.h)));
     const ys = new Set(samples.map((s) => Math.round(s.y)));
-    if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
+    if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top-cifra.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
   }
   expect(report).toEqual([]);
 });

@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      measured: ${{ steps.plan.outputs.measured }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,8 +45,9 @@ jobs:
       - id: plan
         run: |
           set -euo pipefail
-          mapfile -t files < <(git -c core.quotePath=false ls-files -- \
-            'packages/*/src/*.py' 'apps/*/src/*.py')
+          listed=$(git -c core.quotePath=false ls-files -- 'packages/*/src/*.py' 'apps/*/src/*.py')
+          mapfile -t files <<<"$listed"
+          [ -n "$listed" ] || { echo "::error::sin archivos fuente"; exit 1; }
           for f in "${files[@]}"; do
             case "$f" in
               \"*) echo "::error::nombre de archivo citado por git: $f"; exit 1 ;;
@@ -59,6 +61,12 @@ jobs:
           shards=$(uv run python tools/g08_shards.py plan "${files[@]}")
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
           echo "$shards" | jq .
+          # Archivos con mutantes: la compuerta exige un resultado de cada uno (V1-0013-CI-05).
+          measured=$(for f in "${files[@]}"; do
+            if [ -s "mutants/$f.meta" ] && jq -e '.exit_code_by_key | length > 0' \
+              "mutants/$f.meta" > /dev/null; then echo "$f"; fi
+          done | jq -R 'select(. != "")' | jq -cs .)
+          echo "measured=$measured" >> "$GITHUB_OUTPUT"
 
   mutation:
     name: G08 mutmut de ${{ matrix.file }} (${{ matrix.part }} de ${{ matrix.parts }})
@@ -144,12 +152,22 @@ jobs:
         env:
           SHARDS: ${{ needs.mutation.result }}
           PLAN: ${{ needs.mutation-plan.result }}
+          MEASURED: ${{ needs.mutation-plan.outputs.measured }}
         run: |
           set -euo pipefail
           test "$PLAN" = success
           test "$SHARDS" = success
           mkdir -p g08-parts
           uv run python tools/g08_shards.py merge mutants g08-parts/*/
+          missing=0
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            if [ ! -f "mutants/$f.meta" ]; then
+              echo "::error::$f tiene mutantes en el plan y ningún trozo trajo su resultado"
+              missing=1
+            fi
+          done < <(jq -r '.[]' <<<"$MEASURED")
+          test "$missing" -eq 0
           uv run python tools/check_mutation.py
 
   faults:
@@ -171,6 +189,10 @@ jobs:
   load:
     name: G19 P1 completo y P2
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Mide throughput: en el runner propio espera a la mutación y a G11 para no medir con
+    # contención (ADR-0015, V1-0013-CI-03). Corre aunque fallen; no si se cancela el run.
+    needs: [mutation-gate, faults]
+    if: ${{ !cancelled() }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

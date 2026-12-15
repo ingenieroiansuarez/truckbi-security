@@ -1,6 +1,7 @@
 """Reparte G08 (mutmut) en trozos que caben en un runner alojado de GitHub.
 
-Un runner alojado tiene 4 vCPU y un job dura como mucho 6 h. Un archivo grande
+Un runner alojado tiene 4 vCPU con el repo público y 2 con el repo privado, y un job dura
+como mucho 6 h. Un archivo grande
 (``sqlite_store.py``, ~1 800 mutantes) no cabe en un solo job, así que cada archivo cambiado
 se parte en trozos de a lo sumo ``--per-shard`` mutantes. mutmut deja en
 ``mutants/<fuente>.meta`` todos los mutantes del archivo apenas los genera (con resultado

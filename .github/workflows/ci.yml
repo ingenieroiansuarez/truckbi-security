@@ -180,8 +180,12 @@ jobs:
           # --no-renames: un archivo renombrado y cambiado cuenta como agregado (ADV-0013-CI-01).
           # core.quotePath=false: un nombre no ASCII llega tal cual (ADV-0013-CI-02); uno con
           # comillas o saltos de línea sigue citado y el plan falla en vez de descartarlo.
-          mapfile -t files < <(git -c core.quotePath=false diff --name-only --no-renames \
+          # Sustitución de comando y no `< <(...)`: si git falla, set -e corta el plan en vez de
+          # dejarlo sin archivos y con G08 "no aplica" (V1-0013-CI-04).
+          listed=$(git -c core.quotePath=false diff --name-only --no-renames \
             --diff-filter=AM "$BASE_SHA"...HEAD -- 'packages/*/src/*.py' 'apps/*/src/*.py')
+          mapfile -t files <<<"$listed"
+          [ -n "$listed" ] || files=()
           for f in "${files[@]}"; do
             case "$f" in
               \"*) echo "::error::nombre de archivo citado por git: $f"; exit 1 ;;
@@ -345,7 +349,8 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      # P3 corre en su propio job (load-p3): sola tarda ~24 min en 4 vCPU y no cabe aquí.
+      # P3 corre en su propio job (load-p3): sola tarda ~24 min en 4 vCPU (repo público) y
+      # cerca del doble en 2 vCPU (repo privado); no cabe aquí.
       - run: uv run pytest tests/load --ignore=tests/load/test_sync_backlog_load.py
 
   load-p3:

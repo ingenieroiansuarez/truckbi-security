@@ -137,3 +137,12 @@ def test_an_in_scope_file_without_results_still_fails(tmp_path: Path) -> None:
     exempt = sorted(tool.EXEMPT)[0]
     source = "packages/adapters/src/guardian_adapters/cloud.py"
     assert tool.main(["--mutants", str(tmp_path), "--only", exempt, source]) == 1
+
+
+def test_an_exempt_file_with_measured_mutants_still_gets_the_threshold(tmp_path: Path) -> None:
+    # V1-0013-CI-02: EXEMPT solo perdona no tener mutantes; si el archivo exento tiene
+    # resultados, el umbral se aplica (retention.py tiene mutantes que sí se miden).
+    source = "packages/domain/src/guardian_domain/retention.py"
+    assert source in tool.EXEMPT
+    _meta(tmp_path, source, {f"k{i}": 1 if i < 8 else 0 for i in range(10)})
+    assert tool.main(["--mutants", str(tmp_path), "--only", source]) == 1
