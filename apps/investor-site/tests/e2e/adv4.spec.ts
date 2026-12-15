@@ -6,7 +6,7 @@
 // fuera de la ventana sin contar; el test exige ver el arranque de la cuenta (un valor por debajo del 10 % del
 // final, entre las muestras de la cuenta), para no pasar sin medirla; las muestras se toman con el reloj
 // de la página bajo control del test, cada 32 ms (support/count-clock.ts, V1-0015-03), porque en una máquina
-// cargada no llegaban cuadros al arrancar la cuenta, con el primer cuadro 1 ms después
+// cargada no llegaban cuadros al arrancar la cuenta, con la cifra antes de arrancar y el primer cuadro 1 ms después
 // del arranque, sin que el test escriba en la página (V3-0015-01, V4-0015-01, V5-0015-01), con un test por cifra;
 // y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
 // getBoundingClientRect, que suma la animación de entrada `lede-in` (translateY de 16 px), que no es un salto
@@ -96,12 +96,12 @@ for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"])
     const report: string[] = [];
     // Reloj de la página bajo control del test (support/count-clock.ts). Mide la altura de la cifra y la posición
     // de la lede mientras cuenta.
-    const { samples } = await samplesWhileCounting(page, id, (el) => {
+    const { before, samples } = await samplesWhileCounting(page, id, (el) => {
       const lede = el.parentElement?.querySelector(".lede") as HTMLElement | null;
       return { h: el.getBoundingClientRect().height, y: lede ? lede.offsetTop : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" };
     });
-    // Desde el primer cuadro de la cuenta hasta los de después de la cifra final.
-    const all = samples;
+    // La cifra antes de arrancar y desde el primer cuadro de la cuenta hasta los de después de la cifra final.
+    const all = [before, ...samples];
     const hs = new Set(all.map((s) => Math.round(s.h)));
     const ys = new Set(all.map((s) => Math.round(s.y)));
     // Cuenta vista si se vio el arranque (un valor por debajo del 10 % del final), que es cuando la cifra es más

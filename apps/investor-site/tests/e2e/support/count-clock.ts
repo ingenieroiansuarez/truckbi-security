@@ -5,16 +5,18 @@
 // mide después de cada paso. No depende de cómo el sitio evita el salto: el arranque se reconoce porque el texto
 // deja de ser la cifra final, y el test nunca escribe en la página: todo lo que mide lo pintó la página.
 //
-// Qué se mide (V3-0015-01, V3-0015-02, V4-0015-01, V5-0015-01, V5-0015-02):
-// - `before`: la cifra final antes de llevarla a la vista. Solo sirve para saber qué texto es el final: fuera de la
-//   vista, la animación de entrada de la sección todavía mueve lo que la rodea, así que no es una referencia de
-//   posiciones. La referencia son los cuadros de después de la cifra final, que la página pinta en la vista.
+// Qué se mide (V3-0015-01, V3-0015-02, V4-0015-01, V5-0015-01, V5-0015-02, V6-0015-01, V6-0015-02):
+// - `before`: la cifra con su valor final antes de llevarla a la vista y de que arranque la cuenta. Da el texto
+//   final y es la referencia de lo que la cuenta no debe cambiar ni dejar cambiado. Ojo: la posición del elemento
+//   que sigue a la cabecera todavía puede estar en su animación de entrada fuera de la vista (en `costos` vale 0),
+//   así que esa magnitud no se compara con `before`; alturas, anchos y la lede sí.
 // - El primer cuadro de la cuenta, 1 ms después del arranque (t = 1/1400: la cifra casi en 0, la más corta).
 //   El reloj falso de Playwright (1.63) da el siguiente cuadro a los `16 - ticks % 16` ms. Antes de llevar la cifra
 //   a la vista se avanza el reloj hasta `ticks % 16 == 15`, y después solo se avanza de a 16 ms, que conserva esa
-//   alineación. El IntersectionObserver de la página corre entre dos pasos (fuera de runFor, que no cede el hilo),
-//   así que su primer cuadro llega siempre 1 ms después del arranque, dentro del paso siguiente, y el siguiente
-//   cuadro cae fuera de él. Lo que la página haga en ese primer cuadro (escribir, reservar la caja, en el orden que
+//   alineación. Si el IntersectionObserver de la página corre entre dos pasos (lo visto en todas las corridas
+//   trazadas), su primer cuadro llega 1 ms después del arranque, dentro del paso siguiente. runFor sí cede el hilo
+//   entre timers, así que el observador también podría correr dentro de un paso: entonces el primer cuadro llega
+//   en el paso siguiente con t de hasta 16/1400. En los dos casos ese cuadro cae solo en un paso y se mide. Lo que la página haga en ese primer cuadro (escribir, reservar la caja, en el orden que
 //   sea) queda medido tal cual.
 // - Después, cada 32 ms (dos cuadros a 60 Hz) hasta que vuelve la cifra final. Un salto que dure menos de dos
 //   cuadros puede quedar entre dos medidas: es el límite conocido de este muestreo.

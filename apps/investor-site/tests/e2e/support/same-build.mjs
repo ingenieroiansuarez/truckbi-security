@@ -64,6 +64,9 @@ export default async function sameBuild() {
     for (const file of files) {
       const path = route(file);
       const res = await fetch(`${origin}${path}`);
+      // Un estado distinto de 200 (headers-server.mjs responde 500 si no puede leer vercel.json) se informa tal
+      // cual, antes de comparar con dist/ (V6-0015-03).
+      if (res.status !== 200) throw new Error(`${origin}${path} respondió ${res.status}: ${(await res.text()).slice(0, 200)}`);
       if ((await res.text()) !== readFileSync(file, "utf8")) {
         throw new Error(`${origin}${path} no sirve el dist/ de ${dist}: detén el servidor que quedó abierto y vuelve a correr`);
       }

@@ -27,18 +27,26 @@ createServer((req, res) => {
   let path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
   if (path === "/") path = "/index.html";
   // Un vercel.json a medio guardar no tumba el servidor: responde 500 con la causa (V4-0015-02). Uno válido sin
-  // "headers", o con una regla sin "headers", no manda cabeceras (V5-0015-03).
-  let rules;
+  // "headers", o con una regla sin "headers", no manda cabeceras (V5-0015-03). Una regla mal formada también
+  // responde 500 con la causa (V6-0015-03).
   try {
-    rules = readConfig().headers ?? [];
+    const rules = readConfig().headers ?? [];
     if (!Array.isArray(rules)) throw new Error('"headers" no es una lista');
+    const out = [];
+    for (const rule of rules) {
+      if (typeof rule?.source !== "string") throw new Error('una regla no tiene "source" de texto');
+      const list = rule.headers ?? [];
+      if (!Array.isArray(list)) throw new Error(`"headers" de ${rule.source} no es una lista`);
+      for (const h of list) {
+        if (typeof h?.key !== "string" || typeof h?.value !== "string") throw new Error(`una cabecera de ${rule.source} no tiene "key" y "value" de texto`);
+      }
+      if (toRegExp(rule.source).test(path)) out.push(...list);
+    }
+    for (const h of out) res.setHeader(h.key, h.value);
   } catch (err) {
     res.statusCode = 500;
     res.end(`vercel.json no se puede leer: ${err instanceof Error ? err.message : String(err)}`);
     return;
-  }
-  for (const rule of rules) {
-    if (toRegExp(rule.source).test(path)) for (const h of rule.headers ?? []) res.setHeader(h.key, h.value);
   }
   let file = normalize(join(dist, path));
   // cleanUrls de Vercel: /documentos/roadmap sirve /documentos/roadmap/index.html.
