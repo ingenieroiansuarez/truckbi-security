@@ -163,16 +163,19 @@ def test_migration_6_adds_after_position_with_the_last_row(db: Path) -> None:
         store.receive(_panic(0, 900))  # type: ignore[arg-type]
         store.receive_many([make_event(1), make_event(2)])
         store.process_inbox()
-    # La base como la dejaba la versión 5: sin la columna.
+    # La base como la dejaba la versión 5: sin la columna ni el outbox de la 7.
     conn = sqlite3.connect(db)
     conn.execute("DROP INDEX anomalies_after_arrival")
     for column in ("after_position", "after_arrival", "reduce_after"):
         conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
-    conn.execute("DELETE FROM schema_migrations WHERE version = 6")
+    conn.execute("DROP TABLE outbox")
+    conn.execute("DROP VIEW outbox_all")
+    conn.execute("DROP TABLE outbox_marks")
+    conn.execute("DELETE FROM schema_migrations WHERE version >= 6")
     conn.commit()
     conn.close()
     with SqliteEventStore.open(db, boot_id=BOOT) as store:
-        assert store.schema_version() == 6
+        assert store.schema_version() == 7
         assert [m.after_position for m in store.p0_conflict_marks()] == [3]
 
 
@@ -184,7 +187,10 @@ def test_migration_6_on_an_empty_journal_backfills_zero(db: Path) -> None:
     conn.execute("DROP INDEX anomalies_after_arrival")
     for column in ("after_position", "after_arrival", "reduce_after"):
         conn.execute(f"ALTER TABLE anomalies DROP COLUMN {column}")
-    conn.execute("DELETE FROM schema_migrations WHERE version = 6")
+    conn.execute("DROP TABLE outbox")
+    conn.execute("DROP VIEW outbox_all")
+    conn.execute("DROP TABLE outbox_marks")
+    conn.execute("DELETE FROM schema_migrations WHERE version >= 6")
     conn.commit()
     conn.close()
     with SqliteEventStore.open(db, boot_id=BOOT) as store:

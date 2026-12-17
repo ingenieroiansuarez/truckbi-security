@@ -25,7 +25,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 | G05 | Tests unitarios (L1) | pytest / vitest | 100 % pasan | Sprint 1 |
 | G06 | Cobertura de líneas (solo L1) | coverage.py / v8 | **100 %** en código de producción | Sprint 1 |
 | G07 | Cobertura de ramas (solo L1) | coverage.py / v8 | **100 %** en `domain` y `contracts`; **≥ 95 %** en el resto | Sprint 1 |
-| G08 | Mutation testing | mutmut / Stryker | **≥ 90 %** en `domain`; **≥ 80 %** en el resto. En PR se corre sobre los archivos cambiados; completo al cierre de sprint | Sprint 2 |
+| G08 | Mutation testing | mutmut / Stryker | **≥ 90 %** en `domain`; **≥ 80 %** en el resto. En PR se corre sobre los archivos cambiados, repartidos en trozos de a lo sumo 600 mutantes (`tools/g08_shards.py`); completo al cierre de sprint | Sprint 2 |
 | G09 | Integración (L2) | pytest | 100 % pasan; todo caso de uso en la matriz de trazabilidad tiene test L2 | Sprint 1 |
 | G10 | Escenarios (L3) | runner de escenarios | Sprint 1–2: todos los escenarios implementados cargan y se reproducen en orden, 3 veces con la misma secuencia entregada. Desde el Sprint 3 (reducer): **3 replays idénticos** (hash de estado final igual) | Sprint 1 |
 | G11 | Inyección de fallas (L4) | harness de fallas | 0 eventos confirmados perdidos, 0 duplicados | Sprint 2 |
@@ -34,7 +34,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 | G14 | Secretos y datos personales | gitleaks con reglas propias (`.gitleaks.toml`: PIN, UID de NFC, cédula) | 0 hallazgos | Sprint 0 |
 | G15 | SAST | bandit, semgrep (reglas `python/lang` y `generic/secrets` del repositorio semgrep-rules fijado por commit, porque semgrep.dev no es alcanzable desde todos los entornos; `typescript` desde que exista código TS) | 0 hallazgos altos/críticos | Sprint 1 |
 | G16 | Dependencias | pip-audit, osv-scanner, `npm audit` | 0 vulnerabilidades altas/críticas sin excepción aprobada | Sprint 1 |
-| G17 | Licencias de dependencias | pip-licenses, license-checker | Solo licencias de la lista permitida (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0); GPL/AGPL requieren ADR | Sprint 1 |
+| G17 | Licencias de dependencias | pip-licenses, license-checker | Solo licencias de la lista permitida (MIT, MIT-0, BSD, Apache-2.0, ISC, PSF, MPL-2.0); GPL/AGPL requieren ADR | Sprint 1 |
 | G18 | Contratos | check-jsonschema + `tools/check-invalid-examples.sh` | Schemas válidos; ejemplos válidos y escenarios pasan; cada ejemplo inválido falla **con su error esperado** (archivo `.expect`) | Sprint 0 |
 | G19 | Carga de humo (L7) | pytest-benchmark / k6 | Umbrales de la §3 ×2 en runner alojado; regla de regresión de la §0 | Sprint 1 (línea base de validación), Sprint 2 (P1/P2) |
 | G20 | Build ARM64 | docker buildx (linux/arm64) | Imagen construye y la suite L1+L2 pasa en arm64 (QEMU) | Sprint 9 |
