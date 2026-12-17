@@ -9,6 +9,7 @@
 // - "Contó" exige ver, entre las muestras de la cuenta, el arranque de la cuenta (un valor por debajo
 //   del 10 % del final), como el test de CLS de adv4.spec.ts.
 // - ADV-0015-01 se parte en un test por cifra; esos tests y ADV-0015-02 llevan test.slow() (presupuesto de tiempo).
+// - ADV-0015-02 espera a que cada cifra vuelva a su valor final en vez de 1,7 s fijos (CI-0015-01).
 // Las magnitudes medidas (ancho y alto de la cabecera, posición del siguiente elemento) y la aserción no cambian.
 // Tests del adversario de PR-0015 (enfoques A, B, C). No modifican código de producción.
 import { expect, test, type Page } from "@playwright/test";
@@ -51,10 +52,42 @@ for (const id of IDS) {
 test("ADV-0015-02: tras contar, achicar la ventana no desborda la página a lo ancho", async ({ page }) => {
   test.slow(); // recorre las 10 cifras con esperas fijas: presupuesto de tiempo, no una aserción (V2-0015, resto de V1-0015-03)
   await page.setViewportSize({ width: 1280, height: 800 });
+  // "Tras contar": se espera a que cada cifra haya cambiado al menos una vez y esté otra vez en su valor final, no un
+  // tiempo fijo. Con 1,7 s fijos, en un runner cargado la última cifra seguía contando al achicar la ventana (run
+  // 50153336346, CI-0015-01). Solo se observa lo que la página pinta: el texto inicial de cada cifra al terminar de
+  // cargar el HTML y si cambió después (MutationObserver). Las 10 cifras cuentan (ADV-0015-01 lo exige).
+  await page.addInitScript(() => {
+    const w = window as unknown as { __initial: Record<string, string>; __changed: Set<string> };
+    w.__initial = {};
+    w.__changed = new Set();
+    const idOf = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest("[data-testid^='key-']")?.getAttribute("data-testid") ?? null;
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const id = idOf(r.target);
+        if (id && id in w.__initial) w.__changed.add(id);
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+    document.addEventListener("DOMContentLoaded", () => {
+      for (const v of document.querySelectorAll<HTMLElement>("[data-testid^='key-'] .key-v")) {
+        const id = idOf(v);
+        if (id) w.__initial[id] = v.textContent ?? "";
+      }
+    });
+  });
   await page.goto("/");
   for (const id of IDS) {
     await page.getByTestId(`key-${id}`).evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
-    await page.waitForTimeout(1700);
+    await expect
+      .poll(
+        () =>
+          page.evaluate((k) => {
+            const w = window as unknown as { __initial: Record<string, string>; __changed: Set<string> };
+            const text = document.querySelector(`[data-testid='${k}'] .key-v`)?.textContent ?? "";
+            return w.__changed.has(k) && text === w.__initial[k];
+          }, `key-${id}`),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
   }
   await page.setViewportSize({ width: 375, height: 740 });
   await page.waitForTimeout(300);
