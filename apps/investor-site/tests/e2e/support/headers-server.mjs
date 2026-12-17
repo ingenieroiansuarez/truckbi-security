@@ -6,7 +6,9 @@ import { extname, join, normalize, resolve } from "node:path";
 
 const app = resolve(import.meta.dirname, "../../..");
 const dist = join(app, "dist");
-const config = JSON.parse(readFileSync(join(app, "vercel.json"), "utf8"));
+// vercel.json se lee en cada petición: un servidor que quedó abierto sirve siempre las cabeceras del árbol actual
+// (V2-0015-01, V3-0015-03).
+const readConfig = () => JSON.parse(readFileSync(join(app, "vercel.json"), "utf8"));
 const port = Number(process.argv[2] ?? 4322);
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -24,8 +26,27 @@ const toRegExp = (source) => new RegExp(`^${source.split("(.*)").map(escape).joi
 createServer((req, res) => {
   let path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
   if (path === "/") path = "/index.html";
-  for (const rule of config.headers) {
-    if (toRegExp(rule.source).test(path)) for (const h of rule.headers) res.setHeader(h.key, h.value);
+  // Un vercel.json a medio guardar no tumba el servidor: responde 500 con la causa (V4-0015-02). Uno válido sin
+  // "headers", o con una regla sin "headers", no manda cabeceras (V5-0015-03). Una regla mal formada también
+  // responde 500 con la causa (V6-0015-03).
+  try {
+    const rules = readConfig().headers ?? [];
+    if (!Array.isArray(rules)) throw new Error('"headers" no es una lista');
+    const out = [];
+    for (const rule of rules) {
+      if (typeof rule?.source !== "string") throw new Error('una regla no tiene "source" de texto');
+      const list = rule.headers ?? [];
+      if (!Array.isArray(list)) throw new Error(`"headers" de ${rule.source} no es una lista`);
+      for (const h of list) {
+        if (typeof h?.key !== "string" || typeof h?.value !== "string") throw new Error(`una cabecera de ${rule.source} no tiene "key" y "value" de texto`);
+      }
+      if (toRegExp(rule.source).test(path)) out.push(...list);
+    }
+    for (const h of out) res.setHeader(h.key, h.value);
+  } catch (err) {
+    res.statusCode = 500;
+    res.end(`vercel.json no se puede leer: ${err instanceof Error ? err.message : String(err)}`);
+    return;
   }
   let file = normalize(join(dist, path));
   // cleanUrls de Vercel: /documentos/roadmap sirve /documentos/roadmap/index.html.

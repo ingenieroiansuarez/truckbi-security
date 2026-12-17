@@ -1,0 +1,1 @@
+cd /tmp/wt-v4/apps/investor-site && P1=$1 P2=$2 node -e 'import("./tests/e2e/support/v4-same-build.mjs").then(m=>m.default()).then(()=>console.log("same-build: OK, no aborta"),e=>console.log("same-build ABORTA:",e.message))'

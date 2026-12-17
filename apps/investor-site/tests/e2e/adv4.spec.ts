@@ -1,8 +1,19 @@
 // Tests del adversario 4 de PR-0014 (docs/revisiones/PR-0014/adv4/e2e/adv4-0014.spec.ts), adoptados por el autor.
 // Cambios respecto del original: el puerto del servidor con cabeceras (4352 -> 4322) y los títulos, que ahora llevan
 // el id del hallazgo que cubren (el adversario numeró sus tests de otra forma). Las aserciones no cambian.
+// Además, en el test de CLS (V2-0013-CI-01, 2026-12-15): el desplazamiento es instantáneo, porque con
+// `scroll-behavior: smooth` el segundo desplazamiento cortaba al primero y la cifra quedaba a miles de px
+// fuera de la ventana sin contar; el test exige ver el arranque de la cuenta (un valor por debajo del 10 % del
+// final, entre las muestras de la cuenta), para no pasar sin medirla; las muestras se toman con el reloj
+// de la página bajo control del test, cada 32 ms (support/count-clock.ts, V1-0015-03), porque en una máquina
+// cargada no llegaban cuadros al arrancar la cuenta, con la cifra antes de arrancar y el primer cuadro 1 ms después
+// del arranque, sin que el test escriba en la página (V3-0015-01, V4-0015-01, V5-0015-01), con un test por cifra;
+// y la posición de la lede se mide con offsetTop (la caja en el layout) y no con
+// getBoundingClientRect, que suma la animación de entrada `lede-in` (translateY de 16 px), que no es un salto
+// de layout. La aserción final no cambia.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { samplesWhileCounting } from "./support/count-clock";
 
 const HEADERS = "http://localhost:4322";
 
@@ -78,30 +89,30 @@ test("ADV-0014-105c (control): sin reducción, las cifras sí cuentan", async ({
   expect((await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)).length).toBeGreaterThan(0);
 });
 
-test("control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS)", async ({ page }) => {
-  await page.goto("/");
-  const report: string[] = [];
-  for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"]) {
-    const key = page.getByTestId(`key-${id}`);
-    await key.evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await page.evaluate(() => window.scrollBy(0, -120));
-    // Mide la altura de la cifra y la posición de la lede mientras cuenta.
-    const samples = await key.evaluate(async (el) => {
+// Un test por cifra: cada uno carga la página una vez y mide una sola cuenta.
+for (const id of ["presupuesto-hardware", "costos", "roadmap", "mvp", "avance"]) {
+  test(`control del adversario 4: la cuenta de la cifra no mueve el contenido de abajo (CLS, ${id})`, async ({ page }) => {
+    test.slow(); // ~50 pasos del reloj de la página, cada uno lento en una máquina cargada: presupuesto, no aserción
+    const report: string[] = [];
+    // Reloj de la página bajo control del test (support/count-clock.ts). Mide la altura de la cifra y la posición
+    // de la lede mientras cuenta.
+    const { before, samples } = await samplesWhileCounting(page, id, (el) => {
       const lede = el.parentElement?.querySelector(".lede") as HTMLElement | null;
-      const out: { h: number; y: number; t: string }[] = [];
-      const t0 = performance.now();
-      while (performance.now() - t0 < 1800) {
-        out.push({ h: el.getBoundingClientRect().height, y: lede ? lede.getBoundingClientRect().top : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" });
-        await new Promise((r) => requestAnimationFrame(r));
-      }
-      return out;
+      return { h: el.getBoundingClientRect().height, y: lede ? lede.offsetTop : 0, t: (el.querySelector(".key-v") as HTMLElement).textContent ?? "" };
     });
-    const hs = new Set(samples.map((s) => Math.round(s.h)));
-    const ys = new Set(samples.map((s) => Math.round(s.y)));
-    if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(samples.map((s) => s.t))].slice(0, 3).join(" | ")}`);
-  }
-  expect(report).toEqual([]);
-});
+    // La cifra antes de arrancar y desde el primer cuadro de la cuenta hasta los de después de la cifra final.
+    const all = [before, ...samples];
+    const hs = new Set(all.map((s) => Math.round(s.h)));
+    const ys = new Set(all.map((s) => Math.round(s.y)));
+    // Cuenta vista si se vio el arranque (un valor por debajo del 10 % del final), que es cuando la cifra es más
+    // corta; dos textos cualesquiera no bastan (ADV-0015-02). Solo cuentan las muestras de la cuenta.
+    const values = samples.map((s) => Number((s.t.match(/\d[\d.]*/)?.[0] ?? "").replace(/\./g, "")));
+    const counted = values.length > 0 && Math.min(...values) < 0.1 * Math.max(...values);
+    if (!counted) report.push(`${id}: la cifra no contó mientras se medía`);
+    else if (hs.size > 1 || ys.size > 1) report.push(`${id}: alturas ${[...hs].join("/")} lede.top ${[...ys].join("/")} textos ${[...new Set(all.map((s) => s.t))].slice(0, 3).join(" | ")}`);
+    expect(report).toEqual([]);
+  });
+}
 
 test("ADV-0014-99: con la pausa pulsada antes de que cargue el gabinete 3D, el gabinete no gira", async ({ page }) => {
   await page.route(/Assembly3D\.[^/]*\.js$/, async (route) => {

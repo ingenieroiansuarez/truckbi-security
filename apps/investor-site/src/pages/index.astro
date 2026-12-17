@@ -846,6 +846,7 @@ const WIRING = [
 
   <script>
     import { figureAt, formatFigure, parseFigure } from "../lib/figures";
+    import { releaseBox, reserveBox } from "../lib/figure-box";
     // Puntos de instalación: elegir una descripción resalta su punto en el camión; pasar el puntero por un
     // punto resalta su descripción. Los puntos son solo visuales: la lista es el control accesible.
     const map = document.querySelector(".install-map");
@@ -1046,11 +1047,16 @@ const WIRING = [
       const run = (el: HTMLElement) => {
         const parts = parseFigure(el.textContent ?? "");
         if (!parts || document.documentElement.hasAttribute("data-motion-paused")) return;
+        // Mientras cuenta, la caja de la cifra conserva el tamaño de la cifra final: un número más corto ocupaba
+        // una línea menos (en escritorio y en móvil) y la lede subía. Se suelta al terminar (src/lib/figure-box.ts).
+        const box = el.closest<HTMLElement>(".key-v");
+        if (box) reserveBox(box);
         const start = performance.now();
         const frame = (now: number) => {
           const t = (now - start) / 1400;
           el.textContent = figureAt(parts, document.documentElement.hasAttribute("data-motion-paused") ? 1 : t);
           if (t < 1 && el.textContent !== formatFigure(parts, parts.value)) requestAnimationFrame(frame);
+          else if (box) releaseBox(box);
         };
         requestAnimationFrame(frame);
       };
