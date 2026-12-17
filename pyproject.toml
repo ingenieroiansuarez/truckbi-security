@@ -8,6 +8,7 @@ dependencies = [
   "guardian-contracts",
   "guardian-adapters",
   "guardian-edge",
+  "guardian-mock-cloud",
 ]
 
 [dependency-groups]
@@ -27,19 +28,26 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["packages/domain", "packages/contracts", "packages/adapters", "apps/edge"]
+members = [
+  "packages/domain",
+  "packages/contracts",
+  "packages/adapters",
+  "apps/edge",
+  "apps/mock-cloud",
+]
 
 [tool.uv.sources]
 guardian-domain = { workspace = true }
 guardian-contracts = { workspace = true }
 guardian-adapters = { workspace = true }
 guardian-edge = { workspace = true }
+guardian-mock-cloud = { workspace = true }
 
 # ---------- G01 ----------
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["packages/domain/src", "packages/contracts/src", "packages/adapters/src", "apps/edge/src", "tests"]
+src = ["packages/domain/src", "packages/contracts/src", "packages/adapters/src", "apps/edge/src", "apps/mock-cloud/src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "BLE", "A", "C4", "SIM", "RUF", "PL", "PT", "TRY", "ERA"]
@@ -51,14 +59,29 @@ ignore = ["TRY003", "PLR2004"]
 "tests/security/test_fuzz_*.py" = ["PT017"]
 # Tests rojos de un adversario: se copian tal cual, sin editar (METODOLOGIA §3.3).
 "tests/adversarial/test_adv_0003_cde.py" = ["SIM105", "PT018"]
+# Spec del especificador (no lo edita el autor): su orden de imports se escribió antes de que
+# existiera ``guardian_edge.sync``, que ahora ruff cuenta como de primera parte.
+"tests/spec/test_cloud_properties_spec.py" = ["I001"]
 
 # ---------- G02 ----------
 [tool.mypy]
 python_version = "3.12"
 strict = true
 warn_unreachable = true
-mypy_path = ["packages/domain/src", "packages/contracts/src", "packages/adapters/src", "apps/edge/src"]
-packages = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+mypy_path = [
+  "packages/domain/src",
+  "packages/contracts/src",
+  "packages/adapters/src",
+  "apps/edge/src",
+  "apps/mock-cloud/src",
+]
+packages = [
+  "guardian_domain",
+  "guardian_contracts",
+  "guardian_adapters",
+  "guardian_edge",
+  "guardian_mock_cloud",
+]
 
 # ---------- pruebas ----------
 [tool.pytest.ini_options]
@@ -73,7 +96,13 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-source = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+source = [
+  "guardian_domain",
+  "guardian_contracts",
+  "guardian_adapters",
+  "guardian_edge",
+  "guardian_mock_cloud",
+]
 
 [tool.coverage.report]
 show_missing = true
@@ -83,7 +112,13 @@ fail_under = 100
 
 # ---------- G04 (ADR-0006, INV-01 a, INV-06) ----------
 [tool.importlinter]
-root_packages = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+root_packages = [
+  "guardian_domain",
+  "guardian_contracts",
+  "guardian_adapters",
+  "guardian_edge",
+  "guardian_mock_cloud",
+]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -109,9 +144,27 @@ source_modules = ["guardian_contracts"]
 forbidden_modules = ["guardian_domain", "guardian_adapters", "guardian_edge"]
 
 [[tool.importlinter.contracts]]
-name = "INV-01 (a): ningún módulo importa librerías de escritura CAN/J1939 o de comandos"
+name = "La nube mock no comparte código con el edge (SPRINT-04-PLAN §4.5)"
+type = "forbidden"
+source_modules = ["guardian_mock_cloud"]
+forbidden_modules = ["guardian_adapters", "guardian_edge"]
+
+[[tool.importlinter.contracts]]
+name = "El edge no depende de la nube mock"
 type = "forbidden"
 source_modules = ["guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge"]
+forbidden_modules = ["guardian_mock_cloud"]
+
+[[tool.importlinter.contracts]]
+name = "INV-01 (a): ningún módulo importa librerías de escritura CAN/J1939 o de comandos"
+type = "forbidden"
+source_modules = [
+  "guardian_domain",
+  "guardian_contracts",
+  "guardian_adapters",
+  "guardian_edge",
+  "guardian_mock_cloud",
+]
 forbidden_modules = [
     "can",
     "cantools",
@@ -148,6 +201,7 @@ source_paths = [
   "packages/contracts/src",
   "packages/adapters/src",
   "apps/edge/src",
+  "apps/mock-cloud/src",
 ]
 pytest_add_cli_args_test_selection = ["tests/unit", "tests/spec"]
 pytest_add_cli_args = ["-q", "-p", "no:cacheprovider", "-x"]

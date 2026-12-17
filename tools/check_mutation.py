@@ -38,6 +38,11 @@ EXEMPT = {
         "tabla a nivel de módulo, que mutmut 3 no muta; la cubre "
         "tests/spec/test_journal_priority_spec.py tipo por tipo"
     ),
+    # Exento por decisión de ian (2026-12-04, PR #13).
+    "apps/mock-cloud/src/guardian_mock_cloud/__init__.py": (
+        "solo reexporta nombres (imports y __all__), sin funciones que mutmut pueda mutar; "
+        "la cubre tests/unit/mock_cloud/test_mock_cloud.py, que importa del paquete"
+    ),
 }
 
 
@@ -143,6 +148,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(glob)
         return 0
     result = scores(args.mutants, args.only)
+    in_scope = [
+        source
+        for source in {Path(p).as_posix() for p in args.only}
+        if mutant_glob(source) is not None and source not in EXEMPT
+    ]
+    if args.only and not in_scope and not result:
+        # Un PR que solo toca archivos exentos o fuera de alcance no tiene nada que medir
+        # (ADV-0013-CI-08). Con un solo archivo en alcance, la compuerta se aplica completa.
+        print("solo archivos exentos o fuera de alcance: G08 no aplica")
+        return 0
     for score in result.values():
         if score.total == 0:
             print(f"{score.package}: sin mutantes, no aplica (no cuenta como aprobado)")

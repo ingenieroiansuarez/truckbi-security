@@ -123,3 +123,26 @@ def test_exempt_entries_name_existing_files_and_a_reason() -> None:
     for source, reason in tool.EXEMPT.items():
         assert (ROOT / source).is_file(), source
         assert "tests/" in reason
+
+
+def test_only_exempt_or_out_of_scope_files_is_not_applicable(tmp_path: Path) -> None:
+    # ADV-0013-CI-08: un PR que solo toca archivos exentos no deja G08 en rojo.
+    exempt = sorted(tool.EXEMPT)[0]
+    args = ["--mutants", str(tmp_path), "--only", exempt, "README.md"]
+    assert tool.main(args) == 0
+
+
+def test_an_in_scope_file_without_results_still_fails(tmp_path: Path) -> None:
+    # Basta un archivo en alcance para que la compuerta se aplique completa.
+    exempt = sorted(tool.EXEMPT)[0]
+    source = "packages/adapters/src/guardian_adapters/cloud.py"
+    assert tool.main(["--mutants", str(tmp_path), "--only", exempt, source]) == 1
+
+
+def test_an_exempt_file_with_measured_mutants_still_gets_the_threshold(tmp_path: Path) -> None:
+    # V1-0013-CI-02: EXEMPT solo perdona no tener mutantes; si el archivo exento tiene
+    # resultados, el umbral se aplica (retention.py tiene mutantes que sí se miden).
+    source = "packages/domain/src/guardian_domain/retention.py"
+    assert source in tool.EXEMPT
+    _meta(tmp_path, source, {f"k{i}": 1 if i < 8 else 0 for i in range(10)})
+    assert tool.main(["--mutants", str(tmp_path), "--only", source]) == 1

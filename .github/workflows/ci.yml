@@ -151,13 +151,14 @@ jobs:
       - name: L6 abuso y fuzzing del validador (hypothesis, perfil ci)
         run: uv run pytest tests/security
 
-  mutation:
-    name: G08 mutation testing sobre lo cambiado (mutmut)
+  mutation-plan:
+    name: G08 trozos a mutar
     if: github.event_name == 'pull_request'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    # mutmut muta los archivos cambiados completos: un PR que toca sqlite_store.py genera
-    # unos 4000 mutantes, cerca de 2,5 h en el runner propio. 90 min lo cortaban (PR #9).
-    timeout-minutes: 240
+    timeout-minutes: 15
+    outputs:
+      files: ${{ steps.plan.outputs.files }}
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,21 +168,154 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      # Umbrales de QUALITY_GATES G08: >= 90 % en domain, >= 80 % en el resto. En PR se muta
-      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml.
-      - name: G08 mutmut sobre los archivos fuente cambiados
+      # Un job de GitHub dura como mucho 6 h y el runner alojado tiene 4 vCPU con el repo
+      # público y 2 con el repo privado: los archivos que cambia el PR #13 (5 336 mutantes)
+      # no cabían en un job, y sqlite_store.py solo (~1 800) tampoco. Cada archivo
+      # cambiado se parte en trozos de a lo sumo 600 mutantes (tools/g08_shards.py).
+      - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- \
-            'packages/*/src/*.py' 'apps/*/src/*.py')
-          mapfile -t globs < <(uv run python tools/check_mutation.py --globs "${files[@]}")
-          if [ "${#globs[@]}" -eq 0 ]; then
+          # --no-renames: un archivo renombrado y cambiado cuenta como agregado (ADV-0013-CI-01).
+          # core.quotePath=false: un nombre no ASCII llega tal cual (ADV-0013-CI-02); uno con
+          # comillas o saltos de línea sigue citado y el plan falla en vez de descartarlo.
+          # Sustitución de comando y no `< <(...)`: si git falla, set -e corta el plan en vez de
+          # dejarlo sin archivos y con G08 "no aplica" (V1-0013-CI-04).
+          listed=$(git -c core.quotePath=false diff --name-only --no-renames \
+            --diff-filter=AM "$BASE_SHA"...HEAD -- 'packages/*/src/*.py' 'apps/*/src/*.py')
+          mapfile -t files <<<"$listed"
+          [ -n "$listed" ] || files=()
+          for f in "${files[@]}"; do
+            case "$f" in
+              \"*) echo "::error::nombre de archivo citado por git: $f"; exit 1 ;;
+            esac
+          done
+          echo "files=$(printf '%s\n' "${files[@]}" | jq -R 'select(. != "")' | jq -cs .)" \
+            >> "$GITHUB_OUTPUT"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "shards=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # mutmut genera mutants/ antes de filtrar; un patrón sin mutantes solo sirve para
+          # generarlos sin correr nada. Cualquier otro error hace fallar el plan.
+          # El log va fuera del árbol: dentro, mutmut lo ve como archivo cambiado (ADV-0013-CI-11).
+          gen_log="$RUNNER_TEMP/gen.log"
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > "$gen_log" 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" "$gen_log" \
+              || { cat "$gen_log"; exit 1; }
+          fi
+          shards=$(uv run python tools/g08_shards.py plan "${files[@]}")
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "$shards" | jq .
+
+  mutation-shard:
+    name: G08 mutmut de ${{ matrix.file }} (${{ matrix.part }} de ${{ matrix.parts }})
+    needs: mutation-plan
+    if: needs.mutation-plan.outputs.shards != '[]'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.mutation-plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      # Muta solo los mutantes de este trozo y guarda el .meta del archivo con su ruta; los
+      # umbrales se aplican en mutation, con los trozos juntos. Un archivo sin mutantes (no
+      # tiene funciones) no deja .meta: mutation lo marca salvo que esté en EXEMPT.
+      - name: G08 mutmut sobre el trozo
+        env:
+          FILE: ${{ matrix.file }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+        run: |
+          set -euo pipefail
+          mkdir -p g08-meta
+          glob=$(uv run python tools/check_mutation.py --globs "$FILE")
+          if [ -z "$glob" ]; then
+            echo "$FILE no es código mutado"
+            exit 0
+          fi
+          # Tope de 2 GB de memoria virtual por proceso: un mutante que entra en un bucle que
+          # acumula (p. ej. `index = 1` en projection._ordered) llenaba los 16 GB del runner y
+          # GitHub lo apagaba. Con el tope, el test cae con MemoryError y el mutante cuenta como
+          # detectado. Si la corrida limpia de mutmut no cabe en el tope, falla y no da verde.
+          ulimit -v 2097152
+          # El log va fuera del árbol: dentro, mutmut lo ve como archivo cambiado (ADV-0013-CI-11).
+          gen_log="$RUNNER_TEMP/gen.log"
+          if ! uv run python tools/mutation.py run "g08-plan-sin-mutantes.*" > "$gen_log" 2>&1; then
+            grep -q "Filtered for specific mutants, but nothing matches" "$gen_log" \
+              || { cat "$gen_log"; exit 1; }
+          fi
+          listed=$(uv run python tools/g08_shards.py names "$FILE" "$PART" "$PARTS")
+          mapfile -t names <<<"$listed"
+          [ -n "$listed" ] || names=()
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "$FILE no tiene mutantes"
+            exit 0
+          fi
+          echo "${#names[@]} mutantes en este trozo"
+          uv run python tools/mutation.py run "${names[@]}"
+          meta="mutants/$FILE.meta"
+          test -f "$meta"
+          mkdir -p "g08-meta/$(dirname "$FILE")"
+          cp "$meta" "g08-meta/$FILE.meta"
+      - name: Guardar el resultado del trozo
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: g08-meta-${{ strategy.job-index }}
+          path: g08-meta
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mutation:
+    name: G08 mutation testing sobre lo cambiado (mutmut)
+    needs: [mutation-plan, mutation-shard]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: Bajar los resultados de cada trozo
+        if: needs.mutation-plan.outputs.shards != '[]'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: g08-meta-*
+          path: g08-parts
+      # Umbrales de QUALITY_GATES G08: >= 90 % en domain, >= 80 % en el resto. En PR se muta
+      # solo lo cambiado respecto de la base; la corrida completa va en long-runs.yml. Un
+      # trozo que falló o se cortó hace fallar la compuerta aunque los demás pasen, y un
+      # mutante que ningún trozo corrió queda sin resultado y también la hace fallar.
+      - name: G08 umbrales sobre los archivos fuente cambiados
+        env:
+          FILES: ${{ needs.mutation-plan.outputs.files }}
+          SHARDS: ${{ needs.mutation-shard.result }}
+          PLAN: ${{ needs.mutation-plan.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN" = success
+          mapfile -t files < <(jq -r '.[]' <<<"$FILES")
+          if [ "${#files[@]}" -eq 0 ]; then
             echo "sin código fuente cambiado: G08 no aplica en este PR"
             exit 0
           fi
-          uv run python tools/mutation.py run "${globs[@]}"
+          test "$SHARDS" = success
+          mkdir -p g08-parts
+          uv run python tools/g08_shards.py merge mutants g08-parts/*/
           uv run python tools/check_mutation.py --only "${files[@]}"
 
   faults:
@@ -215,7 +349,30 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
-      - run: uv run pytest tests/load
+      # P3 corre en su propio job (load-p3): sola tarda ~24 min en 4 vCPU (repo público) y
+      # cerca del doble en 2 vCPU (repo privado); no cabe aquí.
+      - run: uv run pytest tests/load --ignore=tests/load/test_sync_backlog_load.py
+
+  load-p3:
+    name: G19 carga P3 (72 h offline y drenaje del outbox)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Espera también a G19 (load): en el runner propio dos jobs de carga a la vez se miden
+    # con contención (ADR-0015, ADV-0013-CI-03). Medido el 2026-12-15 en 4 vCPU (repo
+    # público): armar el backlog ~10 min, drenar ~11 min y verificar la nube ~3 min. El test
+    # corta el drenaje a los 15 min de QUALITY_GATES P3 y falla con la medida. 90 min cubren
+    # el doble de tiempo del runner de 2 vCPU que toca con el repo privado (ADV-0013-CI-05).
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site, load]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - run: uv run pytest tests/load/test_sync_backlog_load.py -s
 
   tools:
     name: tests bats de tools/
@@ -259,5 +416,6 @@ jobs:
       - name: E2E contra el build real, escritorio y móvil, con axe y la CSP de vercel.json
         # --timeout es el presupuesto de tiempo por test, no una aserción. En los runners alojados (4 vCPU, WebGL
         # por software, 2 workers) los tests que recorren todo el sitio pasaban de 30 s esperando a que cada
-        # capítulo quedara quieto y se cortaban sin fallar ninguna aserción (run 49564732968, 9 cortes).
+        # capítulo quedara quieto y se cortaban sin fallar ninguna aserción (run 49564732968, 9 cortes). Mismo
+        # cambio que el PR #15.
         run: pnpm e2e --timeout=90000

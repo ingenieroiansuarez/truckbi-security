@@ -47,5 +47,5 @@ La API está en [SPRINT-02-PLAN §5.4](../../sprints/SPRINT-02-PLAN.md) y el dis
 - **Fuera de este PR.**
   - Los clips llegan en el Sprint 6.
   - El reducer lee `budget().degraded` y `open_flood_windows()` en el Sprint 3: un `tamper.detected` agregado cuenta como evidencia desde su ventana abierta, antes de que el resumen llegue al journal (ADV-0005-56). Decisión de ian del 2026-11-13 (ADV-0005-06): con el disco lleno, el tamper agregado se ve en la ventana abierta y no usa reservas.
-  - La nube anuncia la versión 1.1 en el Sprint 4. Hasta entonces el outbox no existe y nada sale del edge.
+  - La nube anuncia la versión 1.2 en el Sprint 4 (corregido por ADV-0013-07: el schema ya iba en 1.2, ADR-0017). Hasta entonces el outbox no existe y nada sale del edge.
   - El tamaño del SSD queda pendiente de U-11 y del BOM.

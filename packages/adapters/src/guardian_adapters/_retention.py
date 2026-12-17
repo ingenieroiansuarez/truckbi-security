@@ -29,6 +29,7 @@ from types import MappingProxyType
 from typing import Any, Protocol, cast
 from uuid import UUID, uuid5
 
+from guardian_adapters import _outbox
 from guardian_contracts import ContractViolation, GuardianEvent, parse_event, serialize_event
 from guardian_domain.clock import format_utc
 from guardian_domain.retention import FLOOD_REASON_FIELD, RetentionClass, RetentionPolicy
@@ -184,6 +185,7 @@ _SQL_HEARTBEATS = (
     "WHERE event_type = 'device.heartbeat' ORDER BY position"
 )
 _SQL_DELETE_ROW = "DELETE FROM journal WHERE position = ? RETURNING chain"
+_SQL_HAS_OUTBOX = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbox'"
 _SQL_KEPT_BEFORE = "SELECT coalesce(max(position), 0) FROM journal WHERE position < ?"
 _SQL_GAP_AFTER = (
     "SELECT first_position FROM journal_gaps WHERE first_position > ? AND first_position < ?"
@@ -730,12 +732,15 @@ def compact(conn: Connection, policy: RetentionPolicy, boot_id: UUID) -> int:
     window_us = policy.heartbeat_window_s * _SECOND_US
     compacted = freed = 0
     rows_before = int(conn.execute(_SQL_COMPACTION_ROWS).fetchone()[0])
+    outbox = conn.execute(_SQL_HAS_OUTBOX).fetchone() is not None
     for position, epoch, raw, digest in conn.execute(_SQL_HEARTBEATS).fetchall():
         event = _readable(bytes(raw), str(digest))
         if event is None:
             continue
         at = _occurred_us(event)
         _merge_heartbeat(conn, event, int(epoch), at - at % window_us, at)
+        if outbox:
+            _outbox.drop(conn, int(position))
         _record_gap(conn, int(position))
         _mark_compacted(conn, (event.device_id, int(epoch), event.sequence))
         compacted += 1

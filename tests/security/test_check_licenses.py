@@ -27,6 +27,7 @@ spec.loader.exec_module(tool)
         "Mozilla Public License 2.0 (MPL 2.0)",
         "PSF-2.0",
         "ISC",
+        "MIT-0",
     ],
 )
 def test_allowed(text: str) -> None:
@@ -43,6 +44,8 @@ def test_allowed(text: str) -> None:
         "UNKNOWN",
         "",
         "Proprietary",
+        "MIT-0 OR GPL-3.0",
+        "MIT-0-modified",
     ],
 )
 def test_rejected(text: str) -> None:
@@ -51,5 +54,6 @@ def test_rejected(text: str) -> None:
 
 def test_own_packages_only_with_exact_ref() -> None:
     assert tool.verdict("guardian-domain", "LicenseRef-Proprietary") is None
+    assert tool.verdict("guardian-mock-cloud", "LicenseRef-Proprietary") is None
     assert tool.verdict("guardian-evil", "LicenseRef-Proprietary") is not None
     assert tool.verdict("other", "LicenseRef-Proprietary") is not None

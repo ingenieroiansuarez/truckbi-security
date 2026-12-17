@@ -1,5 +1,5 @@
 {
-  "stamp": "02a6943aa50f4a",
+  "stamp": "10460aa6dbdcec",
   "documents": [
     "dossier-completo",
     "resumen-ejecutivo",
@@ -8,10 +8,10 @@
     "arquitectura-y-seguridad"
   ],
   "pdfs": {
-    "dossier-completo": "0187fbc1b4f0a7",
-    "resumen-ejecutivo": "0a9ec514f725df",
-    "presupuesto": "05e5fdee7e3652",
-    "roadmap": "106add732070e7",
-    "arquitectura-y-seguridad": "0a46e62e7bf308"
+    "dossier-completo": "096d760c074ffc",
+    "resumen-ejecutivo": "16ab8a6fdb5165",
+    "presupuesto": "01ee8ab2f47fad",
+    "roadmap": "051d35d080c692",
+    "arquitectura-y-seguridad": "013e0070efb1d9"
   }
 }

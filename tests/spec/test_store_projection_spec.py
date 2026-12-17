@@ -84,15 +84,21 @@ def _entries(store: Any, position: int | None = None) -> list[Any]:
 # ---------------------------------------------------------------------------
 
 
-def test_latest_version_is_6_with_migration_6() -> None:
-    assert sqlite_store.LATEST_VERSION == 6
+# SPRINT-04-PLAN §4.2 añade la migración 7 (`outbox`): la versión exacta del esquema la fija
+# `test_outbox_spec.py`; aquí se comprueba que la migración 6 sigue en su sitio y que una base
+# nueva o migrada llega a la última versión (ninguna migración aplicada se reescribe, ADR-0014).
+
+
+def test_migration_6_adds_the_conflict_positions() -> None:
+    assert sqlite_store.LATEST_VERSION > 6
     migration = sqlite_store.MIGRATIONS[5]
     assert migration.version == 6
-    assert "after_position" in migration.sql
+    for column in ("after_position", "after_arrival", "reduce_after"):
+        assert column in migration.sql
 
 
-def test_new_store_is_at_version_6(store: Any) -> None:
-    assert store.schema_version() == 6
+def test_new_store_is_at_the_latest_version(store: Any) -> None:
+    assert store.schema_version() == sqlite_store.LATEST_VERSION
     assert store.p0_conflict_marks() == ()
 
 
@@ -115,7 +121,7 @@ def test_migration_6_marks_old_conflicts_after_the_last_position(
 ) -> None:
     path = _copy_v5(tmp_path / "data")
     with SqliteEventStore.open(path, boot_id=spec.boot_uuid(9)) as migrated:
-        assert migrated.schema_version() == 6
+        assert migrated.schema_version() == sqlite_store.LATEST_VERSION
         entries = _entries(migrated)
         assert [e.event.sequence for e in entries] == [0, 1, 2]
         last = entries[-1].position
@@ -147,7 +153,7 @@ def test_migration_6_keeps_data_and_new_conflicts_get_their_position(
         assert marks[-1].after_position == newest
         assert marks[0].after_position < newest
     with SqliteEventStore.open(path, boot_id=spec.boot_uuid(10)) as reopened:
-        assert reopened.schema_version() == 6
+        assert reopened.schema_version() == sqlite_store.LATEST_VERSION
         assert [serialize_event(e) for e in reopened.replay()][:3] == before
         assert [m.after_position for m in reopened.p0_conflict_marks()] == [
             m.after_position for m in marks

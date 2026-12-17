@@ -1,0 +1,24 @@
+[project]
+name = "guardian-mock-cloud"
+version = "0.1.0"
+description = "Nube mock de Guardian: doble oficial de la nube para la Fase 1 (ADR-0004)"
+requires-python = ">=3.12,<3.13"
+license = "LicenseRef-Proprietary"
+dependencies = [
+  "guardian-domain",
+  "guardian-contracts",
+  "fastapi==0.164.0",
+  "uvicorn==0.54.0",
+  "cryptography==50.0.2",
+]
+
+[tool.uv.sources]
+guardian-domain = { workspace = true }
+guardian-contracts = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/guardian_mock_cloud"]

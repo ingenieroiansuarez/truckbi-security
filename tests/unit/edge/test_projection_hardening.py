@@ -857,3 +857,43 @@ def test_a_damaged_inbox_row_on_candidate_0_counts_as_taken(store: SqliteEventSt
     store.process_inbox()
     (quarantined,) = store.quarantined()
     assert str(base).encode() in quarantined.raw
+
+
+# ---------- IDs que ocupa una marca del outbox ----------
+
+
+def _plant_mark(store: SqliteEventStore, taken: UUID) -> None:
+    """Un P0 de otra fuente con secuencia reusada y ese ``event_id``: sale como marca."""
+    planted = make_event(0, event_type="panic.pressed", payload=PANIC).model_copy(
+        update={"event_id": taken}
+    )
+    assert store.receive(planted).status.value == "conflict"
+
+
+def test_a_derived_skips_the_id_of_a_conflict_mark(store: SqliteEventStore) -> None:
+    # V7-0013-01: el derivado toma el candidato siguiente y no choca con la marca.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(0, eid=1))
+    live.catch_up()
+    panic = make_event(1, eid=0xA, event_type="panic.pressed", payload=PANIC)
+    store.receive(panic)
+    _plant_mark(store, uuid5(NS_DERIVED, f"{panic.event_id}:0"))
+    store.process_inbox()
+    live.catch_up()
+    created = [e for e in _edge_rows(store) if e.event_type == "incident.created"]
+    assert len(created) == 1
+    assert [a for a in store.anomalies() if a.device_id == EDGE.device_id] == []
+    assert "derived_id_taken" in live.reasons
+
+
+def test_a_tick_skips_the_id_of_a_conflict_mark(store: SqliteEventStore) -> None:
+    # V8-0013-01: el ``clock.tick`` tampoco elige el ``event_id`` de una marca.
+    live = LiveProjection(store, initial=_initial(), edge=EDGE)
+    _put(store, _tamper(0, eid=1))
+    live.catch_up()
+    due = live.next_deadline()
+    assert due is not None
+    _plant_mark(store, projection._tick_id(EDGE.device_id, EDGE.boot_id, live._sequence))
+    store.process_inbox()
+    assert live.tick(due + timedelta(seconds=1)) is True
+    assert [a for a in store.anomalies() if a.device_id == EDGE.device_id] == []

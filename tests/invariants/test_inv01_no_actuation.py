@@ -1,7 +1,9 @@
 """INV-01 (a): no existe ningún módulo, símbolo ni dependencia de actuación sobre el vehículo.
 
-(b) y (c) se agregan en el Sprint 4 (puerto de salida instrumentado y lista negativa de
-rutas). Ver METODOLOGIA §9 y ADR-0007.
+(c), desde el Sprint 4: la lista negativa de rutas del puerto de salida es exactamente la del
+plan, y es la única excepción a ``FORBIDDEN_WORDS`` (sus cadenas son lo que se rechaza, no
+una ruta de actuación). (b) se comprueba en ``tests/e2e/test_sync_e2e.py`` (todo lo que
+sale) y en los specs del transporte. Ver METODOLOGIA §9, ADR-0007 y SPRINT-04-PLAN §4.4.
 """
 
 from __future__ import annotations
@@ -124,13 +126,53 @@ def _identifiers(source: str) -> list[tuple[int, str]]:
     return found
 
 
+# INV-01 c (SPRINT-04-PLAN §4.4): la lista negativa del puerto de salida. Es la única
+# excepción a ``FORBIDDEN_WORDS`` y vale solo para estas cadenas exactas, como elementos de la
+# tupla ``NEGATIVE_WORDS`` de ``guardian_adapters/cloud.py``.
+NEGATIVE_LIST_FILE = ROOT / "packages/adapters/src/guardian_adapters/cloud.py"
+NEGATIVE_LIST = (
+    "immobiliz",
+    "inmoviliz",
+    "engine",
+    "ignition",
+    "lock",
+    "command",
+    "actuat",
+    "relay",
+    "output",
+)
+
+
+def _negative_list_nodes(tree: ast.Module) -> list[ast.Constant]:
+    """Los elementos de la tupla ``NEGATIVE_WORDS = (...)`` del nivel del módulo."""
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and [t.id for t in node.targets if isinstance(t, ast.Name)] == ["NEGATIVE_WORDS"]
+            and isinstance(node.value, ast.Tuple)
+            and all(isinstance(e, ast.Constant) for e in node.value.elts)
+        ):
+            return [e for e in node.value.elts if isinstance(e, ast.Constant)]
+    return []
+
+
+def test_negative_list_is_exactly_the_plan() -> None:
+    tree = ast.parse(NEGATIVE_LIST_FILE.read_text(encoding="utf-8"))
+    assert tuple(n.value for n in _negative_list_nodes(tree)) == NEGATIVE_LIST
+
+
 def test_no_actuation_identifiers_in_code() -> None:
-    # Sin excepciones por archivo: solo los docstrings y comentarios quedan fuera.
+    # Sin excepciones por archivo: solo los docstrings y comentarios quedan fuera, y las
+    # cadenas exactas de la lista negativa en su tupla (INV-01 c).
+    negative = ast.parse(NEGATIVE_LIST_FILE.read_text(encoding="utf-8"))
+    exempt = {(n.lineno, n.value) for n in _negative_list_nodes(negative)}
+    assert {text for _, text in exempt} <= set(NEGATIVE_LIST)
     offenders = [
         f"{path.relative_to(ROOT)}:{line}: {name}"
         for path in _python_sources()
         for line, name in _identifiers(path.read_text(encoding="utf-8"))
         if FORBIDDEN_WORDS.search(name)
+        and not (path == NEGATIVE_LIST_FILE and (line, name) in exempt)
     ]
     assert offenders == []
 
@@ -144,6 +186,7 @@ ALLOWED_MODULES = frozenset(
     {
         "__future__",
         "argparse",
+        "base64",
         "collections",
         "collections.abc",
         "contextlib",
@@ -156,16 +199,20 @@ ALLOWED_MODULES = frozenset(
         "hashlib",
         "heapq",
         "json",
+        "logging",
         "math",
         "pathlib",
         "queue",
+        "random",
         "re",
+        "secrets",
         "sqlite3",
         "sys",
         "tempfile",
         "threading",
         "types",
         "typing",
+        "urllib.parse",
         "uuid",
         "jsonschema",
         "jsonschema.exceptions",
@@ -173,15 +220,40 @@ ALLOWED_MODULES = frozenset(
         "pydantic",
         "referencing",
         "referencing.jsonschema",
+        # Sprint 4: la salida a la nube, la firma Ed25519 (ADR-0018) y la app de la nube
+        # mock. Cada uno, solo en su módulo (``RESTRICTED_MODULES``).
+        "httpx",
+        "cryptography.exceptions",
+        "cryptography.hazmat.primitives.asymmetric.ed25519",
+        "fastapi",
+        "fastapi.responses",
+        # ``fastapi.Request`` y sus respuestas se definen en starlette (dependencia de
+        # fastapi); solo los usa la app de la nube mock.
+        "starlette.requests",
+        "starlette.responses",
     }
 )
-OWN_PACKAGES = ("guardian_domain", "guardian_contracts", "guardian_adapters", "guardian_edge")
+OWN_PACKAGES = (
+    "guardian_domain",
+    "guardian_contracts",
+    "guardian_adapters",
+    "guardian_edge",
+    "guardian_mock_cloud",
+)
 # Módulos de la lista positiva que dan acceso a archivos: solo los puede importar el
 # módulo indicado (Sprint 2). ``sqlite3.connect`` abre cualquier ruta, incluido un nodo
 # ``/dev``; el store valida la ruta y niega ``ATTACH``. ``tempfile`` crea el directorio de
 # datos del runner. El *audit hook* verifica en ejecución que todo quede dentro de él.
 RESTRICTED_MODULES = {
-    "sqlite3": frozenset({"guardian_adapters.sqlite_store"}),
+    # La nube mock tiene su propio store (SPRINT-04-PLAN §4.5).
+    "sqlite3": frozenset({"guardian_adapters.sqlite_store", "guardian_mock_cloud._store"}),
+    # Sprint 4: la red sale solo por el puerto de salida (INV-01 b); la firma solo donde se
+    # firma o se verifica; el servidor HTTP solo en la nube mock. ``os`` no está en la lista
+    # positiva: su única excepción es ``OS_ENVIRON_FILE`` (``test_os_is_only_environ``).
+    "httpx": frozenset({"guardian_adapters.cloud"}),
+    "cryptography": frozenset({"guardian_adapters.cloud", "guardian_mock_cloud._auth"}),
+    "fastapi": frozenset({"guardian_mock_cloud.app"}),
+    "starlette": frozenset({"guardian_mock_cloud.app"}),
     "tempfile": frozenset({"guardian_edge.runner"}),
     # R21: candado por inodo de la base. Solo ``flock`` (ver ``test_fcntl_is_only_flock``).
     "fcntl": frozenset({"guardian_adapters.sqlite_store"}),
@@ -392,10 +464,120 @@ def _capability_offenses(source: str) -> list[tuple[int, str]]:
     return found
 
 
+# El sitio de inversionistas (PR #14) es una página estática en TypeScript/Astro, fuera del
+# camino del vehículo: no es Python, así que no entra en el chequeo de abajo. A cambio, su
+# código no puede hacer ninguna llamada de red (decisión de ian del 2026-12-03).
+STATIC_SITE_SRC = ROOT / "apps/investor-site/src"
+# Cualquier mención de ``fetch`` (también ``window.fetch`` o ``globalThis["fetch"]``), las
+# API de red del navegador, ``import()`` y toda URL absoluta que el navegador cargaría sola
+# (``src``, ``href`` de un ``<link>``/``<script>``, ``action``, ``import ... from``)
+# (V6-0013-04). Los enlaces ``<a href>`` no cargan nada hasta que alguien hace clic.
+NETWORK_CALL = re.compile(
+    r"\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\s*\(|@import\b|"
+    r"\bnew\s+(?:Audio|Image|Worker|SharedWorker)\b|\blocation\s*\.\s*(?:replace|assign)\b|"
+    r"\blocation(?:\s*\.\s*href)?\s*=[^=]|\bwindow\s*\.\s*open\s*\(|"
+    r"setAttribute\s*\(\s*[\"'`](?:src|srcset|href|action|formaction|poster|data|background)[\"'`]|"
+    r"http-equiv\s*=\s*[\"']?refresh|"
+    # Lista positiva (V8-0013-02, V9-0013-01 y -03): todo ``http:``/``https:`` y todo ``//``
+    # seguido de algo que no sea espacio, ``/`` o ``*`` cuenta como carga salvo lo que
+    # ``ALLOWED_SITE_LOADS`` borra antes. Cubre hosts con ``%XX``, Unicode o ``_``,
+    # ``http:host``, una URL partida o con tabulador y una plantilla ``https://${...}``.
+    r"(?i:\bhttps?:)|//[^ /\n]|"
+    # Atributos que cargan (en cualquier caja: ``srcSet``), V9-0013-03 y V10-0013-02/-03:
+    # - dos barras seguidas (``/`` o ``\``, con espacios entre ellas) en el valor;
+    # - un valor que queda abierto al final de la línea (URL partida en dos líneas);
+    # - un valor calculado, salvo una ruta relativa literal sin ``//``.
+    r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
+    r"\{?\s*[\"'`][^\"'`]*?[/\\]\s*[/\\])|"
+    r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background)\s*=\s*\{?\s*[\"'`][^\"'`]*$)|"
+    # Sin comillas: ``src=\\host`` o ``src=/\host`` (V11-0013-01, regresión de 3d11fde).
+    r"(?i:(?<![\w-])(?:src|href|srcset|poster|data|background|action|formaction)\s*=\s*"
+    r"[/\\]\s*[/\\])|"
+    r"(?i:(?<![\w-])(?:src|srcset|poster|data|background)\s*=\s*\{"
+    r"(?!\s*[\"'`](?:[^\"'`/\\]|/(?![/\\]))*[\"'`]\s*\}))|"
+    # Otras formas de cargar un valor calculado (V10-0013-03): ``<link>``, ``<base>`` o
+    # ``<image>`` de SVG con ``href={...}``, un ``href={...}`` al inicio de una línea (etiqueta
+    # partida), ``url(${...})``, asignar ``.src``/``.href`` y un spread con ``src``.
+    r"<(?:link|base|image)\b[^>]*\bhref\s*=\s*\{|<base\b|^\s*href\s*=\s*\{|"
+    r"\burl\(\s*[\"'`]?\s*\$\{|"
+    r"(?i:\.(?:src|srcset|href|data|poster|background)\s*=(?!=))|"
+    r"\{\s*\.\.\.\s*\{[^}]*\b(?i:src|srcset|href)\b|"
+    # Escapes que el navegador decodifica antes de cargar (V10-0013-04).
+    r"(?i:\\0*2f|\\0*3a\b|&#0*(?:47|58);|&#x0*(?:2f|3a);|&(?:sol|colon);)"
+)
+# Lo único con URL absoluta que el sitio puede tener:
+# - las fuentes tipográficas de Google por ``https``, que carga desde su primera versión
+#   (PR #14), con el host terminado ahí (``fonts.googleapis.com.otro`` no se borra);
+# - el ``href`` literal de un ``<a>`` cuando entre ``<a`` y el ``href`` no hay ``:``,
+#   ``/``, ``\`` ni paréntesis (un ``style`` con ``url()`` antes no se borra, V9-0013-02);
+# - el campo ``url:`` de una cita (los enlaces de las fuentes);
+# - el ``xmlns`` de SVG del W3C (un nombre, no una carga).
+ALLOWED_SITE_LOADS = re.compile(
+    r"(?:https:)?//fonts\.(?:googleapis|gstatic)\.com(?=[/\"'`?#\s)>]|$)|"
+    r"<a(?:\s+[\w-]+(?:\s*=\s*\"[^\"<>{}:/\\()]*\")?)*?\s+href\s*=\s*([\"'])https://[^\"'\s]*\1|"
+    r"\burl:\s*([\"'])https://[^\"'\s]*\2|"
+    r"\bxmlns(?::\w+)?\s*=\s*([\"'])http://www\.w3\.org/[^\"'\s]*\3"
+)
+
+
+def test_static_site_makes_no_network_calls() -> None:
+    assert STATIC_SITE_SRC.is_dir()
+    offenders = [
+        f"{path.relative_to(ROOT)}:{n}"
+        for path in sorted(STATIC_SITE_SRC.rglob("*"))
+        if path.is_file()
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", line))
+    ]
+    assert offenders == []
+
+
+def test_static_site_check_detects_a_network_call() -> None:
+    assert NETWORK_CALL.search("const r = await fetch('/v1/x')")
+    assert NETWORK_CALL.search("new WebSocket(url)")
+    assert NETWORK_CALL.search("navigator.sendBeacon(u, d)")
+    assert NETWORK_CALL.search("const m = await import('./x')")
+    assert not NETWORK_CALL.search("const prefetch = true")
+    assert NETWORK_CALL.search('<script src="https://x.invalid/t.js"></script>')
+    assert NETWORK_CALL.search('<link rel="stylesheet" href="https://x.invalid/s.css">')
+    assert not NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", '<a href="https://x.invalid/">f</a>'))
+    assert not NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", 'url: "https://x.invalid/a",'))
+    assert NETWORK_CALL.search(ALLOWED_SITE_LOADS.sub("", '<img src={"https://x.invalid/p"} />'))
+    assert NETWORK_CALL.search('const a = new Audio("/a.mp3");')
+    assert NETWORK_CALL.search('location.replace("/x")')
+    assert not NETWORK_CALL.search("if (location.hash === x) {}")
+    assert NETWORK_CALL.search("<script src={s.url}></script>")
+    assert not NETWORK_CALL.search('<img src={"/a.png"} />')
+    assert not NETWORK_CALL.search("<button data-action={c.action}>")
+    assert NETWORK_CALL.search('<img src="/\\evil.invalid/p.gif">')
+    assert not NETWORK_CALL.search('t.replace(/\\s/g, "")')
+    assert NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<link href="http://fonts.gstatic.com/x">')
+    )
+    assert not NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<link href="https://fonts.googleapis.com/css2">')
+    )
+    assert NETWORK_CALL.search('  href="https://x.invalid/s.css"')
+    assert NETWORK_CALL.search("background: url(https://x.invalid/p.png);")
+    assert NETWORK_CALL.search('@import "s.css";')
+    assert NETWORK_CALL.search('img.setAttribute("src", u)')
+    assert not NETWORK_CALL.search('el.setAttribute("data-shot", id)')
+    assert NETWORK_CALL.search('<meta http-equiv="refresh" content="0; url=/x">')
+    assert not NETWORK_CALL.search('<path marker-end="url(#arrow)"></path>')
+    assert NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<img src="https://fonts.gstatic.com@x.invalid/p.gif">')
+    )
+    assert NETWORK_CALL.search(
+        ALLOWED_SITE_LOADS.sub("", '<script src="//fonts.googleapis.com.x.invalid/t.js">')
+    )
+
+
 def test_src_trees_contain_only_inspected_files() -> None:
     offenders = []
     for root in SOURCE_ROOTS:
         for src in root.glob("*/src"):
+            if src == STATIC_SITE_SRC:
+                continue
             for path in src.rglob("*"):
                 if path.is_dir():
                     continue
@@ -452,7 +634,30 @@ def test_file_capable_modules_only_where_allowed() -> None:
 
 
 def test_restricted_modules_are_in_the_positive_list() -> None:
-    assert set(RESTRICTED_MODULES) <= ALLOWED_MODULES
+    roots = {m.split(".", maxsplit=1)[0] for m in ALLOWED_MODULES}
+    assert set(RESTRICTED_MODULES) <= roots
+
+
+def test_os_is_only_environ() -> None:
+    """``os`` solo en ``guardian_mock_cloud._env`` y solo para leer ``os.environ``."""
+    tree = ast.parse(OS_ENVIRON_FILE.read_text(encoding="utf-8"))
+    uses = [
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "os"
+    ]
+    imports = [
+        a.asname or a.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for a in node.names
+        if (isinstance(node, ast.Import) and a.name == "os")
+        or (isinstance(node, ast.ImportFrom) and node.module == "os")
+    ]
+    assert imports == ["os"]
+    assert uses == ["environ"]
 
 
 def _fcntl_offenses(tree: ast.Module) -> list[str]:
@@ -547,11 +752,18 @@ def test_own_opener_exception_allows_the_store() -> None:
     assert _capability_offenses(ok) == []
 
 
+# ``os`` queda fuera de la lista positiva (``import os`` sigue siendo una evasión en cualquier
+# otro archivo). La nube mock lee ``GUARDIAN_ENV`` en un solo módulo, que importa ``os`` una
+# vez y solo usa ``os.environ`` (``test_os_is_only_environ``); esa línea es la excepción.
+OS_ENVIRON_FILE = ROOT / "apps/mock-cloud/src/guardian_mock_cloud/_env.py"
+
+
 def test_production_code_only_uses_allowed_capabilities() -> None:
     offenders = [
         f"{path.relative_to(ROOT)}:{line}: {what}"
         for path in _python_sources()
         for line, what in _capability_offenses(path.read_text(encoding="utf-8"))
+        if not (path == OS_ENVIRON_FILE and what == "os")
     ]
     assert offenders == []
 

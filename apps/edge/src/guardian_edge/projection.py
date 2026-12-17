@@ -114,9 +114,11 @@ def format_utc(at: datetime) -> str:
 
 
 def _conflict_input(mark: ConflictMark) -> InputEvent:
+    # Se cita con el ``event_id`` con que el P0 sale a la nube: si el suyo ya lo usa otra
+    # fila, el incidente y sus derivados citan la copia que sí llega (ADV-0013-01/-54).
     base = to_input_event(mark.event)
     return InputEvent(
-        base.event_id,
+        mark.cited_id,
         base.event_type,
         base.sequence,
         base.occurred_at,
@@ -673,7 +675,8 @@ class LiveProjection:
         base = _tick_id(self._edge.device_id, self._edge.boot_id, sequence)
         for attempt in range(_ID_ATTEMPTS):
             candidate = _candidate(NS_TICK, base, attempt)
-            if not self._store.has_event(candidate) and not self._store.is_aggregated(candidate):
+            # ``present`` ve también el ID con que sale una marca del outbox (V8-0013-01).
+            if not self._store.present([candidate]) and not self._store.is_aggregated(candidate):
                 if attempt:
                     self._reasons.add("derived_id_taken")
                 return candidate
@@ -712,7 +715,10 @@ class LiveProjection:
         free: tuple[int, dict[str, Any]] | None = None
         ids = [_candidate(NS_DERIVED, base, attempt) for attempt in range(_ID_ATTEMPTS)]
         # El candidato 0 se lee siempre; los demás, solo si están (una lectura para todos).
-        present = {ids[0], *self._store.present(ids[1:])}
+        # El ID con que sale una marca del outbox está ocupado aunque no tenga fila
+        # (V7-0013-01).
+        rows, marks = self._store.occupied(ids)
+        present = {ids[0], *rows}
         for attempt, candidate_id in enumerate(ids):
             candidate = {**envelope, "event_id": str(candidate_id)}
             try:
@@ -728,7 +734,12 @@ class LiveProjection:
                     self._reasons.add("derived_id_taken")
                 return None
             # Un ID que ocupa un evento agregado no lo ve ``event_json`` (V5-0011-01).
-            if existing is None and free is None and not self._store.is_aggregated(candidate_id):
+            if (
+                existing is None
+                and free is None
+                and candidate_id not in marks
+                and not self._store.is_aggregated(candidate_id)
+            ):
                 free = (attempt, candidate)
         if free is None:
             self._reasons.add("derived_id_exhausted")

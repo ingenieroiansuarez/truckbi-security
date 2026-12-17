@@ -734,7 +734,7 @@ exports[`texto publicado > coincide con la instantánea revisada 1`] = `
     {
       "label": "decisiones de arquitectura registradas",
       "source": "docs/arquitectura/adr",
-      "value": "18",
+      "value": "19",
     },
     {
       "label": "escenarios de amenaza y falla definidos",
