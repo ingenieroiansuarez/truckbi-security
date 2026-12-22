@@ -1,6 +1,7 @@
 # Edge y nube mock de la Fase 1 en contenedores, solo en simulación (SPRINT-04-PLAN §7.7).
 #
-#   docker compose -f deploy/compose.yaml up --build --exit-code-from edge
+#   docker compose -f deploy/compose.yaml build
+#   docker compose -f deploy/compose.yaml run --rm edge
 #   docker compose -f deploy/compose.yaml run --rm edge scenario run S18 \
 #     --cloud-url http://cloud:8080 --device-key /run/guardian/edge/device.key
 #   docker compose -f deploy/compose.yaml down --volumes

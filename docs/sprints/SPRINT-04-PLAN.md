@@ -275,3 +275,15 @@ Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ning
 - La **emisión** de latidos por el edge va con el bucle de producción (§1): hasta entonces un edge real se ve `UNKNOWN`. Los tests mandan latidos por el contrato.
 - `outbox_count` y el conteo instrumentado del puerto en el runner siguen pendientes.
 - Configuración firmada y credencial del operador: PR C.
+
+### 7.9 Decisiones de implementación que ian puede revisar
+
+- **Espera mínima de 1 s** en el reloj virtual entre intentos del runner con nube, aunque la nube mande `Retry-After: 0` (S4B-15): evita un bucle sin avance del tiempo.
+- **`GUARDIAN_REGISTRY` es la ruta** de un archivo JSON, no el JSON (S4B-18).
+- **Tope de 30 días virtuales** para un escenario con nube y para sus ventanas de falla; más allá es un escenario inválido.
+- **`ConfigResult.fetched` es `False`** si la configuración llegó pero el store no pudo aplicarla: se reintenta.
+- **El estado lo lee la credencial del dispositivo** hasta que llegue la del operador (PR C).
+- **La nube no redirige** una ruta con barra de más (404): el `Location` copiaba el `Host` de la petición. Lo mostró el escaneo con ZAP.
+- **Base Alpine** en las imágenes: con la de Debian, trivy informaba CVE altas sin arreglo. Los parches de Alpine posteriores al digest se instalan al construir, así que dos construcciones en días distintos pueden diferir; la alternativa era pedir excepciones a G21.
+- **`OWN_OPENERS`** (guardia de INV-01) suma `CloudStore.open`: es abrir la base de la nube mock, no un archivo de dispositivo.
+- **trivy, syft, ZAP y k6 corren en contenedores fijados por digest**, solo en el CI y sin el socket de Docker. La base de vulnerabilidades de trivy se baja en cada corrida: un PR puede ponerse en rojo por una CVE nueva sin cambiar código.

@@ -1,0 +1,32 @@
+{
+  "profile": "P4",
+  "devices": 250,
+  "seconds": 60,
+  "requests": 1500,
+  "duplicated_events_sent": 120,
+  "distinct_events_sent": 13880,
+  "retried_batches": 72,
+  "cross_tenant_probes": 28,
+  "k6": {
+    "requests": 1500,
+    "accepted": 13880,
+    "error_rate": 0,
+    "p50_ms": 19.401429,
+    "p95_ms": 28.2867404,
+    "max_ms": 189.57651
+  },
+  "cloud": {
+    "stored": 13880,
+    "missing": 0,
+    "duplicated": 0,
+    "foreign": 0,
+    "anomalies": 0
+  },
+  "machine": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+    "processor": "x86_64"
+  },
+  "binding": false,
+  "note": "Medido fuera de la máquina de referencia (U-11): orientativo, no vinculante."
+}

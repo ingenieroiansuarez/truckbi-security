@@ -75,7 +75,7 @@ def test_a_read_cannot_be_replayed_or_moved_to_another_route(cloud: tuple[str, k
     [
         "/v1/vehicles/sim-vehicle-01/guardian/status/",
         "/v1/vehicles/sim-vehicle-01/guardian/status/../status",
-        "/v1/vehicles/sim-vehicle-01%2Fguardian%2Fstatus",
+        "/v1/vehicles/sim-vehicle-02%2Fguardian%2Fstatus",
         "/v1/vehicles/sim-vehicle-02%00/guardian/status",
         "/docs",
         "/openapi.json",
@@ -84,7 +84,8 @@ def test_a_read_cannot_be_replayed_or_moved_to_another_route(cloud: tuple[str, k
 def test_odd_paths_reveal_nothing(cloud: tuple[str, kit.Cloud], path: str) -> None:
     base, made = cloud
     reply = httpx.get(base + path, headers=_signed(made, path), timeout=10)
-    assert reply.status_code in {307, 401, 403, 404}
+    assert reply.status_code in {401, 403, 404}
+    assert "location" not in reply.headers
     assert b"incidents" not in reply.content
 
 

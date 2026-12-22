@@ -4,6 +4,8 @@ name: ci
 # Sprint 1: G01, G02, G04, G05, G06, G07, G09, G10, G13, G15, G16, G17 y los tests bats de tools/.
 # Sprint 2: G08 mutación, G11 fallas (kill -9, WAL truncado, disco lleno) y G19 carga del journal
 # (P1 de humo y P2). P1 de 600 s y 1000 kills corren en long-runs.yml (workflow_dispatch).
+# Sprint 4: P3, P4 (k6), G12 E2E de sistema sobre Docker Compose, G21 trivy, G22 SBOM y DAST con
+# ZAP. Las imágenes de esas herramientas van fijadas por digest en tools/ y deploy/.
 # G14, G18 y G23 siguen en docs-ci.yml.
 # Todas las acciones y binarios están fijados por SHA o por hash (amenaza T26).
 
@@ -332,13 +334,61 @@ jobs:
       - run: uv sync --python "$PYTHON_VERSION"
       - run: uv run pytest tests/faults
 
+  system:
+    name: G12 E2E de sistema (Compose), G21 trivy y G22 SBOM
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: Construir las imágenes
+        run: docker compose -f deploy/compose.yaml build
+      - name: G12 cada endpoint, S13 y S18 entre contenedores
+        run: uv run pytest tests/system
+      - name: G21 trivy (falla con altas o críticas) y G22 SBOM CycloneDX
+        run: tools/ci/scan_images.sh sbom guardian-edge:local guardian-mock-cloud:local guardian-provision:local
+      - name: G22 adjuntar el SBOM
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom
+          if-no-files-found: error
+
+  dast:
+    name: DAST con OWASP ZAP (baseline y API firmada)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - name: ZAP contra la nube mock (0 altos, 0 respuestas 5xx)
+        run: uv run python tools/ci/dast.py --out "$RUNNER_TEMP/dast"
+      - name: Guardar los informes de ZAP
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap
+          path: ${{ runner.temp }}/dast/*.json
+          if-no-files-found: error
+
   load:
     name: G19 carga del journal (P1 de humo, P2) y validación
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # G19 mide throughput: en el runner propio los jobs comparten la máquina, así que
     # espera a que terminen los demás para medir sin contención (ADR-0015). Corre
     # aunque alguno falle; solo se omite si el run se cancela.
-    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site]
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site, system, dast]
     if: ${{ !cancelled() }}
     timeout-minutes: 15
     steps:
@@ -350,8 +400,8 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
       # P3 corre en su propio job (load-p3): sola tarda ~24 min en 4 vCPU (repo público) y
-      # cerca del doble en 2 vCPU (repo privado); no cabe aquí.
-      - run: uv run pytest tests/load --ignore=tests/load/test_sync_backlog_load.py
+      # cerca del doble en 2 vCPU (repo privado); no cabe aquí. P4 necesita Docker: load-p4.
+      - run: uv run pytest tests/load --ignore=tests/load/test_sync_backlog_load.py --ignore=tests/load/test_cloud_ingest_load.py
 
   load-p3:
     name: G19 carga P3 (72 h offline y drenaje del outbox)
@@ -361,7 +411,7 @@ jobs:
     # público): armar el backlog ~10 min, drenar ~11 min y verificar la nube ~3 min. El test
     # corta el drenaje a los 15 min de QUALITY_GATES P3 y falla con la medida. 90 min cubren
     # el doble de tiempo del runner de 2 vCPU que toca con el repo privado (ADV-0013-CI-05).
-    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site, load]
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site, system, dast, load]
     if: ${{ !cancelled() }}
     timeout-minutes: 90
     steps:
@@ -373,6 +423,23 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - run: uv sync --python "$PYTHON_VERSION"
       - run: uv run pytest tests/load/test_sync_backlog_load.py -s
+
+  load-p4:
+    name: G19 carga P4 (250 dispositivos con k6)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Después de los demás, como load y load-p3 (ADR-0015).
+    needs: [static, unit, integration, scenarios, security, mutation, faults, tools, investor-site, system, dast, load, load-p3]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --python "$PYTHON_VERSION"
+      - run: uv run pytest tests/load/test_cloud_ingest_load.py -s
 
   tools:
     name: tests bats de tools/

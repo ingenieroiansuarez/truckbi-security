@@ -105,7 +105,8 @@ def create_app(  # noqa: PLR0913 - la configuración completa del doble
     timeout = timedelta(seconds=heartbeat_timeout_s)
     simulation = simulation_enabled()
     buckets = _Buckets(rate_capacity, rate_refill_per_s)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    # Sin redirecciones por una barra de más: su `Location` copiaría el `Host` de quien llama.
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
 
     async def admit(
         request: Request, owns: Callable[[DeviceRecord], bool]

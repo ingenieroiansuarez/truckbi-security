@@ -2,10 +2,15 @@
 # un solo uso que genera llaves sintéticas. Se construyen desde la raíz del repo:
 #   docker compose -f deploy/compose.yaml build
 #
-# La base va fijada por digest (python:3.12-slim-trixie). uv es la misma versión del CI y
-# instala exactamente uv.lock. Detrás de un proxy que firma con su propia CA, se pasa como
-# secreto de construcción, que no queda en la imagen: --secret id=ca,src=ca.crt.
-FROM python:3.12-slim-trixie@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS base
+# La base va fijada por digest: python:3.12-alpine, porque la de Debian trae 10 CVE altas sin
+# arreglo en paquetes que no se usan (G21). Encima se instalan los parches de Alpine posteriores
+# a ese digest; donde su espejo no se alcance, --build-arg OS_UPDATES=0 los omite (el CI nunca).
+# uv es la misma versión del CI e instala exactamente uv.lock. Detrás de un proxy que firma con
+# su propia CA, esta se pasa como secreto de construcción, que no queda en la imagen:
+# --secret id=ca,src=ca.crt.
+FROM python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc AS base
+ARG OS_UPDATES=1
+RUN if [ "$OS_UPDATES" = 1 ]; then apk upgrade --no-cache; fi
 
 FROM base AS build
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/guardian
@@ -29,7 +34,7 @@ RUN --mount=type=secret,id=ca if [ -f /run/secrets/ca ]; then export PIP_CERT=/r
 # usuario sin privilegios y los puntos de montaje, que heredan su dueño los volúmenes nuevos.
 FROM base AS runtime
 RUN pip uninstall --yes --quiet --root-user-action=ignore pip \
- && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin guardian \
+ && adduser -D -H -u 10001 -s /sbin/nologin guardian \
  && install -d -o guardian -g guardian -m 0700 /run/guardian/edge /run/guardian/cloud /var/lib/guardian
 ENV PATH=/opt/guardian/bin:/usr/local/bin:/usr/bin:/bin PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
