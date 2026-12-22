@@ -120,10 +120,7 @@ def test_open_transport_closes_its_client_and_ignores_the_environment(
         assert isinstance(transport, cloud.HttpCloudTransport)
         assert not made[0].is_closed
     assert made[0].is_closed
-    (option,) = options
-    pool = option.pop("transport")
-    assert isinstance(pool, httpx.HTTPTransport)
-    assert option == {"timeout": 30.0, "trust_env": False}
+    assert options == [{"timeout": 30.0, "trust_env": False}]
 
 
 def test_the_response_has_a_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,23 +167,44 @@ def test_the_deadline_cuts_and_the_next_attempt_still_works(
         thread.join(10)
 
 
-def test_without_an_abort_the_deadline_closes_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cloud, "RESPONSE_DEADLINE", timedelta())
-    closed = threading.Event()
+class _Socket:
+    def __init__(self) -> None:
+        self.shut: list[int] = []
+        self.closed = False
 
-    def handler(_: httpx.Request) -> httpx.Response:
-        assert closed.wait(10)
-        raise httpx.ReadError("cerrada")
+    def close(self) -> None:
+        self.closed = True
 
-    class Client(httpx.Client):
-        def close(self) -> None:
-            super().close()
-            closed.set()
+    def get_extra_info(self, name: str) -> _Socket:
+        assert name == "socket"
+        return self
 
-    port = cloud.OutboundPort(Client(transport=httpx.MockTransport(handler)))
-    transport = cloud.HttpCloudTransport("http://c.test", CREDENTIAL, port)
+    def shutdown(self, how: int) -> None:
+        self.shut.append(how)
+        raise OSError("ya cerrado")
+
+
+@pytest.mark.parametrize("step", ["connect_tcp", "start_tls"])
+def test_the_cut_reaches_the_last_socket(step: str) -> None:
+    """También en la petición siguiente, que reutiliza la conexión y no la anuncia."""
+    wire, wrong, right = cloud._Wire(), _Socket(), _Socket()
+    wire.trace("connection.connect_tcp.complete", {"return_value": wrong})
+    wire.trace(f"connection.{step}.complete", {"return_value": right})
+    wire.trace("http11.send_request_headers.complete", {"return_value": None})
+    with wire.deadline():
+        pass
+    wire._cut()
+    assert (wrong.shut, right.shut) == ([], [socket.SHUT_RDWR])
+
+
+def test_a_deadline_before_there_is_a_socket_stops_the_next_step() -> None:
+    wire, late, good = cloud._Wire(), _Socket(), _Socket()
+    wire._cut()
     with pytest.raises(cloud.TransportError, match="respuesta demasiado lenta"):
-        transport.fetch_config()
+        wire.trace("connection.connect_tcp.complete", {"return_value": late})
+    with wire.deadline():  # la petición siguiente empieza limpia
+        wire.trace("connection.connect_tcp.complete", {"return_value": good})
+    assert (late.closed, good.closed) == (True, False)
 
 
 def test_the_timer_does_not_outlive_the_request(monkeypatch: pytest.MonkeyPatch) -> None:

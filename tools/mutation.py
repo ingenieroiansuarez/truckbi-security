@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
+import _pytest.python as pytest_python
 import mutmut.__main__ as mutmut_main
 import mutmut.mutation.file_mutation as mutmut_file_mutation
 from mutmut.configuration import config
@@ -46,7 +48,23 @@ def setup_monorepo_paths() -> None:
         sys.path.insert(0, str((Path("mutants") / path).absolute()))
 
 
+_original_escape = pytest_python._ascii_escaped_by_config
+
+
+def stable_escape(val: str | bytes, config: Any) -> str:
+    """El escape de los nombres de caso de pytest, sin tocar lo ya escapado.
+
+    mutmut corre pytest varias veces en un mismo proceso. Desde la segunda, pytest vuelve a
+    escapar los nombres con tildes (``\\xed`` pasa a ``\\\\xed``) y no encuentra el test que él
+    mismo anotó en la primera (CI-0016-04).
+    """
+    if isinstance(val, str) and val.isascii() and val.isprintable():
+        return val
+    return _original_escape(val, config)
+
+
 def main() -> None:
+    pytest_python._ascii_escaped_by_config = stable_escape
     mutmut_main.setup_source_paths = setup_monorepo_paths
     for module in (format_utils, mutmut_main, mutmut_file_mutation):
         module.get_mutant_name = monorepo_mutant_name  # type: ignore[attr-defined]

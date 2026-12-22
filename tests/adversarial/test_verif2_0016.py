@@ -60,11 +60,6 @@ def _drip(conn: socket.socket, seconds: float) -> None:
         time.sleep(0.05)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V2-0016-01: si el plazo vence mientras se abre la conexión, el corte se pierde",
-)
 def test_v2_0016_01_the_deadline_also_covers_a_slow_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -82,11 +77,6 @@ def test_v2_0016_01_the_deadline_also_covers_a_slow_connection(
         assert _elapsed(listener, lambda conn: _drip(conn, 5)) < 3
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V2-0016-02: cerrar el socket no despierta la lectura que ya espera en otro hilo",
-)
 def test_v2_0016_02_the_deadline_wakes_a_silent_read(monkeypatch: pytest.MonkeyPatch) -> None:
     """Goteo hasta casi el plazo y luego silencio: el cliente espera además HTTP_TIMEOUT_S."""
     monkeypatch.setattr(cloud, "RESPONSE_DEADLINE", timedelta(seconds=1))
@@ -100,11 +90,6 @@ def test_v2_0016_02_the_deadline_wakes_a_silent_read(monkeypatch: pytest.MonkeyP
         assert _elapsed(listener, script) < 3
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="V2-0016-03: con las opciones de mutmut, pytest no recoge los casos con bytes",
-)
 def test_v2_0016_03_mutmut_options_can_collect_the_unit_tests() -> None:
     """G08 empieza corriendo L1 con estas opciones. Este archivo tiene parámetros `bytes`."""
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))

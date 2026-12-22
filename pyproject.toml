@@ -205,10 +205,5 @@ source_paths = [
   "apps/mock-cloud/src",
 ]
 pytest_add_cli_args_test_selection = ["tests/unit", "tests/spec"]
-# mutmut corre pytest varias veces en un mismo proceso. Desde la segunda, pytest vuelve a escapar
-# los nombres de caso con tildes y no encuentra el test (CI-0016-04): aquí van sin escapar.
-pytest_add_cli_args = [
-  "-q", "-p", "no:cacheprovider", "-x",
-  "-o", "disable_test_id_escaping_and_forfeit_all_rights_to_community_support=true",
-]
+pytest_add_cli_args = ["-q", "-p", "no:cacheprovider", "-x"]
 also_copy = ["scenarios", "docs", "tools", "packages", "apps", "perf"]

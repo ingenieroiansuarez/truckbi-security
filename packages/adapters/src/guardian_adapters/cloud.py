@@ -15,8 +15,8 @@ import logging
 import re
 import secrets
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -78,6 +78,8 @@ HTTP_TIMEOUT_S = 30.0
 # es para la respuesta entera: el de httpx vale por operación y no frena un goteo.
 MAX_RESPONSE_BYTES = 1024 * 1024
 RESPONSE_DEADLINE = timedelta(seconds=60)
+_TOO_SLOW = "respuesta demasiado lenta"
+_BOTH_WAYS = 2  # ``socket.SHUT_RDWR``: ``socket`` no está en la lista positiva de INV-01
 # ``http(s)://host[:puerto]``, con una barra final opcional y nada más.
 _ORIGIN = re.compile(
     r"https?://(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::([0-9]{1,5}))?/?", re.IGNORECASE | re.ASCII
@@ -146,6 +148,50 @@ def _denied(method: str, url: httpx.URL) -> str | None:
     return None
 
 
+class _Wire:
+    """El socket de la petición en curso, para cortarla desde otro hilo cuando vence el plazo.
+
+    Cerrar el cliente no alcanza: no despierta una lectura que ya espera ni toca una conexión
+    que todavía se está abriendo (V2-0016-01 y -02)."""
+
+    def __init__(self) -> None:
+        self._line: Any = None  # sobrevive a la petición: httpx reutiliza la conexión
+        self._expired = threading.Event()
+
+    def trace(self, event: str, info: Mapping[str, Any]) -> None:
+        """Lo llama httpx en cada paso, desde el hilo de la petición."""
+        if event not in {"connection.connect_tcp.complete", "connection.start_tls.complete"}:
+            return
+        stream = info["return_value"]
+        self._line = stream.get_extra_info("socket")
+        if self._expired.is_set():
+            # Venció mientras se abría la conexión, cuando no había socket que cortar.
+            stream.close()
+            raise TransportError(_TOO_SLOW)
+
+    @contextmanager
+    def deadline(self) -> Iterator[None]:
+        """Corta lo que haya dentro si pasa de ``RESPONSE_DEADLINE``."""
+        self._expired.clear()
+        timer = threading.Timer(RESPONSE_DEADLINE.total_seconds(), self._cut)
+        timer.daemon = True
+        timer.start()
+        try:
+            yield
+        except Exception:
+            # Una conexión cortada a mitad de lectura falla de muchas formas; todas son esta.
+            if self._expired.is_set():
+                raise TransportError(_TOO_SLOW) from None
+            raise
+        finally:
+            timer.cancel()
+
+    def _cut(self) -> None:
+        self._expired.set()
+        with suppress(OSError, AttributeError):  # ya cerrado, o todavía sin conexión
+            self._line.shutdown(_BOTH_WAYS)
+
+
 class OutboundPort:
     """El único camino de salida del edge (INV-01 b y c). Nunca sigue una redirección,
     aunque el cliente lo tenga activado: la ruta a la que apunta no pasó por la lista
@@ -153,12 +199,11 @@ class OutboundPort:
 
     La respuesta se lee con tope de tamaño y de tiempo y sin comprimir (ADV-0016-56): lo que
     responda la nube no puede agotar la memoria del edge ni retenerlo. El plazo cuenta desde que
-    se abre la conexión y también cubre las cabeceras (V-0016-52): al vencer, ``abort`` corta las
-    conexiones desde otro hilo. Por defecto cierra el cliente, que ya no sirve después."""
+    empieza la petición y también cubre las cabeceras (V-0016-52)."""
 
-    def __init__(self, client: httpx.Client, abort: Callable[[], None] | None = None) -> None:
+    def __init__(self, client: httpx.Client) -> None:
         self._client = client
-        self._abort = client.close if abort is None else abort
+        self._wire = _Wire()
 
     def request(
         self, method: str, url: str, *, headers: Mapping[str, str], content: bytes
@@ -169,13 +214,14 @@ class OutboundPort:
             _log.warning("salida denegada (%s): %s %s", reason, method, target.path)
             raise RouteDenied(reason)
         with (
-            _deadline(self._abort),
+            self._wire.deadline(),
             self._client.stream(
                 method,
                 target,
                 headers={**headers, "Accept-Encoding": "identity"},
                 content=content,
                 follow_redirects=False,
+                extensions={"trace": self._wire.trace},
             ) as response,
         ):
             body = _read_limited(response)
@@ -245,10 +291,8 @@ def open_transport(
 
 @contextmanager
 def _session(base_url: str, credential: DeviceCredential) -> Iterator[HttpCloudTransport]:
-    pool = httpx.HTTPTransport(trust_env=False)
-    with httpx.Client(transport=pool, timeout=HTTP_TIMEOUT_S, trust_env=False) as client:
-        # Cerrar el pool corta sus conexiones y el siguiente intento abre otra.
-        yield HttpCloudTransport(base_url, credential, OutboundPort(client, pool.close))
+    with httpx.Client(timeout=HTTP_TIMEOUT_S, trust_env=False) as client:
+        yield HttpCloudTransport(base_url, credential, OutboundPort(client))
 
 
 def _is_origin(text: str) -> bool:
@@ -264,29 +308,6 @@ def _is_origin(text: str) -> bool:
     except httpx.InvalidURL:
         return False
     return True
-
-
-@contextmanager
-def _deadline(abort: Callable[[], None]) -> Iterator[None]:
-    """Corta lo que haya dentro si pasa de ``RESPONSE_DEADLINE``."""
-    expired = threading.Event()
-
-    def cut() -> None:
-        expired.set()
-        abort()
-
-    timer = threading.Timer(RESPONSE_DEADLINE.total_seconds(), cut)
-    timer.daemon = True
-    timer.start()
-    try:
-        yield
-    except Exception:
-        # Una conexión cerrada a mitad de lectura falla de muchas formas; todas son esta.
-        if expired.is_set():
-            raise TransportError("respuesta demasiado lenta") from None
-        raise
-    finally:
-        timer.cancel()
 
 
 def _read_limited(response: httpx.Response) -> bytes:

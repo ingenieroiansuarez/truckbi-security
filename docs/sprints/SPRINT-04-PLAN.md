@@ -232,7 +232,7 @@ Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ning
 ### 7.3 Edge: puerto de salida y negociación de versión
 
 - **`OutboundPort`:** la lista permitida suma `GET /v1/devices/{id}/config` y `GET /v1/vehicles/{id}/guardian/status`, solo con esos métodos, sin query. La lista negativa no cambia y se revisa primero.
-- **`HttpCloudTransport.fetch_config() -> ConfigResponse(status, max_schema_version, config_version, retry_after_s)`:** firma la petición con cuerpo vacío. Un 200 ilegible (sin los dos campos, con un tipo o una versión que no es `1.N`) es `TransportError`; un campo de más se ignora. Toda respuesta de la nube tiene un tope de 1 MiB y una comprimida se rechaza. A los 60 s de empezar la petición, cabeceras incluidas, el edge corta la conexión.
+- **`HttpCloudTransport.fetch_config() -> ConfigResponse(status, max_schema_version, config_version, retry_after_s)`:** firma la petición con cuerpo vacío. Un 200 ilegible (sin los dos campos, con un tipo o una versión que no es `1.N`) es `TransportError`; un campo de más se ignora. Toda respuesta de la nube tiene un tope de 1 MiB y una comprimida se rechaza. A los 60 s de empezar la petición, cabeceras incluidas, el edge corta la conexión; si para entonces todavía se está abriendo, la corta en cuanto termina de abrirse o vence su propio límite de 30 s.
 - **`guardian_edge.sync.ConfigClient(store, transport, policy, rng)`**, con `run_once(now) -> ConfigResult(next_attempt_at, max_schema_version, sync_unauthorized, route_denied, fetched)`:
   - consulta como mucho una vez por llamada y respeta su propio `next_attempt_at`; tras un 200 vuelve en `CONFIG_INTERVAL_S` = 900;
   - tras un 200 llama a `store.release_version(max_schema_version)`; nada más del store cambia;
