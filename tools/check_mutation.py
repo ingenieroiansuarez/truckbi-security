@@ -43,6 +43,11 @@ EXEMPT = {
         "solo reexporta nombres (imports y __all__), sin funciones que mutmut pueda mutar; "
         "la cubre tests/unit/mock_cloud/test_mock_cloud.py, que importa del paquete"
     ),
+    # Mismo caso que el anterior. Propuesto en el PR #16; ian lo confirma o lo revierte al revisar.
+    "packages/contracts/src/guardian_contracts/__init__.py": (
+        "solo reexporta nombres (imports y __all__), sin funciones que mutmut pueda mutar; "
+        "la cubre tests/unit/contracts, que importa del paquete"
+    ),
 }
 
 
