@@ -16,7 +16,7 @@ on:
         default: "600"
 
       p4_seconds:
-        description: "Duración de cada una de las 5 corridas de P4, en segundos (G19)"
+        description: "Duración de cada una de las 5 corridas de P4, en segundos (G19); el job entero tiene 60 min"
         default: "60"
 
 permissions:

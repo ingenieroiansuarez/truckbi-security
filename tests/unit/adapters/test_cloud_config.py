@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+import contextlib
+import socket
+import threading
+import time
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -76,6 +79,10 @@ def test_retry_after_comes_with_any_failure() -> None:
         "http://h:80\n",
         f"http://{'a' * 64}",
         "http://-a",
+        "http://a-",
+        "http://a.",
+        "http://a.-b.c",
+        "http\u017f://h",
     ],
 )
 def test_open_transport_rejects_what_is_not_a_plain_origin(url: str) -> None:
@@ -93,6 +100,7 @@ def test_open_transport_rejects_what_is_not_a_plain_origin(url: str) -> None:
         "HTTP://my_cloud:65535",
         "http://[::1]:8080",
         "http://h:1",
+        f"http://{'a' * 63}.b-c.d",
     ],
 )
 def test_open_transport_closes_its_client_and_ignores_the_environment(
@@ -112,13 +120,10 @@ def test_open_transport_closes_its_client_and_ignores_the_environment(
         assert isinstance(transport, cloud.HttpCloudTransport)
         assert not made[0].is_closed
     assert made[0].is_closed
-    assert options == [{"timeout": 30.0, "trust_env": False}]
-
-
-class _Slow(httpx.SyncByteStream):
-    def __iter__(self) -> Iterator[bytes]:
-        yield b"{"
-        yield b"}"
+    (option,) = options
+    pool = option.pop("transport")
+    assert isinstance(pool, httpx.HTTPTransport)
+    assert option == {"timeout": 30.0, "trust_env": False}
 
 
 def test_the_response_has_a_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,32 +136,74 @@ def test_the_response_has_a_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cloud.MAX_RESPONSE_BYTES < 2**20 == 1_048_576
 
 
-@pytest.mark.parametrize(
-    ("elapsed", "ok"),
-    [
-        (timedelta(), True),
-        (cloud.RESPONSE_DEADLINE, True),
-        (cloud.RESPONSE_DEADLINE + timedelta(microseconds=1), False),
-        (-timedelta(microseconds=1), False),
-    ],
-)
-def test_the_response_has_a_deadline(
-    monkeypatch: pytest.MonkeyPatch, elapsed: timedelta, ok: bool
+def test_the_deadline_cuts_and_the_next_attempt_still_works(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """El plazo exacto vale; si el reloj retrocedió no se sabe cuánto pasó y se reintenta."""
-    at = datetime(2026, 1, 1, tzinfo=UTC)
-    # La firma, el inicio de la lectura y una vez por cada trozo de la respuesta.
-    times = iter([at, at, at, at + elapsed])
-    monkeypatch.setattr(cloud, "_now", lambda: next(times))
-    reply = httpx.Response(200, stream=_Slow())
-    if ok:
-        with pytest.raises(cloud.TransportError, match="ilegible"):
-            _fetch(reply)
-    else:
-        with pytest.raises(cloud.TransportError, match="respuesta demasiado lenta"):
-            _fetch(reply)
-    assert next(times, None) is None
+    """V-0016-52: el plazo cubre las cabeceras, y cortar no deja inservible el transporte."""
     assert cloud.RESPONSE_DEADLINE.total_seconds() == 60
+    monkeypatch.setattr(cloud, "RESPONSE_DEADLINE", timedelta(seconds=0.3))
+    body = b'{"config_version":0,"max_schema_version":"1.0"}'
+    good = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+
+        def serve() -> None:
+            conn, _ = listener.accept()
+            with conn, contextlib.suppress(OSError):
+                conn.recv(65536)
+                conn.sendall(b"HTTP/1.1 200 OK\r\n")
+                for _ in range(100):
+                    conn.sendall(b"X-A: b\r\n")
+                    time.sleep(0.05)
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(65536)
+                conn.sendall(good)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        with cloud.open_transport(
+            f"http://127.0.0.1:{listener.getsockname()[1]}", CREDENTIAL
+        ) as transport:
+            with pytest.raises(cloud.TransportError, match="respuesta demasiado lenta"):
+                transport.fetch_config()
+            assert transport.fetch_config().max_schema_version == "1.0"
+        thread.join(10)
+
+
+def test_without_an_abort_the_deadline_closes_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cloud, "RESPONSE_DEADLINE", timedelta())
+    closed = threading.Event()
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        assert closed.wait(10)
+        raise httpx.ReadError("cerrada")
+
+    class Client(httpx.Client):
+        def close(self) -> None:
+            super().close()
+            closed.set()
+
+    port = cloud.OutboundPort(Client(transport=httpx.MockTransport(handler)))
+    transport = cloud.HttpCloudTransport("http://c.test", CREDENTIAL, port)
+    with pytest.raises(cloud.TransportError, match="respuesta demasiado lenta"):
+        transport.fetch_config()
+
+
+def test_the_timer_does_not_outlive_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    timers: list[threading.Timer] = []
+    real = threading.Timer
+
+    def spy(*args: Any) -> threading.Timer:
+        timers.append(real(*args))
+        return timers[-1]
+
+    monkeypatch.setattr(cloud.threading, "Timer", spy)
+    with pytest.raises(cloud.TransportError, match="ilegible"):
+        _fetch(httpx.Response(200, content=b"{}"))
+    (timer,) = timers
+    assert (timer.interval, timer.daemon) == (60, True)
+    timer.join(5)
+    assert not timer.is_alive()
 
 
 def test_only_uncompressed_answers_are_asked_for_and_read() -> None:

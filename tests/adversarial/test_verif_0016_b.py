@@ -25,7 +25,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DRIP_S = 4.0
 
 
-@pytest.mark.xfail(strict=True, reason="V-0016-52: el plazo total no cubre las cabeceras")
 @pytest.mark.parametrize(
     ("first", "drop"),
     [

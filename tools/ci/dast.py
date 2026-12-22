@@ -122,9 +122,9 @@ class Signer(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, key: Ed25519PrivateKey | None, cloud_port: int) -> None:
+    def __init__(self, signs_with: Ed25519PrivateKey | None, cloud_port: int) -> None:
         super().__init__(("127.0.0.1", 0), _Forward)
-        self.key = key
+        self.signs_with = signs_with
         self.cloud_port = cloud_port
         self.seen: Counter[tuple[str, str, int]] = Counter()
         self.accepted = 0
@@ -154,8 +154,8 @@ class _Forward(BaseHTTPRequestHandler):
         drop = {"host", "content-length", "connection", "proxy-connection", "transfer-encoding"}
         headers = {k: v for k, v in self.headers.items() if k.lower() not in drop}
         headers["Content-Length"] = str(len(body))
-        if self.server.key is not None:
-            headers |= self._signature(self.server.key, path, body)
+        if self.server.signs_with is not None:
+            headers |= self._signature(self.server.signs_with, path, body)
         cloud = http.client.HTTPConnection("127.0.0.1", self.server.cloud_port, timeout=30)
         try:
             cloud.putrequest(self.command, self.path, skip_accept_encoding=True)
@@ -219,7 +219,7 @@ def start_cloud(out: Path, key: Ed25519PrivateKey) -> tuple[uvicorn.Server, int]
     server = uvicorn.Server(config)
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
-        time.sleep(0.05)
+        time.sleep(0.05)  # nosemgrep: arbitrary-sleep (espera a que arranque la nube)
     return server, int(server.servers[0].sockets[0].getsockname()[1])
 
 
@@ -227,6 +227,7 @@ def zap(out: Path, script: str, *args: str) -> dict[str, Any]:
     """Corre un escaneo empaquetado de ZAP. Sus códigos 1 y 2 son «hubo alertas»; el veredicto
     sale del informe. El 3 es que ZAP falló: ahí no hay escaneo."""
     report = f"{script}.json"
+    # nosemgrep: dangerous-subprocess-use-audit (lista de argumentos fija, sin shell)
     result = subprocess.run(  # noqa: S603 - comando fijo
         [
             *("docker", "run", "--rm", "--network", "host", "-v", f"{out}:/zap/wrk"),
@@ -272,8 +273,8 @@ def still_alive(signer: Signer) -> bool:
         client.close()
 
 
-def serve(key: Ed25519PrivateKey | None, cloud_port: int) -> tuple[Signer, str]:
-    proxy = Signer(key, cloud_port)
+def serve(signs_with: Ed25519PrivateKey | None, cloud_port: int) -> tuple[Signer, str]:
+    proxy = Signer(signs_with, cloud_port)
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     return proxy, f"http://127.0.0.1:{proxy.server_address[1]}"
 

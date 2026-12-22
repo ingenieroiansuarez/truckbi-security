@@ -7,3 +7,8 @@
 # llaves sintéticas en cada corrida), no una llave. Se reescribió en el commit siguiente. Ver
 # docs/revisiones/PR-0016.md (CI-0016-02).
 beaf7ae5b1d97c490d8d766fa70a6defd4b53b66:tools/perf/cloud_load.py:generic-api-key:56
+# 969d5cd: el mismo falso positivo en dos firmas de tools/ci/dast.py y en el texto que lo describía
+# (V-0016-51). Reescritas en el commit siguiente.
+969d5cd0daffc94e15475885e75f18ae31fe04eb:docs/revisiones/PR-0016.md:generic-api-key:61
+969d5cd0daffc94e15475885e75f18ae31fe04eb:tools/ci/dast.py:generic-api-key:125
+969d5cd0daffc94e15475885e75f18ae31fe04eb:tools/ci/dast.py:generic-api-key:275

@@ -23,11 +23,6 @@ from guardian_mock_cloud import CloudStore
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="V-0016-01: `re.IGNORECASE` sin `re.ASCII` acepta la s larga (U+017F) en el esquema",
-)
 def test_v_0016_01_the_scheme_is_plain_ascii() -> None:
     """`beaf7ae` la rechazaba. Ahora abre y cada envío termina en `RouteDenied`: un error de uso
     vuelve a informarse como eventos perdidos (ADV-0016-08)."""

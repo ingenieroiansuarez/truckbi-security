@@ -14,7 +14,8 @@ import json
 import logging
 import re
 import secrets
-from collections.abc import Iterator, Mapping, Sequence
+import threading
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -78,9 +79,8 @@ HTTP_TIMEOUT_S = 30.0
 MAX_RESPONSE_BYTES = 1024 * 1024
 RESPONSE_DEADLINE = timedelta(seconds=60)
 # ``http(s)://host[:puerto]``, con una barra final opcional y nada más.
-_LABEL = r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?"
 _ORIGIN = re.compile(
-    rf"https?://(?:{_LABEL}(?:\.{_LABEL})*|\[[0-9a-f:.]+\])(?::([0-9]{{1,5}}))?/?", re.IGNORECASE
+    r"https?://(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::([0-9]{1,5}))?/?", re.IGNORECASE | re.ASCII
 )
 
 
@@ -152,10 +152,13 @@ class OutboundPort:
     permitida (ADV-0013-56). Un 3xx vuelve como respuesta, que el cliente trata como fallo.
 
     La respuesta se lee con tope de tamaño y de tiempo y sin comprimir (ADV-0016-56): lo que
-    responda la nube no puede agotar la memoria del edge."""
+    responda la nube no puede agotar la memoria del edge ni retenerlo. El plazo cuenta desde que
+    se abre la conexión y también cubre las cabeceras (V-0016-52): al vencer, ``abort`` corta las
+    conexiones desde otro hilo. Por defecto cierra el cliente, que ya no sirve después."""
 
-    def __init__(self, client: httpx.Client) -> None:
+    def __init__(self, client: httpx.Client, abort: Callable[[], None] | None = None) -> None:
         self._client = client
+        self._abort = client.close if abort is None else abort
 
     def request(
         self, method: str, url: str, *, headers: Mapping[str, str], content: bytes
@@ -165,13 +168,16 @@ class OutboundPort:
         if reason is not None:
             _log.warning("salida denegada (%s): %s %s", reason, method, target.path)
             raise RouteDenied(reason)
-        with self._client.stream(
-            method,
-            target,
-            headers={**headers, "Accept-Encoding": "identity"},
-            content=content,
-            follow_redirects=False,
-        ) as response:
+        with (
+            _deadline(self._abort),
+            self._client.stream(
+                method,
+                target,
+                headers={**headers, "Accept-Encoding": "identity"},
+                content=content,
+                follow_redirects=False,
+            ) as response,
+        ):
             body = _read_limited(response)
         return httpx.Response(response.status_code, headers=response.headers, content=body)
 
@@ -207,7 +213,7 @@ class HttpCloudTransport:
 
     def _signed(self, method: str, resource: str, body: bytes) -> httpx.Response:
         path = f"/v1/devices/{self._credential.device_id}/{resource}"
-        timestamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         nonce = secrets.token_urlsafe(24)
         signature = self._key.sign(signing_string(method, path, timestamp, nonce, body))
         headers = {
@@ -232,43 +238,65 @@ def open_transport(
 
     No lee el entorno (``trust_env=False``): una variable de proxy no puede desviar la salida.
     """
-    origin = _ORIGIN.fullmatch(base_url)
-    if origin is None or not 0 < int(origin[1] or 1) < 65536 or not _is_url(base_url):
+    if not _is_origin(base_url):
         raise ValueError("la dirección de la nube es http(s)://host[:puerto], sin nada más")
     return _session(base_url, credential)
 
 
 @contextmanager
 def _session(base_url: str, credential: DeviceCredential) -> Iterator[HttpCloudTransport]:
-    with httpx.Client(timeout=HTTP_TIMEOUT_S, trust_env=False) as client:
-        yield HttpCloudTransport(base_url, credential, OutboundPort(client))
+    pool = httpx.HTTPTransport(trust_env=False)
+    with httpx.Client(transport=pool, timeout=HTTP_TIMEOUT_S, trust_env=False) as client:
+        # Cerrar el pool corta sus conexiones y el siguiente intento abre otra.
+        yield HttpCloudTransport(base_url, credential, OutboundPort(client, pool.close))
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _is_url(text: str) -> bool:
+def _is_origin(text: str) -> bool:
+    origin = _ORIGIN.fullmatch(text)
+    if origin is None or not 0 < int(origin[2] or 1) < 65536:
+        return False
+    host = str(origin[1])
+    labels = [] if host.startswith("[") else host.split(".")
+    if not all(0 < len(x) < 64 and x[0] != "-" and x[-1] != "-" for x in labels):
+        return False
     try:
-        httpx.URL(text)
+        httpx.URL(text)  # una IPv6 mal formada
     except httpx.InvalidURL:
         return False
     return True
 
 
+@contextmanager
+def _deadline(abort: Callable[[], None]) -> Iterator[None]:
+    """Corta lo que haya dentro si pasa de ``RESPONSE_DEADLINE``."""
+    expired = threading.Event()
+
+    def cut() -> None:
+        expired.set()
+        abort()
+
+    timer = threading.Timer(RESPONSE_DEADLINE.total_seconds(), cut)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    except Exception:
+        # Una conexión cerrada a mitad de lectura falla de muchas formas; todas son esta.
+        if expired.is_set():
+            raise TransportError("respuesta demasiado lenta") from None
+        raise
+    finally:
+        timer.cancel()
+
+
 def _read_limited(response: httpx.Response) -> bytes:
     if response.headers.get("content-encoding", "identity").lower() != "identity":
         raise TransportError("respuesta comprimida")
-    start = _now()
     body = bytearray()
     for chunk in response.iter_bytes():
         body += chunk
         if len(body) > MAX_RESPONSE_BYTES:
             raise TransportError("respuesta demasiado grande")
-        # El reloj del equipo puede moverse (NTP): si retrocede no se sabe cuánto pasó, y
-        # reintentar es seguro.
-        if not timedelta() <= _now() - start <= RESPONSE_DEADLINE:
-            raise TransportError("respuesta demasiado lenta")
     return bytes(body)
 
 

@@ -88,6 +88,9 @@ def test_kill9_of_the_cloud_never_loses_or_splits_an_acked_batch(tmp_path: Path)
                     reply = transport.send_batch([kit.compact(e) for e in batch])
                 except CloudDown:
                     return
+                if reply.status == 429:  # un equipo rápido llega al límite por dispositivo
+                    time.sleep(0.02)
+                    continue
                 assert [a.status for a in reply.acks] == ["accepted"] * 3
                 acked.append(ids)
 

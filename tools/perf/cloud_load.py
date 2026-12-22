@@ -204,7 +204,7 @@ def _wait_ready(port: int, server: subprocess.Popen[bytes]) -> None:
             probe.request("GET", "/")
             probe.getresponse()
         except OSError:
-            time.sleep(0.05)
+            time.sleep(0.05)  # nosemgrep: arbitrary-sleep (espera a que arranque la nube)
         else:
             return
         finally:
@@ -216,6 +216,7 @@ def _run_k6(work: Path, port: int, seconds: int) -> dict[str, Any]:
     out = work / "out"
     out.mkdir()
     out.chmod(0o777)  # k6 corre con otro usuario; aquí solo escribe su resumen
+    # nosemgrep: dangerous-subprocess-use-audit (lista de argumentos fija, sin shell)
     subprocess.run(  # noqa: S603 - comando fijo
         [
             *("docker", "run", "--rm", "--network", "host", "--read-only", "--cap-drop", "ALL"),
@@ -264,6 +265,7 @@ def run(seconds: int) -> dict[str, Any]:
             "GUARDIAN_CLOUD_DB": str(work / "cloud.db"),
         }
         command = ["uvicorn", "--factory", "guardian_mock_cloud.server:app_from_env"]
+        # nosemgrep: dangerous-subprocess-use-audit (lista de argumentos fija, sin shell)
         server = subprocess.Popen(  # noqa: S603 - comando fijo
             [sys.executable, "-m", *command, "--port", str(port), "--log-level", "warning"],
             env=env,

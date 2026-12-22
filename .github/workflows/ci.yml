@@ -364,6 +364,11 @@ jobs:
           name: sbom-cyclonedx
           path: sbom
           if-no-files-found: error
+      - name: Borrar las imágenes de esta corrida (V-0016-54)
+        if: ${{ always() }}
+        run: >-
+          docker image rm --force "guardian-edge:$GUARDIAN_IMAGE_TAG"
+          "guardian-mock-cloud:$GUARDIAN_IMAGE_TAG" "guardian-provision:$GUARDIAN_IMAGE_TAG"
 
   dast:
     name: DAST con OWASP ZAP (baseline y API firmada)
