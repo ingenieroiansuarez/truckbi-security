@@ -1,0 +1,82 @@
+# Edge y nube mock de la Fase 1 en contenedores, solo en simulación (SPRINT-04-PLAN §7.7).
+#
+#   docker compose -f deploy/compose.yaml up --build --exit-code-from edge
+#   docker compose -f deploy/compose.yaml run --rm edge scenario run S18 \
+#     --cloud-url http://cloud:8080 --device-key /run/guardian/edge/device.key
+#   docker compose -f deploy/compose.yaml down --volumes
+#
+# INV-01: ningún servicio tiene dispositivos, privilegios, capacidades ni la red del host
+# (tests/invariants/test_compose_isolation.py). El edge solo está en la red interna: no tiene
+# salida a internet, solo a la nube mock.
+name: guardian
+
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  user: "10001:10001"
+  pids_limit: 128
+  mem_limit: 512m
+  init: true
+
+services:
+  provision:
+    <<: *locked
+    image: guardian-provision:local
+    build: {context: .., dockerfile: deploy/Dockerfile, target: provision}
+    network_mode: none
+    volumes:
+      - edge-key:/run/guardian/edge
+      - cloud-registry:/run/guardian/cloud
+
+  cloud:
+    <<: *locked
+    image: guardian-mock-cloud:local
+    build: {context: .., dockerfile: deploy/Dockerfile, target: cloud}
+    depends_on:
+      provision: {condition: service_completed_successfully}
+    environment:
+      GUARDIAN_ENV: simulation
+      GUARDIAN_REGISTRY: /run/guardian/cloud/registry.json
+      GUARDIAN_CLOUD_DB: /var/lib/guardian/cloud.db
+    volumes:
+      - cloud-registry:/run/guardian/cloud:ro
+      - cloud-data:/var/lib/guardian
+    networks: [internal, published]
+    ports: ["127.0.0.1:${GUARDIAN_CLOUD_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  edge:
+    <<: *locked
+    image: guardian-edge:local
+    build: {context: .., dockerfile: deploy/Dockerfile, target: edge}
+    depends_on:
+      cloud: {condition: service_healthy}
+    command:
+      - scenario
+      - run
+      - S13
+      - --cloud-url=http://cloud:8080
+      - --device-key=/run/guardian/edge/device.key
+    volumes:
+      - edge-key:/run/guardian/edge:ro
+    # El journal de cada recorrido es temporal: vive en memoria y se borra al terminar.
+    tmpfs: ["/tmp:mode=1777,size=128m"]
+    networks: [internal]
+
+networks:
+  internal:
+    internal: true
+  # Solo para publicar el puerto en 127.0.0.1: sin NAT, la nube mock tampoco sale a internet.
+  published:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+
+volumes:
+  edge-key:
+  cloud-registry:
+  cloud-data:

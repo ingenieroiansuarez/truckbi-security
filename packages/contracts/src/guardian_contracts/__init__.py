@@ -18,6 +18,7 @@ from guardian_contracts.events import (
 )
 from guardian_contracts.scenarios import (
     EXPECT_CONSTANTS,
+    CloudFault,
     Scenario,
     ScenarioEvent,
     load_scenario,
@@ -29,6 +30,7 @@ __all__ = [
     "EXPECT_CONSTANTS",
     "INPUT_EVENT_TYPES",
     "MAX_EVENT_BYTES",
+    "CloudFault",
     "ContractViolation",
     "GuardianEvent",
     "Issue",

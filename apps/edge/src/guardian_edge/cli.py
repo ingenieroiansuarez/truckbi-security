@@ -9,21 +9,27 @@ base no íntegra en el journal, o con una expectativa (``expect``) que no se cum
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
 from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import TextIO
 
+from guardian_adapters.cloud import DeviceCredential, open_transport
 from guardian_contracts import ContractViolation, Scenario, load_scenario
 from guardian_edge.runner import EDGE_DEVICE_ID, RunReport, run_scenario
+from guardian_edge.sync import Transport
 
 __all__ = ["EXIT_FAILED", "EXIT_OK", "EXIT_USAGE", "main"]
 
 EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
+# La llave privada: 32 bytes en base64url sin relleno, con salto de línea final opcional.
+_DEVICE_KEY = re.compile(rb"([A-Za-z0-9_-]{43})\n?")
 _SCENARIO_ID = re.compile(r"^S[0-9]{2}$")
 
 
@@ -45,6 +51,8 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--replays", type=int, default=3)
     run.add_argument("--json", action="store_true", help="salida JSON")
     run.add_argument("--scenarios-dir", type=Path, default=Path("scenarios"))
+    run.add_argument("--cloud-url", help="sincroniza con esta nube (con --device-key)")
+    run.add_argument("--device-key", type=Path, help="archivo con la llave privada del edge")
     return parser
 
 
@@ -107,6 +115,7 @@ def _report_dict(report: RunReport) -> dict[str, object]:
         "live_state_hash": report.live_state_hash,
         "live_health": None if report.live_health is None else str(report.live_health),
         "final_state": _final_dict(report),
+        "cloud": _cloud_dict(report),
         "expectations": [
             {"name": e.name, "ok": e.ok, "detail": e.detail} for e in report.expectations
         ],
@@ -134,6 +143,19 @@ def _report_dict(report: RunReport) -> dict[str, object]:
         ],
         "journal": [e.model_dump(mode="json") for e in report.journal],
         "delivered": [e.model_dump(mode="json") for e in report.delivered],
+    }
+
+
+def _cloud_dict(report: RunReport) -> dict[str, int] | None:
+    cloud = report.cloud
+    if cloud is None:
+        return None
+    return {
+        "attempts": cloud.attempts,
+        "failed_attempts": cloud.failed_attempts,
+        "synced": cloud.synced,
+        "lost": cloud.lost,
+        "duplicated": cloud.duplicated,
     }
 
 
@@ -181,19 +203,55 @@ def _print_text(report: RunReport, out: TextIO) -> None:
             f"  t={t.at_seconds} {t.dimension}: {t.from_state} -> {t.to_state} ({t.rule_id})",
             file=out,
         )
+    if report.cloud is not None:
+        cloud = report.cloud
+        print(
+            f"nube: {cloud.synced} sincronizados, perdidos={cloud.lost}, "
+            f"duplicados={cloud.duplicated}, intentos={cloud.attempts} "
+            f"({cloud.failed_attempts} fallidos)",
+            file=out,
+        )
     for e in report.expectations:
         print(f"expect.{e.name}: {'ok' if e.ok else 'FALLA'} ({e.detail})", file=out)
     for item in report.pending:
         print(f"pendiente: {item}", file=out)
 
 
+def _read_key(path: Path) -> bytes:
+    """Los 32 bytes de la llave. Ningún error muestra lo que tiene el archivo."""
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(64)
+    except OSError as exc:
+        raise _UsageError(f"no se pudo leer --device-key ({exc.strerror})") from None
+    match = _DEVICE_KEY.fullmatch(raw)
+    if match is None:
+        raise _UsageError("--device-key no tiene una llave de 32 bytes en base64url")
+    return base64.urlsafe_b64decode(match.group(1) + b"=")
+
+
+def _cloud(url: str | None, key: Path | None) -> AbstractContextManager[Transport | None]:
+    """El transporte de ``--cloud-url`` y ``--device-key``, que van juntos o no van."""
+    if url is None and key is None:
+        return nullcontext()
+    if url is None or key is None:
+        raise _UsageError("--cloud-url y --device-key van juntos")
+    credential = DeviceCredential(EDGE_DEVICE_ID, _read_key(key))
+    try:
+        return open_transport(url, credential)
+    except ValueError as exc:
+        raise _UsageError(f"--cloud-url: {exc}") from None
+
+
 def _cmd_run(args: argparse.Namespace, out: TextIO) -> int:
     if args.replays < 1:
         raise _UsageError("--replays debe ser >= 1")
     path = _resolve(args.target, args.scenarios_dir)
+    session = _cloud(args.cloud_url, args.device_key)
     try:
         scenario: Scenario = load_scenario(path)
-        report = run_scenario(scenario, replays=args.replays)
+        with session as cloud:
+            report = run_scenario(scenario, replays=args.replays, cloud=cloud)
     except ContractViolation as exc:
         _print_violation(str(path), exc, out)
         return EXIT_FAILED

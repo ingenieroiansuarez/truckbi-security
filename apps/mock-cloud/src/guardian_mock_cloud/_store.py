@@ -56,6 +56,15 @@ _SCHEMA = (
     " nonce TEXT NOT NULL,"
     " expires_at TEXT NOT NULL,"
     " PRIMARY KEY (device_id, nonce)) STRICT",
+    # Monitor de latidos (SPRINT-04-PLAN §7.2): cuándo aceptó la nube el último latido de cada
+    # dispositivo y qué dijo el de mayor secuencia. Una base del PR A la crea vacía.
+    "CREATE TABLE IF NOT EXISTS heartbeats ("
+    " tenant_id TEXT NOT NULL,"
+    " device_id TEXT NOT NULL,"
+    " accepted_at TEXT NOT NULL,"
+    " sequence INTEGER NOT NULL,"
+    " canonical BLOB NOT NULL,"
+    " PRIMARY KEY (tenant_id, device_id)) STRICT",
 )
 
 
@@ -83,6 +92,15 @@ class IncidentView:
     kind: str
     severity: str
     security_state: str
+
+
+@dataclass(frozen=True, slots=True)
+class VehicleView:
+    """Lo que la nube sabe de un vehículo, leído de una sola vez (SPRINT-04-PLAN §7.2)."""
+
+    last_heartbeat_at: datetime | None
+    reported: GuardianEvent | None
+    incidents: tuple[tuple[str, IncidentView], ...]
 
 
 class CloudStore:
@@ -124,6 +142,29 @@ class CloudStore:
             ).fetchall()
         )
         return [Anomaly(str(k), UUID(str(e)), str(d)) for k, e, d in rows]
+
+    def vehicle_view(self, tenant_id: str, vehicle_id: str, device_id: str) -> VehicleView:
+        """Solo lectura: el último latido del dispositivo y los incidentes del vehículo, en
+        orden de llegada."""
+
+        def body(conn: sqlite3.Connection) -> VehicleView:
+            beat = conn.execute(
+                "SELECT accepted_at, canonical FROM heartbeats"
+                " WHERE tenant_id = ? AND device_id = ?",
+                (tenant_id, device_id),
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT incident_id, vehicle_id, kind, severity, security_state FROM incidents"
+                " WHERE tenant_id = ? AND vehicle_id = ? ORDER BY rowid",
+                (tenant_id, vehicle_id),
+            ).fetchall()
+            return VehicleView(
+                None if beat is None else datetime.fromisoformat(beat[0]),
+                None if beat is None else parse_event(bytes(beat[1])),
+                tuple((str(r[0]), IncidentView(*(str(v) for v in r[1:]))) for r in rows),
+            )
+
+        return self._locked(body)
 
     # ---------------------------------------------------------------- nonces
 
@@ -207,6 +248,24 @@ class Batch:
                 str(event.boot_id),
                 event.sequence,
                 event.event_type,
+                serialize_event(event),
+            ),
+        )
+
+    def heartbeat(self, event: GuardianEvent, now: datetime) -> None:
+        """La nube aceptó un latido en ``now``. Uno viejo que llega tarde renueva la hora,
+        pero no pisa lo que dijo el de mayor secuencia."""
+        self._conn.execute(
+            "INSERT INTO heartbeats (tenant_id, device_id, accepted_at, sequence, canonical)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, device_id) DO UPDATE SET"
+            " accepted_at = excluded.accepted_at,"
+            " canonical = iif(excluded.sequence > sequence, excluded.canonical, canonical),"
+            " sequence = max(excluded.sequence, sequence)",
+            (
+                self._tenant,
+                event.device_id,
+                now.isoformat(),
+                event.sequence,
                 serialize_event(event),
             ),
         )

@@ -157,9 +157,9 @@ def test_nondeterminism_is_detected(s06: dict[str, Any], monkeypatch: pytest.Mon
     real = runner._replay
     calls = {"n": 0}
 
-    def flaky(scenario: Any, start: datetime, workdir: Any) -> Any:
+    def flaky(scenario: Any, start: datetime, workdir: Any, cloud: Any) -> Any:
         calls["n"] += 1
-        return real(scenario, start + timedelta(seconds=calls["n"]), workdir)
+        return real(scenario, start + timedelta(seconds=calls["n"]), workdir, cloud)
 
     monkeypatch.setattr(runner, "_replay", flaky)
     report = run_scenario(validate_scenario(s06))
@@ -290,9 +290,9 @@ def test_journal_divergence_breaks_determinism(
     real = runner._replay
     calls = {"n": 0}
 
-    def drop_journal(scenario: Any, start: datetime, workdir: Any) -> Any:
+    def drop_journal(scenario: Any, start: datetime, workdir: Any, cloud: Any) -> Any:
         calls["n"] += 1
-        result = real(scenario, start, workdir)
+        result = real(scenario, start, workdir, cloud)
         return dataclasses.replace(result, journal=result.journal[: calls["n"] % 2])
 
     monkeypatch.setattr(runner, "_replay", drop_journal)
@@ -330,9 +330,9 @@ def test_worst_replay_checks_are_reported(
     real = runner._replay
     calls = {"n": 0}
 
-    def corrupt_second(scenario: Any, start: datetime, workdir: Any) -> Any:
+    def corrupt_second(scenario: Any, start: datetime, workdir: Any, cloud: Any) -> Any:
         calls["n"] += 1
-        result = real(scenario, start, workdir)
+        result = real(scenario, start, workdir, cloud)
         return dataclasses.replace(result, intact=result.intact and calls["n"] != 2)
 
     monkeypatch.setattr(runner, "_replay", corrupt_second)

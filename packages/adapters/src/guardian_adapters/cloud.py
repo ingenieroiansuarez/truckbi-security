@@ -1,8 +1,8 @@
-"""Salida del edge a la nube (SPRINT-04-PLAN §4.4, ADR-0018).
+"""Salida del edge a la nube (SPRINT-04-PLAN §4.4 y §7.3, ADR-0018).
 
 Toda petición pasa por :class:`OutboundPort`, que solo deja salir la lista permitida y
 rechaza, antes de abrir conexión, cualquier ruta con una palabra de la lista negativa
-(INV-01 b y c). :class:`HttpCloudTransport` firma cada lote con la llave Ed25519 del
+(INV-01 b y c). :class:`HttpCloudTransport` firma cada petición con la llave Ed25519 del
 dispositivo. Nunca hay aquí una orden al vehículo (CLAUDE.md regla 1, ADR-0007).
 """
 
@@ -14,7 +14,8 @@ import json
 import logging
 import re
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -29,11 +30,13 @@ __all__ = [
     "ACK_STATUSES",
     "Ack",
     "BatchResponse",
+    "ConfigResponse",
     "DeviceCredential",
     "HttpCloudTransport",
     "OutboundPort",
     "RouteDenied",
     "TransportError",
+    "open_transport",
     "signing_string",
 ]
 
@@ -45,8 +48,14 @@ H_TIMESTAMP = "X-Guardian-Timestamp"
 H_NONCE = "X-Guardian-Nonce"
 H_SIGNATURE = "X-Guardian-Signature"
 
-# Lista permitida del PR A: solo el lote de eventos. La ruta se compara cruda, sin decodificar.
-_ALLOWED = (("POST", re.compile(r"/v1/devices/[a-z0-9][a-z0-9-]{0,62}/events:batch")),)
+# Lista permitida: subir el lote de eventos y dos lecturas (PR B). La ruta se compara cruda,
+# sin decodificar.
+_ID = r"[a-z0-9][a-z0-9-]{0,62}"
+_ALLOWED = (
+    ("POST", re.compile(rf"/v1/devices/{_ID}/events:batch")),
+    ("GET", re.compile(rf"/v1/devices/{_ID}/config")),
+    ("GET", re.compile(rf"/v1/vehicles/{_ID}/guardian/status")),
+)
 # Lista negativa (INV-01 c): ninguna ruta ni query que las contenga sale, sea cual sea la forma.
 NEGATIVE_WORDS = (
     "immobiliz",
@@ -62,6 +71,8 @@ NEGATIVE_WORDS = (
 
 ACK_STATUSES = frozenset({"accepted", "duplicate", "rejected"})
 ACK_CODES = frozenset({"invalid", "unsupported_version"})
+_SCHEMA_VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
+HTTP_TIMEOUT_S = 30.0
 
 
 class TransportError(Exception):
@@ -96,6 +107,16 @@ class Ack:
 class BatchResponse:
     status: int
     acks: tuple[Ack, ...] = ()
+    retry_after_s: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigResponse:
+    """Lo que anunció la nube. Fuera de un 200 no hay versión que valga."""
+
+    status: int
+    max_schema_version: str | None = None
+    config_version: int | None = None
     retry_after_s: int | None = None
 
 
@@ -138,7 +159,8 @@ class OutboundPort:
 
 
 class HttpCloudTransport:
-    """Sube un lote firmado y lee los ACK (PROTOCOLO_EVENTOS §3)."""
+    """Las peticiones firmadas del edge: subir un lote y leer sus ACK (PROTOCOLO_EVENTOS §3),
+    y consultar la configuración (SPRINT-04-PLAN §7.3)."""
 
     def __init__(self, base_url: str, credential: DeviceCredential, outbound: OutboundPort) -> None:
         self._base = base_url.rstrip("/")
@@ -148,28 +170,69 @@ class HttpCloudTransport:
 
     def send_batch(self, events: Sequence[bytes]) -> BatchResponse:
         body = b'{"events":[' + b",".join(events) + b"]}"
-        path = f"/v1/devices/{self._credential.device_id}/events:batch"
-        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        nonce = secrets.token_urlsafe(24)
-        signature = self._key.sign(signing_string("POST", path, timestamp, nonce, body))
-        headers = {
-            "Content-Type": "application/json",
-            H_DEVICE: self._credential.device_id,
-            H_TIMESTAMP: timestamp,
-            H_NONCE: nonce,
-            H_SIGNATURE: base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii"),
-        }
-        try:
-            response = self._outbound.request(
-                "POST", self._base + path, headers=headers, content=body
-            )
-        except httpx.HTTPError as exc:
-            raise TransportError(type(exc).__name__) from None
+        response = self._signed("POST", "events:batch", body)
         if response.status_code == 429:
             return BatchResponse(429, retry_after_s=_retry_after(response.headers))
         if response.status_code != 200:
             return BatchResponse(response.status_code)
         return BatchResponse(200, _parse_acks(response.content))
+
+    def fetch_config(self) -> ConfigResponse:
+        """La configuración de este dispositivo. Un 200 ilegible es ``TransportError``."""
+        response = self._signed("GET", "config", b"")
+        if response.status_code != 200:
+            return ConfigResponse(
+                response.status_code, retry_after_s=_retry_after(response.headers)
+            )
+        version, config_version = _parse_config(response.content)
+        return ConfigResponse(200, version, config_version)
+
+    def _signed(self, method: str, resource: str, body: bytes) -> httpx.Response:
+        path = f"/v1/devices/{self._credential.device_id}/{resource}"
+        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        nonce = secrets.token_urlsafe(24)
+        signature = self._key.sign(signing_string(method, path, timestamp, nonce, body))
+        headers = {
+            H_DEVICE: self._credential.device_id,
+            H_TIMESTAMP: timestamp,
+            H_NONCE: nonce,
+            H_SIGNATURE: base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii"),
+        }
+        if body:
+            headers["Content-Type"] = "application/json"
+        try:
+            return self._outbound.request(method, self._base + path, headers=headers, content=body)
+        except httpx.HTTPError as exc:
+            raise TransportError(type(exc).__name__) from None
+
+
+def open_transport(
+    base_url: str, credential: DeviceCredential
+) -> AbstractContextManager[HttpCloudTransport]:
+    """Un transporte listo sobre ``base_url`` (``http(s)://host[:puerto]``, nada más), que
+    cierra su cliente al salir. ``ValueError`` si la dirección no tiene esa forma.
+
+    No lee el entorno (``trust_env=False``): una variable de proxy no puede desviar la salida.
+    """
+    try:
+        url = httpx.URL(base_url)
+    except httpx.InvalidURL:
+        raise ValueError("la dirección de la nube no es una URL") from None
+    if (
+        url.scheme not in {"http", "https"}
+        or not url.host
+        or url.raw_path != b"/"
+        or url.userinfo
+        or url.fragment
+    ):
+        raise ValueError("la dirección de la nube es http(s)://host[:puerto], sin nada más")
+    return _session(base_url, credential)
+
+
+@contextmanager
+def _session(base_url: str, credential: DeviceCredential) -> Iterator[HttpCloudTransport]:
+    with httpx.Client(timeout=HTTP_TIMEOUT_S, trust_env=False) as client:
+        yield HttpCloudTransport(base_url, credential, OutboundPort(client))
 
 
 def _retry_after(headers: httpx.Headers) -> int | None:
@@ -182,6 +245,19 @@ def _parse_acks(content: bytes) -> tuple[Ack, ...]:
         return tuple(_ack(item) for item in _ack_list(json.loads(content)))
     except (ValueError, TypeError, KeyError, AttributeError):
         raise TransportError("respuesta 200 ilegible") from None
+
+
+def _parse_config(content: bytes) -> tuple[str, int]:
+    """``max_schema_version`` y ``config_version``; un campo de más se ignora."""
+    try:
+        data = json.loads(content)
+        version, config_version = data["max_schema_version"], data["config_version"]
+        readable = _SCHEMA_VERSION.fullmatch(version) is not None and type(config_version) is int
+    except (ValueError, TypeError, KeyError, RecursionError):
+        readable = False
+    if not readable or config_version < 0:
+        raise TransportError("respuesta 200 ilegible")
+    return version, config_version
 
 
 def _ack_list(data: Any) -> list[Any]:
