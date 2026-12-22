@@ -179,3 +179,99 @@ Ver [ADR-0018](../arquitectura/adr/0018-credencial-de-dispositivo.md) (aceptado)
   - un 200 con ACK repetidos, ajenos al lote, con estado o código desconocido, o incompleto, es error de protocolo: no marca esos eventos y el cliente espera con backoff (no reintenta en bucle);
   - un 429 sin `Retry-After` usa el backoff; con `Retry-After: 0` el cliente vuelve enseguida, pero la falla cuenta para el próximo backoff.
 - **Pendiente en este PR:** revisión adversarial (dos adversarios y verificadores, zona crítica).
+
+## 7. PR B: contrato para el especificador
+
+Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ninguna ruta hacia el vehículo (INV-01) y ninguna decisión de seguridad depende de lo que responda la nube (INV-06).
+
+### 7.1 `GET /v1/devices/{device_id}/config`
+
+- **Autorización y orden:** los mismos de `events:batch` (ADR-0018, §4.5): 401 idéntico para cualquier falla de credencial, 403 si la ruta es de otro dispositivo, 429 con `Retry-After`. La firma cubre el SHA-256 del cuerpo vacío. El cupo del límite de tasa es uno por dispositivo y lo comparten todas las rutas. El `fault_hook` sigue siendo solo de `events:batch`.
+- **Respuesta 200:** `{"config_version": <entero ≥ 0>, "max_schema_version": "1.N"}`, sin más campos. `config_version` se fija con `create_app(..., config_version=1)`.
+- **Sin firma hasta el PR C.** Por eso el edge usa **solo** `max_schema_version`, y solo para soltar eventos `held_version`: no cambia reglas, umbrales ni ventanas, ni emite `config.applied`. Una configuración falsa no puede suprimir una alerta (T23).
+
+### 7.2 `GET /v1/vehicles/{vehicle_id}/guardian/status` y monitor de latidos
+
+- **Autorización:** la credencial firmada del dispositivo del vehículo. Un `vehicle_id` que no es el de la credencial da 403, idéntico exista o no (sin enumeración). La credencial del operador llega con el canal de acciones (PR C).
+- **Respuesta 200:**
+
+  ```json
+  {
+    "vehicle_id": "sim-vehicle-01",
+    "as_of": "2026-01-01T00:10:00Z",
+    "connectivity": {
+      "state": "ONLINE",
+      "last_heartbeat_at": "2026-01-01T00:09:40Z",
+      "heartbeat_age_s": 20
+    },
+    "reported": {
+      "occurred_at": "2026-01-01T00:09:40Z",
+      "security_state": "NORMAL",
+      "connectivity_state": "ONLINE",
+      "power_state": "MAIN",
+      "health_state": "HEALTHY",
+      "config_version": 1,
+      "outbox_backlog": 0
+    },
+    "incidents": [
+      {"incident_id": "…", "kind": "panic", "severity": "critical", "security_state": "INCIDENT"}
+    ]
+  }
+  ```
+
+- **`connectivity`** lo calcula la nube con su propio reloj, al responder:
+  - `last_heartbeat_at` es la hora de la nube en que **aceptó** el último `device.heartbeat` del dispositivo de la credencial, no su `occurred_at` (el reloj del camión puede estar mal y un backlog de 72 h trae latidos viejos);
+  - `ONLINE` si la edad es ≤ `heartbeat_timeout_s` (`create_app(..., heartbeat_timeout_s=90)`, tres latidos nominales); `OFFLINE` si es mayor; `UNKNOWN` si nunca llegó un latido, con `last_heartbeat_at` y `heartbeat_age_s` en `null`;
+  - `heartbeat_age_s` es un entero ≥ 0, redondeado hacia abajo; si el reloj de la nube retrocede, vale 0.
+- **`reported`** es el payload (sin `uptime_s`) y el `occurred_at` del latido de mayor `sequence` del dispositivo, o `null` si no hay. Es lo que dijo el edge: la nube nunca lo cambia por la ausencia de latidos.
+- **`incidents`**: la vista por incidente que ya guarda el ingest, en orden de llegada. Hasta el PR C ninguno se cierra.
+- **INV-02 en la nube:** consultar el estado, o dejar pasar cualquier tiempo sin latidos, no crea eventos, incidentes ni anomalías, y solo cambia `as_of`, `connectivity.state` y `heartbeat_age_s`.
+- **Bases del PR A:** `CloudStore.open` sobre una base sin las tablas nuevas las crea y conserva lo que había.
+
+### 7.3 Edge: puerto de salida y negociación de versión
+
+- **`OutboundPort`:** la lista permitida suma `GET /v1/devices/{id}/config` y `GET /v1/vehicles/{id}/guardian/status`, solo con esos métodos, sin query. La lista negativa no cambia y se revisa primero.
+- **`HttpCloudTransport.fetch_config() -> ConfigResponse(status, max_schema_version, config_version, retry_after_s)`:** firma la petición con cuerpo vacío. Un 200 ilegible (sin los dos campos, con un tipo o una versión que no es `1.N`) es `TransportError`; un campo de más se ignora.
+- **`guardian_edge.sync.ConfigClient(store, transport, policy, rng)`**, con `run_once(now) -> ConfigResult(next_attempt_at, max_schema_version, sync_unauthorized, route_denied, fetched)`:
+  - consulta como mucho una vez por llamada y respeta su propio `next_attempt_at`; tras un 200 vuelve en `CONFIG_INTERVAL_S` = 900;
+  - tras un 200 llama a `store.release_version(max_schema_version)`; nada más del store cambia;
+  - ante 429, 5xx, error de red, 401, 403 y ruta denegada espera igual que `SyncClient` (§4.3), con la misma `SyncPolicy`; `max_schema_version` conserva la última conocida;
+  - un error del store no llega a quien llama: espera con backoff.
+
+### 7.4 Schema de escenarios 1.x: fallas de nube
+
+- **`cloud`** (opcional): `{"faults": [{"kind", "from_seconds", "to_seconds", "retry_after_s"?}]}`. `kind` ∈ `offline` (no sale), `http_429`, `http_500`, `ack_lost` (la nube recibe y procesa, y la respuesta se pierde). `retry_after_s` (0 a 900) solo se admite con `http_429`.
+- **`expect.cloud`** (opcional): `{"lost": 0, "duplicated": 0, "min_failed_attempts"?: <entero ≥ 0>}`, con `lost` y `duplicated` fijados en 0 por el schema.
+- `cloud` y `expect.cloud` van juntos o no van. S13 y S18 exigen los dos y declaran INV-05.
+- Reglas que valida `validate_scenario` porque el schema no puede: `from_seconds < to_seconds`; las ventanas no se solapan (`[from, to)`); la resolución es de 1 µs, como `at_seconds`.
+
+### 7.5 Runner y CLI
+
+- **`run_scenario(..., cloud: Transport | None = None)`.** Con `cloud`, el edge del recorrido sincroniza con `SyncClient` en el reloj virtual, con `rng = random.Random(seed)`: antes de cada evento corre los intentos que ya tocan y, tras el último, sigue hasta vaciar el outbox. Entre el cliente y la nube, el runner inyecta las fallas de la ventana que corresponde a la hora virtual del intento.
+- **`RunReport.cloud`** es `None` sin nube; con ella, `CloudReport(attempts, failed_attempts, synced, lost, duplicated)`:
+  - `lost`: filas del journal que no quedaron `synced`;
+  - `duplicated`: eventos que la nube respondió `accepted` más de una vez, contando las respuestas perdidas;
+  - `failed_attempts`: intentos con falla inyectada o real.
+- **Expectativa `cloud`:** se evalúa solo con nube. Sin nube queda en `pending` y nunca se da por cumplida. Un escenario sin `cloud` también se puede correr con nube: sincroniza sin fallas y no agrega expectativas.
+- **Tope:** si el outbox no se vacía en 24 h virtuales tras el último evento o la última falla, se informa como `lost`, no como bucle infinito.
+- **CLI:** `guardian scenario run S13 --cloud-url URL --device-key ARCHIVO`. Las dos opciones van juntas (si no, código 2). El archivo tiene la llave privada en base64url sin relleno (43 caracteres, con salto de línea final opcional); si no se puede leer o no es válida, código 2 sin mostrar su contenido. La salida JSON suma `cloud`.
+- **INV-06:** el estado final, las transiciones y los incidentes son iguales con nube, sin nube y con cualquier falla.
+
+### 7.6 Escenarios
+
+- **S13:** 72 h sin red (`offline` de 0 a 259 200 s) con una entrada no autorizada en medio; al volver la red, todo llega. 0 pérdidas, 0 duplicados, el incidente se detectó offline.
+- **S18:** 429 con `Retry-After`, 500 y `ack_lost` seguidos, con un pánico en medio. 0 pérdidas, 0 duplicados.
+
+### 7.7 Docker Compose, seguridad y carga
+
+- **Servidor:** `guardian_mock_cloud.server:app_from_env`, una fábrica para `uvicorn --factory`. Lee del entorno `GUARDIAN_REGISTRY` (JSON con las llaves públicas) y `GUARDIAN_CLOUD_DB`; si falta algo o el registro es inválido, no arranca.
+- **Compose** (`deploy/compose.yaml`): un servicio de un solo uso genera llaves sintéticas en volúmenes separados (la privada solo la ve el edge), la nube mock y el edge. Todo sin root, con sistema de archivos de solo lectura, sin capacidades, sin dispositivos y en una red interna; solo la nube publica un puerto, en 127.0.0.1.
+- **E2E de sistema (`tests/system/`, G12):** cada endpoint por la red real y S13 y S18 desde el contenedor del edge.
+- **G21 y G22:** trivy (0 críticas; altas solo con excepción aprobada) y SBOM CycloneDX con syft, como artefacto. **ZAP** baseline contra la nube mock y escaneo activo de la API con las peticiones firmadas: 0 altos.
+- **P4:** 250 dispositivos con k6, 1 % de duplicados y 5 % de reintentos, más sondas de cruce de tenants. Umbrales de QUALITY_GATES §3 (×2 en runner alojado para la latencia).
+
+### 7.8 Fuera del PR B
+
+- La **emisión** de latidos por el edge va con el bucle de producción (§1): hasta entonces un edge real se ve `UNKNOWN`. Los tests mandan latidos por el contrato.
+- `outbox_count` y el conteo instrumentado del puerto en el runner siguen pendientes.
+- Configuración firmada y credencial del operador: PR C.
