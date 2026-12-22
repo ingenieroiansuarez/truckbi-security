@@ -167,7 +167,15 @@ def test_the_deadline_cuts_and_the_next_attempt_still_works(
         thread.join(10)
 
 
-class _Socket:
+class _Plain:
+    shut: list[int]
+
+    def shutdown(self, how: int) -> None:
+        self.shut.append(how)
+        raise OSError("ya cerrado")
+
+
+class _Socket(_Plain):
     def __init__(self) -> None:
         self.shut: list[int] = []
         self.closed = False
@@ -180,8 +188,7 @@ class _Socket:
         return self
 
     def shutdown(self, how: int) -> None:
-        self.shut.append(how)
-        raise OSError("ya cerrado")
+        raise AssertionError("el de SSLSocket borra el estado TLS antes de cerrar")
 
 
 @pytest.mark.parametrize("step", ["connect_tcp", "start_tls"])
@@ -195,6 +202,16 @@ def test_the_cut_reaches_the_last_socket(step: str) -> None:
         pass
     wire._cut()
     assert (wrong.shut, right.shut) == ([], [socket.SHUT_RDWR])
+
+
+def test_an_answer_that_ends_after_the_cut_is_not_accepted() -> None:
+    """V3-0016-01: sin excepción de por medio, el plazo vencido también cuenta."""
+    wire = cloud._Wire()
+    with (
+        pytest.raises(cloud.TransportError, match="respuesta demasiado lenta"),
+        wire.deadline(),
+    ):
+        wire._cut()
 
 
 def test_a_deadline_before_there_is_a_socket_stops_the_next_step() -> None:

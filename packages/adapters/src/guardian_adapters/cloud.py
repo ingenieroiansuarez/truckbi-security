@@ -185,11 +185,18 @@ class _Wire:
             raise
         finally:
             timer.cancel()
+        # Lo leído después del corte no vale aunque parezca completo (V3-0016-01).
+        if self._expired.is_set():
+            raise TransportError(_TOO_SLOW)
 
     def _cut(self) -> None:
         self._expired.set()
+        line = self._line
         with suppress(OSError, AttributeError):  # ya cerrado, o todavía sin conexión
-            self._line.shutdown(_BOTH_WAYS)
+            # El de la clase base: el de ``SSLSocket`` borra antes el estado TLS, y hasta que
+            # cierra se leería y escribiría sin cifrar (V3-0016-01).
+            base: Any = super(type(line), line)
+            base.shutdown(_BOTH_WAYS)
 
 
 class OutboundPort:

@@ -130,11 +130,6 @@ def test_the_cut_wakes_a_silent_read_over_tls(
         assert len(connections) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="V3-0016-01: tras el corte se acepta una respuesta que llegó sin cifrar",
-)
 def test_v3_0016_01_nothing_unauthenticated_is_accepted_after_the_cut(
     server_tls: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
