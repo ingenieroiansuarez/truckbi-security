@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -65,6 +67,15 @@ def test_retry_after_comes_with_any_failure() -> None:
         "http://user:pass@cloud.test",
         "http://cloud.test:port",
         "http://[::1",
+        "http://[:::1::2]",
+        "http://h#",
+        "http://@h",
+        "http://h:0",
+        "http://h:65536",
+        "http://a..b",
+        "http://h:80\n",
+        f"http://{'a' * 64}",
+        "http://-a",
     ],
 )
 def test_open_transport_rejects_what_is_not_a_plain_origin(url: str) -> None:
@@ -73,7 +84,17 @@ def test_open_transport_rejects_what_is_not_a_plain_origin(url: str) -> None:
     assert "pass" not in str(info.value)
 
 
-@pytest.mark.parametrize("url", ["http://127.0.0.1:8080", "https://cloud.test", "http://c.test/"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8080",
+        "https://cloud.test",
+        "http://c.test/",
+        "HTTP://my_cloud:65535",
+        "http://[::1]:8080",
+        "http://h:1",
+    ],
+)
 def test_open_transport_closes_its_client_and_ignores_the_environment(
     url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -92,3 +113,66 @@ def test_open_transport_closes_its_client_and_ignores_the_environment(
         assert not made[0].is_closed
     assert made[0].is_closed
     assert options == [{"timeout": 30.0, "trust_env": False}]
+
+
+class _Slow(httpx.SyncByteStream):
+    def __iter__(self) -> Iterator[bytes]:
+        yield b"{"
+        yield b"}"
+
+
+def test_the_response_has_a_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADV-0016-56: exactamente el máximo cabe; un byte más, no."""
+    body = b'{"config_version":0,"max_schema_version":"1.0"}'
+    monkeypatch.setattr(cloud, "MAX_RESPONSE_BYTES", len(body))
+    assert _fetch(httpx.Response(200, content=body)).status == 200
+    with pytest.raises(cloud.TransportError, match="respuesta demasiado grande"):
+        _fetch(httpx.Response(200, content=body + b" "))
+    assert cloud.MAX_RESPONSE_BYTES < 2**20 == 1_048_576
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "ok"),
+    [
+        (timedelta(), True),
+        (cloud.RESPONSE_DEADLINE, True),
+        (cloud.RESPONSE_DEADLINE + timedelta(microseconds=1), False),
+        (-timedelta(microseconds=1), False),
+    ],
+)
+def test_the_response_has_a_deadline(
+    monkeypatch: pytest.MonkeyPatch, elapsed: timedelta, ok: bool
+) -> None:
+    """El plazo exacto vale; si el reloj retrocedió no se sabe cuánto pasó y se reintenta."""
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    # La firma, el inicio de la lectura y una vez por cada trozo de la respuesta.
+    times = iter([at, at, at, at + elapsed])
+    monkeypatch.setattr(cloud, "_now", lambda: next(times))
+    reply = httpx.Response(200, stream=_Slow())
+    if ok:
+        with pytest.raises(cloud.TransportError, match="ilegible"):
+            _fetch(reply)
+    else:
+        with pytest.raises(cloud.TransportError, match="respuesta demasiado lenta"):
+            _fetch(reply)
+    assert next(times, None) is None
+    assert cloud.RESPONSE_DEADLINE.total_seconds() == 60
+
+
+def test_only_uncompressed_answers_are_asked_for_and_read() -> None:
+    seen: list[httpx.Request] = []
+    body = b'{"config_version":0,"max_schema_version":"1.0"}'
+    plain = httpx.Response(200, content=body, headers={"Content-Encoding": "Identity"})
+    assert _fetch(plain, seen).max_schema_version == "1.0"
+    assert seen[0].headers["accept-encoding"] == "identity"
+    with pytest.raises(cloud.TransportError, match="respuesta comprimida"):
+        _fetch(httpx.Response(200, content=b"x", headers={"Content-Encoding": "br"}))
+
+
+@pytest.mark.parametrize("base", ["http://a..b", "http://[::1"])
+def test_an_address_that_cannot_be_dialled_is_a_transport_error(base: str) -> None:
+    """ADV-0016-08: quien arma el transporte sin `open_transport` también recibe su error."""
+    with httpx.Client(trust_env=False) as client:
+        transport = cloud.HttpCloudTransport(base, CREDENTIAL, cloud.OutboundPort(client))
+        with pytest.raises(cloud.TransportError):
+            transport.fetch_config()

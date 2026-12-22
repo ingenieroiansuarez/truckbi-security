@@ -208,7 +208,7 @@ def _print_text(report: RunReport, out: TextIO) -> None:
         print(
             f"nube: {cloud.synced} sincronizados, perdidos={cloud.lost}, "
             f"duplicados={cloud.duplicated}, intentos={cloud.attempts} "
-            f"({cloud.failed_attempts} fallidos)",
+            f"({cloud.failed_attempts} fallidos), nuevos={cloud.new}",
             file=out,
         )
     for e in report.expectations:

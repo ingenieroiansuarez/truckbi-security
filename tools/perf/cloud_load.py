@@ -18,18 +18,18 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import os
 import random
 import secrets
 import socket
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,7 +53,7 @@ WARM_UP = timedelta(seconds=8)  # de armar el plan a la primera petición
 @dataclass
 class Device:
     number: int
-    key: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
+    signer: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
     sequence: int = 0
     sent: list[bytes] = field(default_factory=list)
 
@@ -74,7 +74,7 @@ class Device:
         return f"sim-tenant-{self.number % 5}"
 
     def record(self) -> dict[str, Any]:
-        public = self.key.public_key().public_bytes_raw()
+        public = self.signer.public_key().public_bytes_raw()
         return {
             "device_id": self.edge,
             "tenant_id": self.tenant,
@@ -122,7 +122,7 @@ def _signed(  # noqa: PLR0913, PLR0917 - los campos de una petición firmada
     nonce = secrets.token_urlsafe(18)
     digest = hashlib.sha256(body).hexdigest()
     message = "\n".join(("GUARDIAN-REQ-V1", method, path, _ts(at), nonce, digest))
-    signature = base64.urlsafe_b64encode(device.key.sign(message.encode())).rstrip(b"=").decode()
+    signature = base64.urlsafe_b64encode(device.signer.sign(message.encode())).rstrip(b"=").decode()
     return {
         "kind": kind,
         "method": method,
@@ -199,12 +199,16 @@ def _wait_ready(port: int, server: subprocess.Popen[bytes]) -> None:
     for _ in range(200):
         if server.poll() is not None:
             raise RuntimeError("la nube no arrancó")
+        probe = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
-        except urllib.error.HTTPError:
-            return
+            probe.request("GET", "/")
+            probe.getresponse()
         except OSError:
             time.sleep(0.05)
+        else:
+            return
+        finally:
+            probe.close()
     raise RuntimeError("la nube no respondió")
 
 
@@ -229,7 +233,8 @@ def _run_k6(work: Path, port: int, seconds: int) -> dict[str, Any]:
 
 
 def compare(db: Path, plan: Plan) -> dict[str, int]:
-    """Lo guardado contra el plan. La copia extra se busca en la tabla, no en los ACK."""
+    """Lo guardado contra el plan. La tabla no admite dos copias de un evento: si la nube
+    aplica uno dos veces, lo delata el conteo de ``accepted`` (``failures``)."""
     with sqlite3.connect(db) as conn:
         rows = conn.execute("SELECT tenant_id, vehicle_id, event_id FROM events").fetchall()
         anomalies = conn.execute("SELECT count(*) FROM anomalies").fetchone()[0]
@@ -284,6 +289,25 @@ def run(seconds: int) -> dict[str, Any]:
     }
 
 
+def repeated(seconds: int, reps: int) -> dict[str, Any]:
+    """Varias corridas para la regla de regresión de QUALITY_GATES §0: la mediana del p95 y su
+    intervalo del 95 %, con el mismo bootstrap que las demás líneas base."""
+    from reducer_load import bootstrap_ci  # noqa: PLC0415 - vecino, solo en sys.path como programa
+
+    runs = [run(seconds) for _ in range(reps)]
+    samples = [float(r["k6"]["p95_ms"]) for r in runs]
+    return {
+        "profile": "P4",
+        "metric": "batch_p95_ms",
+        "seconds_per_rep": seconds,
+        "reps": reps,
+        "median": statistics.median(samples),
+        "ci95": list(bootstrap_ci(samples)),
+        "samples": samples,
+        "runs": runs,
+    }
+
+
 def failures(report: dict[str, Any], factor: float) -> list[str]:
     k6, cloud = report["k6"], report["cloud"]
     checks = {
@@ -304,15 +328,16 @@ def failures(report: dict[str, Any], factor: float) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="P4: ingesta de la nube mock con k6")
     parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--reps", type=int, default=1, help="5 para una línea base")
     parser.add_argument("--factor", type=float, default=2.0, help="holgura del p95 (2 alojado)")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    report = run(args.seconds)
+    report = run(args.seconds) if args.reps == 1 else repeated(args.seconds, args.reps)
     text = json.dumps(report, indent=2)
     print(text)
     if args.out is not None:
         args.out.write_text(text + "\n", encoding="utf-8")
-    problems = failures(report, args.factor)
+    problems = [p for r in report.get("runs", [report]) for p in failures(r, args.factor)]
     for problem in problems:
         print(f"P4 FALLA: {problem}", file=sys.stderr)
     return 1 if problems else 0

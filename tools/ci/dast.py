@@ -1,15 +1,17 @@
-"""DAST con OWASP ZAP contra la nube mock (SPRINT-04-PLAN §7.8): 0 hallazgos altos.
+"""DAST con OWASP ZAP contra la nube mock (SPRINT-04-PLAN §7.7): 0 hallazgos altos.
 
     uv run python tools/ci/dast.py --out /tmp/dast
 
-1. `zap-baseline` directo contra la nube, sin credencial: lo que ve cualquiera.
+1. `zap-baseline` contra la nube, sin credencial: lo que ve cualquiera.
 2. `zap-api-scan`, activo, a través de un proxy local que firma cada petición con la llave
    sintética del dispositivo (ADR-0018). Sin esa firma todo sería 401 y el escaneo no llegaría
    al código que interpreta el lote, la configuración o el estado.
 
-Además de los hallazgos de ZAP, falla si la nube respondió algún 5xx o si ninguna petición de
-alguna de las tres rutas llegó a responder 200 (un escaneo que no entró no prueba nada). La nube
-corre aquí con un límite de tasa alto: con el normal, casi todo sería 429.
+Los dos escaneos pasan por un proxy local que cuenta lo que respondió la nube; el del baseline no
+firma. Además de los hallazgos de ZAP, falla si la nube respondió algún 5xx, si cortó, rechazó o
+colgó una petición, si al final ya no responde, o si el escaneo no entró: ninguna petición de
+alguna de las tres rutas con 200, o ningún evento aceptado. La nube corre aquí con un límite de
+tasa alto: con el normal, casi todo sería 429.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ ROUTES = (
     ("GET", f"/v1/devices/{EDGE}/config"),
     ("GET", f"/v1/vehicles/{VEHICLE}/guardian/status"),
 )
+NO_REPLY = 0  # la nube recibió la petición y no la respondió
 HIGH = 3  # riskcode de ZAP: 0 informativo, 1 bajo, 2 medio, 3 alto
 SCAN_TIMEOUT_S = 1500
 
@@ -115,15 +118,16 @@ def openapi(base: str) -> dict[str, Any]:
 
 
 class Signer(ThreadingHTTPServer):
-    """Firma lo que llega y lo pasa tal cual a la nube; cuenta qué respondió."""
+    """Pasa lo que llega a la nube, firmado si hay llave, y cuenta qué respondió."""
 
     daemon_threads = True
 
-    def __init__(self, key: Ed25519PrivateKey, cloud_port: int) -> None:
+    def __init__(self, key: Ed25519PrivateKey | None, cloud_port: int) -> None:
         super().__init__(("127.0.0.1", 0), _Forward)
         self.key = key
         self.cloud_port = cloud_port
         self.seen: Counter[tuple[str, str, int]] = Counter()
+        self.accepted = 0
         self.lock = threading.Lock()
 
 
@@ -131,37 +135,49 @@ class _Forward(BaseHTTPRequestHandler):
     server: Signer
     protocol_version = "HTTP/1.1"
 
-    def _forward(self) -> None:
-        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        path = self.path.partition("?")[0]
+    def _signature(self, key: Ed25519PrivateKey, path: str, body: bytes) -> dict[str, str]:
         at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         nonce = secrets.token_urlsafe(18)
         digest = hashlib.sha256(body).hexdigest()
         message = "\n".join(("GUARDIAN-REQ-V1", self.command, path, at, nonce, digest))
-        signature = self.server.key.sign(message.encode("latin-1"))
-        drop = {"host", "content-length", "connection", "proxy-connection", "transfer-encoding"}
-        headers = {k: v for k, v in self.headers.items() if k.lower() not in drop}
-        headers |= {
-            "Content-Length": str(len(body)),
+        signature = key.sign(message.encode("latin-1"))
+        return {
             "X-Guardian-Device": EDGE,
             "X-Guardian-Timestamp": at,
             "X-Guardian-Nonce": nonce,
             "X-Guardian-Signature": base64.urlsafe_b64encode(signature).rstrip(b"=").decode(),
         }
+
+    def _forward(self) -> None:
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        path = self.path.partition("?")[0]
+        drop = {"host", "content-length", "connection", "proxy-connection", "transfer-encoding"}
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in drop}
+        headers["Content-Length"] = str(len(body))
+        if self.server.key is not None:
+            headers |= self._signature(self.server.key, path, body)
         cloud = http.client.HTTPConnection("127.0.0.1", self.server.cloud_port, timeout=30)
         try:
-            cloud.request(self.command, self.path, body=body, headers=headers)
+            cloud.putrequest(self.command, self.path, skip_accept_encoding=True)
+            for name, value in headers.items():
+                cloud.putheader(name, value)
+        except (http.client.HTTPException, ValueError):
+            # Una petición que http.client se niega a armar (ruta con espacios o controles):
+            # todavía no se abrió la conexión, así que no dice nada de la nube.
+            self.send_error(400)
+            return
+        try:
+            cloud.endheaders(body)
             reply = cloud.getresponse()
             content = reply.read()
-        except (http.client.HTTPException, ValueError):
-            # Una petición que http.client se niega a armar (ruta con espacios o controles): no
-            # llega a la nube y no cuenta como respuesta suya.
-            self.send_error(400)
+        except (http.client.HTTPException, OSError):
+            # Aquí la petición ya salió: la nube la cortó, la rechazó o la dejó colgada.
+            self._count(path, NO_REPLY)
+            self.send_error(502)
             return
         finally:
             cloud.close()
-        with self.server.lock:
-            self.server.seen[self.command, path, reply.status] += 1
+        self._count(path, reply.status, b'"status":"accepted"' in content)
         self.send_response_only(reply.status)
         for name, value in reply.getheaders():
             if name.lower() not in {"connection", "transfer-encoding", "content-length"}:
@@ -170,6 +186,11 @@ class _Forward(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(content)
+
+    def _count(self, path: str, status: int, accepted: bool = False) -> None:
+        with self.server.lock:
+            self.server.seen[self.command, path, status] += 1
+            self.server.accepted += accepted
 
     do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = do_OPTIONS = do_PATCH = _forward  # noqa: N815
     do_TRACE = _forward  # noqa: N815
@@ -234,8 +255,27 @@ def alerts(report: dict[str, Any]) -> list[tuple[int, str, int]]:
 def problems(found: list[tuple[int, str, int]], seen: Counter[tuple[str, str, int]]) -> list[str]:
     out = [f"hallazgo alto de ZAP: {name}" for risk, name, _ in found if risk >= HIGH]
     out += [f"{m} {p} respondió {s} ({n} veces)" for (m, p, s), n in seen.items() if s >= 500]
+    out += [
+        f"{m} {p} quedó sin respuesta ({n} veces)" for (m, p, s), n in seen.items() if s == NO_REPLY
+    ]
     out += [f"{m} {p} nunca respondió 200" for m, p in ROUTES if not seen[m, p, 200]]
     return out
+
+
+def still_alive(signer: Signer) -> bool:
+    """La nube responde la configuración, firmada, después de los escaneos."""
+    client = http.client.HTTPConnection("127.0.0.1", signer.server_address[1], timeout=60)
+    try:
+        client.request("GET", ROUTES[1][1])
+        return client.getresponse().status == 200
+    finally:
+        client.close()
+
+
+def serve(key: Ed25519PrivateKey | None, cloud_port: int) -> tuple[Signer, str]:
+    proxy = Signer(key, cloud_port)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    return proxy, f"http://127.0.0.1:{proxy.server_address[1]}"
 
 
 def main() -> int:
@@ -247,13 +287,14 @@ def main() -> int:
     out.chmod(0o777)  # ZAP corre con otro usuario y escribe aquí su informe
     key = Ed25519PrivateKey.generate()
     server, port = start_cloud(out, key)
-    signer = Signer(key, port)
-    threading.Thread(target=signer.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{signer.server_address[1]}"
+    anyone, open_base = serve(None, port)
+    signer, base = serve(key, port)
     (out / "openapi.json").write_text(json.dumps(openapi(base)), encoding="utf-8")
-    found = alerts(zap(out, "zap-baseline", "-t", f"http://127.0.0.1:{port}"))
+    found = alerts(zap(out, "zap-baseline", "-t", open_base))
     found += alerts(zap(out, "zap-api-scan", "-t", "openapi.json", "-f", "openapi"))
+    alive = still_alive(signer)
     server.should_exit = True
+    anyone.shutdown()
     signer.shutdown()
     by_status = Counter[int]()
     for (_, _, status), count in signer.seen.items():
@@ -261,7 +302,11 @@ def main() -> int:
     print("respuestas de la nube al escaneo activo:", dict(sorted(by_status.items())))
     for risk, name, count in found:
         print(f"riesgo {risk}: {name} ({count})")
-    failed = problems(found, signer.seen)
+    failed = problems(found, signer.seen + anyone.seen)
+    if not alive:
+        failed.append("la nube ya no responde después de los escaneos")
+    if not signer.accepted:
+        failed.append("la nube no aceptó ningún evento: el escaneo no entró al ingest")
     for problem in failed:
         print(f"DAST FALLA: {problem}", file=sys.stderr)
     return 1 if failed else 0

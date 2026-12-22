@@ -56,11 +56,19 @@ def test_reads_every_field(tmp_path: Path) -> None:
         ),
         (
             [_entry(tenant_id="")],
-            "registro[0]: device_id, tenant_id, vehicle_id son textos no vacíos",
+            "registro[0]: device_id, tenant_id, vehicle_id son identificadores del contrato",
         ),
         (
             [_entry(authorized_device_ids=[1])],
-            "registro[0]: authorized_device_ids es una lista de textos",
+            "registro[0]: authorized_device_ids es una lista de identificadores",
+        ),
+        (
+            [_entry(authorized_device_ids=["sim-device-01"])],
+            "registro[0]: authorized_device_ids incluye el propio device_id",
+        ),
+        (
+            [_entry(public_key=kit.b64url(b"\xec" + b"\xff" * 31))],
+            "registro[0]: public_key no es la llave de nadie",
         ),
         (
             [_entry(public_key=KEY + "=")],

@@ -10,8 +10,6 @@ import importlib.util
 import socket
 from pathlib import Path
 
-import pytest
-
 REACH = """
 import socket, struct, sys
 rows = [l.split() for l in open('/proc/net/route').read().splitlines()[1:]]
@@ -24,7 +22,6 @@ for net in {r[1] for r in rows if r[1] != '00000000'}:
 """
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-50: el edge llega al host por la red interna")
 def test_adv_50_the_edge_container_cannot_reach_the_host() -> None:
     path = Path(__file__).with_name("test_compose.py")
     spec = importlib.util.spec_from_file_location("adv0016_compose", path)

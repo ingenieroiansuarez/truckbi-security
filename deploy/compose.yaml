@@ -7,8 +7,9 @@
 #   docker compose -f deploy/compose.yaml down --volumes
 #
 # INV-01: ningún servicio tiene dispositivos, privilegios, capacidades ni la red del host
-# (tests/invariants/test_compose_isolation.py). El edge solo está en la red interna: no tiene
-# salida a internet, solo a la nube mock.
+# (tests/invariants/test_compose_isolation.py). El edge solo está en la red interna, sin
+# puerta de enlace: llega a la nube mock, no al host ni a internet. La nube, que publica un
+# puerto, no sale a internet ni resuelve nombres, pero sí puede llegar al host.
 name: guardian
 
 x-locked: &locked
@@ -23,7 +24,7 @@ x-locked: &locked
 services:
   provision:
     <<: *locked
-    image: guardian-provision:local
+    image: guardian-provision:${GUARDIAN_IMAGE_TAG:-local}
     build: {context: .., dockerfile: deploy/Dockerfile, target: provision}
     network_mode: none
     volumes:
@@ -32,7 +33,7 @@ services:
 
   cloud:
     <<: *locked
-    image: guardian-mock-cloud:local
+    image: guardian-mock-cloud:${GUARDIAN_IMAGE_TAG:-local}
     build: {context: .., dockerfile: deploy/Dockerfile, target: cloud}
     depends_on:
       provision: {condition: service_completed_successfully}
@@ -44,6 +45,8 @@ services:
       - cloud-registry:/run/guardian/cloud:ro
       - cloud-data:/var/lib/guardian
     networks: [internal, published]
+    # Un resolvedor que no existe: nada que resolver fuera (ADV-0016-51).
+    dns: ["127.0.0.1"]
     ports: ["127.0.0.1:${GUARDIAN_CLOUD_PORT:-8080}:8080"]
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
@@ -53,7 +56,7 @@ services:
 
   edge:
     <<: *locked
-    image: guardian-edge:local
+    image: guardian-edge:${GUARDIAN_IMAGE_TAG:-local}
     build: {context: .., dockerfile: deploy/Dockerfile, target: edge}
     depends_on:
       cloud: {condition: service_healthy}
@@ -72,6 +75,9 @@ services:
 networks:
   internal:
     internal: true
+    # Sin esto, Docker deja una dirección del host en el puente (ADV-0016-50). Docker 28 o más.
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   # Solo para publicar el puerto en 127.0.0.1: sin NAT, la nube mock tampoco sale a internet.
   published:
     driver_opts:

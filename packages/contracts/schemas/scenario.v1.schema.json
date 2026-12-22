@@ -1059,6 +1059,11 @@
       },
       "then": {
         "properties": {
+          "scenario_version": {
+            "not": {
+              "const": "1.0"
+            }
+          },
           "expect": {
             "required": [
               "cloud"
@@ -1077,7 +1082,7 @@
           }
         }
       },
-      "description": "`cloud` y `expect.cloud` van juntos o no van."
+      "description": "`cloud` y `expect.cloud` van juntos o no van, y existen desde la versión 1.1 del formato."
     },
     {
       "if": {

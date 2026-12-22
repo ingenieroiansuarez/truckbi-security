@@ -87,11 +87,6 @@ class _AmnesicCompose:
         return SimpleNamespace(stdout=out.getvalue())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="ADV-0016-02: el E2E de persistencia pasa con una nube que pierde su base al reiniciar",
-)
 def test_adv_0016_02_the_restart_e2e_notices_a_cloud_that_forgets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,10 +105,6 @@ def test_adv_0016_02_the_restart_e2e_notices_a_cloud_that_forgets(
     assert compose.restarts == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0016-03: S13 da `duplicated: 0` contra una nube que aplica cada evento 3 veces",
-)
 def test_adv_0016_03_s13_fails_against_a_cloud_without_idempotency() -> None:
     cloud = kb.FakeCloud(honest=False)
     report = run_scenario(load_scenario(S13), cloud=cloud)
@@ -137,10 +128,6 @@ def hang_up_cloud() -> Iterator[int]:
         yield listener.getsockname()[1]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0016-04: el DAST no cuenta las peticiones que la nube corta sin responder",
-)
 def test_adv_0016_04_dast_fails_when_the_cloud_drops_a_request(hang_up_cloud: int) -> None:
     dast = _load("_adv16_dast", "tools/ci/dast.py")
     signer = dast.Signer(kit.Ed25519PrivateKey.generate(), hang_up_cloud)
@@ -157,10 +144,6 @@ def test_adv_0016_04_dast_fails_when_the_cloud_drops_a_request(hang_up_cloud: in
     assert dast.problems([], before + signer.seen) != []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0016-05: la línea base de P4 es una sola corrida; no admite la regla de regresión",
-)
 def test_adv_0016_05_the_p4_baseline_supports_the_regression_rule() -> None:
     """QUALITY_GATES §0: mediana de 5 repeticiones e intervalo de confianza del 95 %."""
     path = ROOT / "perf" / "baselines" / "cloud-ingest-p4.json"
@@ -169,10 +152,6 @@ def test_adv_0016_05_the_p4_baseline_supports_the_regression_rule() -> None:
     assert "ci95" in baseline
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0016-06: un corte entre las dos escrituras deja llave vieja y registro nuevo",
-)
 def test_adv_0016_06_provision_recovers_from_a_crash_between_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -200,10 +179,6 @@ def test_adv_0016_06_provision_recovers_from_a_crash_between_writes(
     assert record["public_key"] == kit.b64url(public)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADV-0016-07: tras actualizar una base del PR A, `reported` es null con un latido",
-)
 def test_adv_0016_07_reported_includes_the_heartbeats_already_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -223,11 +198,6 @@ def test_adv_0016_07_reported_includes_the_heartbeats_already_stored(
     assert reported is not None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="ADV-0016-08: direcciones que no son http(s)://host[:puerto] pasan la validación",
-)
 @pytest.mark.parametrize(
     "url", ["http://h#", "http://h/#", "http://@h", "http://h:99999", "http://a..b"]
 )
@@ -239,11 +209,6 @@ def test_adv_0016_08_open_transport_rejects_what_it_says_it_rejects(url: str) ->
         pass
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason="ADV-0016-09: la nube arranca con un registro con el que ningún evento puede entrar",
-)
 @pytest.mark.parametrize(
     "change",
     [{"tenant_id": "Sim Tenant"}, {"authorized_device_ids": []}, {"vehicle_id": "a/b"}],

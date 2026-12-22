@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -461,16 +462,29 @@ class _Replayed:
 _VEHICLE = (SIMULATION_IDENTITY.tenant_id, SIMULATION_IDENTITY.vehicle_id)
 
 
-def _link(
-    scenario: Scenario, start: datetime, store: SqliteEventStore, cloud: Transport
-) -> CloudLink:
+@dataclass(frozen=True, slots=True)
+class _Cloud:
+    """La nube de una corrida y lo que aceptó en todos sus recorridos."""
+
+    transport: Transport
+    accepted: Counter[UUID] = field(default_factory=Counter)
+
+
+def _link(scenario: Scenario, start: datetime, store: SqliteEventStore, cloud: _Cloud) -> CloudLink:
     windows = [
         FaultWindow(
             f.kind, start + _offset(f.from_seconds), start + _offset(f.to_seconds), f.retry_after_s
         )
         for f in scenario.cloud_faults or ()
     ]
-    return CloudLink(cloud, windows, seed=scenario.seed, start=start, store=store)
+    return CloudLink(
+        cloud.transport,
+        windows,
+        seed=scenario.seed,
+        start=start,
+        store=store,
+        accepted=cloud.accepted,
+    )
 
 
 def _drain_deadline(scenario: Scenario, start: datetime) -> datetime:
@@ -489,9 +503,7 @@ def _check_cloud_span(scenario: Scenario) -> None:
             )
 
 
-def _replay(
-    scenario: Scenario, start: datetime, workdir: Path, cloud: Transport | None
-) -> _Replayed:
+def _replay(scenario: Scenario, start: datetime, workdir: Path, cloud: _Cloud | None) -> _Replayed:
     clock = _schedule(scenario, start)
     ids = DeterministicIdGenerator(scenario.seed)
     sensors = SimulatedSensorSource(SIMULATION_IDENTITY, clock, ids)
@@ -710,10 +722,11 @@ def run_scenario(
     if cloud is not None:
         _check_cloud_span(scenario)
     initial = initial_state(scenario, start)
+    shared = None if cloud is None else _Cloud(cloud)
     results = []
     for number in range(1, replays + 1):
         with _replay_dir(data_dir, number) as workdir:
-            results.append(_replay(scenario, start, workdir, cloud))
+            results.append(_replay(scenario, start, workdir, shared))
     head = results[0]
     first, journal, final, steps = head.run, head.journal, head.final, head.steps
     hashes = tuple(sequence_hash(tuple(r.run.delivered)) for r in results)

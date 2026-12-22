@@ -17,7 +17,7 @@ import secrets
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import unquote
 from uuid import UUID
@@ -73,6 +73,15 @@ ACK_STATUSES = frozenset({"accepted", "duplicate", "rejected"})
 ACK_CODES = frozenset({"invalid", "unsupported_version"})
 _SCHEMA_VERSION = re.compile(r"1\.(0|[1-9][0-9]{0,2})")
 HTTP_TIMEOUT_S = 30.0
+# Lo más grande que se lee de una respuesta: 500 ACK con código y razón caben de sobra. El plazo
+# es para la respuesta entera: el de httpx vale por operación y no frena un goteo.
+MAX_RESPONSE_BYTES = 1024 * 1024
+RESPONSE_DEADLINE = timedelta(seconds=60)
+# ``http(s)://host[:puerto]``, con una barra final opcional y nada más.
+_LABEL = r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?"
+_ORIGIN = re.compile(
+    rf"https?://(?:{_LABEL}(?:\.{_LABEL})*|\[[0-9a-f:.]+\])(?::([0-9]{{1,5}}))?/?", re.IGNORECASE
+)
 
 
 class TransportError(Exception):
@@ -140,7 +149,10 @@ def _denied(method: str, url: httpx.URL) -> str | None:
 class OutboundPort:
     """El único camino de salida del edge (INV-01 b y c). Nunca sigue una redirección,
     aunque el cliente lo tenga activado: la ruta a la que apunta no pasó por la lista
-    permitida (ADV-0013-56). Un 3xx vuelve como respuesta, que el cliente trata como fallo."""
+    permitida (ADV-0013-56). Un 3xx vuelve como respuesta, que el cliente trata como fallo.
+
+    La respuesta se lee con tope de tamaño y de tiempo y sin comprimir (ADV-0016-56): lo que
+    responda la nube no puede agotar la memoria del edge."""
 
     def __init__(self, client: httpx.Client) -> None:
         self._client = client
@@ -153,9 +165,15 @@ class OutboundPort:
         if reason is not None:
             _log.warning("salida denegada (%s): %s %s", reason, method, target.path)
             raise RouteDenied(reason)
-        return self._client.request(
-            method, target, headers=dict(headers), content=content, follow_redirects=False
-        )
+        with self._client.stream(
+            method,
+            target,
+            headers={**headers, "Accept-Encoding": "identity"},
+            content=content,
+            follow_redirects=False,
+        ) as response:
+            body = _read_limited(response)
+        return httpx.Response(response.status_code, headers=response.headers, content=body)
 
 
 class HttpCloudTransport:
@@ -189,7 +207,7 @@ class HttpCloudTransport:
 
     def _signed(self, method: str, resource: str, body: bytes) -> httpx.Response:
         path = f"/v1/devices/{self._credential.device_id}/{resource}"
-        timestamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        timestamp = _now().strftime("%Y-%m-%dT%H:%M:%SZ")
         nonce = secrets.token_urlsafe(24)
         signature = self._key.sign(signing_string(method, path, timestamp, nonce, body))
         headers = {
@@ -202,7 +220,7 @@ class HttpCloudTransport:
             headers["Content-Type"] = "application/json"
         try:
             return self._outbound.request(method, self._base + path, headers=headers, content=body)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
             raise TransportError(type(exc).__name__) from None
 
 
@@ -214,17 +232,8 @@ def open_transport(
 
     No lee el entorno (``trust_env=False``): una variable de proxy no puede desviar la salida.
     """
-    try:
-        url = httpx.URL(base_url)
-    except httpx.InvalidURL:
-        raise ValueError("la dirección de la nube no es una URL") from None
-    if (
-        url.scheme not in {"http", "https"}
-        or not url.host
-        or url.raw_path != b"/"
-        or url.userinfo
-        or url.fragment
-    ):
+    origin = _ORIGIN.fullmatch(base_url)
+    if origin is None or not 0 < int(origin[1] or 1) < 65536 or not _is_url(base_url):
         raise ValueError("la dirección de la nube es http(s)://host[:puerto], sin nada más")
     return _session(base_url, credential)
 
@@ -235,6 +244,34 @@ def _session(base_url: str, credential: DeviceCredential) -> Iterator[HttpCloudT
         yield HttpCloudTransport(base_url, credential, OutboundPort(client))
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _is_url(text: str) -> bool:
+    try:
+        httpx.URL(text)
+    except httpx.InvalidURL:
+        return False
+    return True
+
+
+def _read_limited(response: httpx.Response) -> bytes:
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise TransportError("respuesta comprimida")
+    start = _now()
+    body = bytearray()
+    for chunk in response.iter_bytes():
+        body += chunk
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise TransportError("respuesta demasiado grande")
+        # El reloj del equipo puede moverse (NTP): si retrocede no se sabe cuánto pasó, y
+        # reintentar es seguro.
+        if not timedelta() <= _now() - start <= RESPONSE_DEADLINE:
+            raise TransportError("respuesta demasiado lenta")
+    return bytes(body)
+
+
 def _retry_after(headers: httpx.Headers) -> int | None:
     value = headers.get("retry-after", "")
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else None
@@ -243,7 +280,7 @@ def _retry_after(headers: httpx.Headers) -> int | None:
 def _parse_acks(content: bytes) -> tuple[Ack, ...]:
     try:
         return tuple(_ack(item) for item in _ack_list(json.loads(content)))
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise TransportError("respuesta 200 ilegible") from None
 
 

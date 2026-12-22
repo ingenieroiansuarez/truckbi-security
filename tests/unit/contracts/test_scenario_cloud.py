@@ -14,6 +14,7 @@ EXPECT = {"lost": 0, "duplicated": 0}
 
 def _scenario(s06: dict[str, Any], *faults: tuple[str, float, float]) -> dict[str, Any]:
     data = copy.deepcopy(s06)
+    data["scenario_version"] = "1.1"
     data["cloud"] = {
         "faults": [{"kind": k, "from_seconds": a, "to_seconds": b} for k, a, b in faults]
     }
@@ -84,3 +85,14 @@ def test_s13_and_s18_need_at_least_one_fault(s06: dict[str, Any]) -> None:
         with pytest.raises(ContractViolation) as info:
             validate_scenario(data)
         assert [i.path for i in info.value.issues] == ["$.cloud.faults"]
+
+
+@pytest.mark.parametrize(("version", "ok"), [("1.0", False), ("1.1", True), ("1.2", True)])
+def test_cloud_needs_scenario_version_1_1(s06: dict[str, Any], version: str, ok: bool) -> None:
+    """ADV-0016-62: un lector de 1.0 no conoce `cloud`."""
+    data = _scenario(s06) | {"scenario_version": version}
+    if ok:
+        assert validate_scenario(data).cloud_faults == ()
+    else:
+        with pytest.raises(ContractViolation, match="scenario_version"):
+            validate_scenario(data)

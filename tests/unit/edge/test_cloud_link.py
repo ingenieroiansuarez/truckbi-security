@@ -5,12 +5,13 @@ from __future__ import annotations
 import copy
 import io
 import json
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID
 
 import pytest
@@ -18,8 +19,8 @@ import pytest
 from guardian_adapters.cloud import Ack, BatchResponse, TransportError
 from guardian_adapters.sqlite_store import JournalRowsHeld, OutboxItem, StoreError
 from guardian_contracts import ContractViolation, validate_scenario
-from guardian_edge import cli, runner
-from guardian_edge.cloud_link import CloudLink, CloudReport, FaultWindow
+from guardian_edge import cli, cloud_link, runner
+from guardian_edge.cloud_link import REAL_WAIT_LIMIT_S, CloudLink, CloudReport, FaultWindow
 from guardian_edge.runner import EPOCH, MAX_CLOUD_SECONDS, PENDING_CLOUD, run_scenario
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
@@ -82,7 +83,7 @@ def test_a_store_failure_is_not_an_attempt(error: Exception) -> None:
     store.error = error
     link = _link(store, cloud)
     link.run_until(T0 + 60 * SEC)
-    assert link.report(_state(synced=1)) == CloudReport(1, 0, 1, 0, 0)
+    assert link.report(_state(synced=1)) == CloudReport(1, 0, 1, 0, 0, new=1)
 
 
 def test_the_first_attempt_waits_for_until_and_includes_it() -> None:
@@ -110,7 +111,7 @@ def test_retry_after_zero_advances_one_second() -> None:
     store, cloud = Store(), Cloud()
     link = _link(store, cloud, FaultWindow("http_429", T0, T0 + 5 * SEC, 0))
     link.run_until(T0 + 60 * SEC)
-    assert link.report(_state(synced=1)) == CloudReport(6, 5, 1, 0, 0)
+    assert link.report(_state(synced=1)) == CloudReport(6, 5, 1, 0, 0, new=1)
 
 
 def test_an_incomplete_200_counts_as_failed() -> None:
@@ -145,11 +146,83 @@ def test_lost_is_everything_that_is_not_synced() -> None:
     assert CloudReport(3, 3, 0, 0, 0).clean
 
 
+def test_a_long_run_of_failures_slows_down_and_a_success_forgets_it() -> None:
+    """ADV-0016-10: 100 fallas seguidas a 1 s y desde ahí una por minuto."""
+    store, cloud = Store(), Cloud()
+    link = _link(store, cloud, FaultWindow("http_429", T0, T0 + 1000 * SEC, 0))
+    link.run_until(T0 + 1100 * SEC)
+    # 0..99 s cada segundo, el 101.º a los 100 s y luego 160, 220… 1000 (ya fuera de la ventana).
+    assert link.report(_state()).failed_attempts == 101 + 14
+    assert link._failed_in_a_row == 0
+
+
+def test_a_slow_retry_never_shortens_a_longer_wait() -> None:
+    store, cloud = Store(), Cloud()
+    link = _link(store, cloud, FaultWindow("http_429", T0, T0 + 200 * 900 * SEC, 900))
+    link.run_until(T0 + 200 * 900 * SEC)
+    assert link.report(_state()).attempts == 201
+
+
+def test_a_real_429_is_waited_in_real_time_up_to_a_limit() -> None:
+    """ADV-0016-57: la nube mide su hora, no la del escenario."""
+    slept: list[float] = []
+
+    class Limited(Cloud):
+        replies: ClassVar = [None, 50, 100, 900]
+
+        def send_batch(self, events: Sequence[bytes]) -> BatchResponse:
+            if len(slept) < len(self.replies):
+                return BatchResponse(429, retry_after_s=self.replies[len(slept)])
+            return super().send_batch(events)
+
+    store: Any = Store()
+    link = CloudLink(Limited(), [], seed=1, start=T0, store=store, sleep=slept.append)
+    link.run_until(T0 + 86_400 * SEC)
+    assert slept == [0, 50, REAL_WAIT_LIMIT_S - 50, 0]
+    assert store.pending == []
+
+
+def test_the_default_wait_is_real(monkeypatch: pytest.MonkeyPatch) -> None:
+    waited: list[Any] = []
+    monkeypatch.setattr(cloud_link.threading.Event, "wait", lambda _, t: waited.append(t))
+    cloud_link._real_sleep(3.5)
+    assert waited == [3.5]
+
+
+def test_an_injected_429_does_not_wait_in_real_time() -> None:
+    slept: list[float] = []
+    window = FaultWindow("http_429", T0, T0 + SEC, 40)
+    store: Any = Store()
+    CloudLink(Cloud(), [window], seed=1, start=T0, store=store, sleep=slept.append).run_until(
+        T0 + 60 * SEC
+    )
+    assert (slept, store.pending) == ([], [])
+
+
+def test_replays_that_share_a_cloud_share_what_it_accepted() -> None:
+    """ADV-0016-03: aceptar lo mismo en otro recorrido es un duplicado."""
+
+    class Forgetful(Cloud):
+        def send_batch(self, events: Sequence[bytes]) -> BatchResponse:
+            self.seen.clear()
+            return super().send_batch(events)
+
+    counts: Counter[UUID] = Counter()
+    seen = []
+    for _ in range(2):
+        store: Any = Store(3)
+        link = CloudLink(Forgetful(), [], seed=1, start=T0, store=store, accepted=counts)
+        link.run_until(T0)
+        seen.append(link.report(_state(synced=3)))
+    assert [(r.duplicated, r.new) for r in seen] == [(0, 3), (3, 3)]
+
+
 # ---------------------------------------------------------------- runner
 
 
 def _with_cloud(s06: dict[str, Any], faults: list[dict[str, Any]], **expect: int) -> Any:
     data = copy.deepcopy(s06)
+    data["scenario_version"] = "1.1"
     data["cloud"] = {"faults": faults}
     data["expect"]["cloud"] = {"lost": 0, "duplicated": 0, **expect}
     return validate_scenario(data)
@@ -169,6 +242,50 @@ def test_pending_names_the_missing_cloud(s06: dict[str, Any]) -> None:
     report = run_scenario(_with_cloud(s06, []), 1)
     assert PENDING_CLOUD in report.pending
     assert PENDING_CLOUD == "expect.cloud: pendiente (el recorrido no tiene nube)"
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
+    """En qué orden el runner sube el outbox, escribe tics y conecta un store (ADV-0016-11)."""
+    seen: list[tuple[str, Any]] = []
+
+    def spy(owner: Any, name: str) -> None:
+        real = getattr(owner, name)
+
+        def recorded(self: Any, value: Any) -> Any:
+            seen.append((name, value))
+            return real(self, value)
+
+        monkeypatch.setattr(owner, name, recorded)
+
+    spy(CloudLink, "run_until")
+    spy(CloudLink, "attach")
+    spy(runner.LiveProjection, "tick")
+    return seen
+
+
+def test_what_is_due_is_sent_before_each_tick_and_before_the_final_window(
+    calls: list[tuple[str, Any]],
+) -> None:
+    data = json.loads(S06_PATH.with_name("S10_door_sensor_stuck_open.json").read_text("utf-8"))
+    run_scenario(validate_scenario(data), 1, cloud=Cloud())
+    ticks = [n for n, (name, _) in enumerate(calls) if name == "tick"]
+    assert ticks, "S10 tiene que tener plazos"
+    for n in ticks:
+        assert calls[n - 1] == ("run_until", calls[n][1])
+    end = EPOCH + data["events"][-1]["at_seconds"] * SEC
+    window = timedelta(seconds=runner.RetentionPolicy().flood_window_s)
+    assert ("run_until", end + window) in calls
+
+
+def test_a_reboot_starts_a_new_client_on_the_reopened_store(calls: list[tuple[str, Any]]) -> None:
+    path = S06_PATH.with_name("S12_crash_during_sqlite_write.json")
+    scenario = validate_scenario(json.loads(path.read_text("utf-8")))
+    report = run_scenario(scenario, 1, cloud=Cloud())
+    stores = [value for name, value in calls if name == "attach"]
+    assert len({id(s) for s in stores}) == len(stores) > 1
+    assert report.cloud is not None
+    assert report.cloud.lost == 0
 
 
 @pytest.mark.parametrize("extra", [0, 1])
@@ -263,7 +380,7 @@ def test_cli_text_shows_the_sync(key: Path, opened: list[Any]) -> None:
     (line,) = [x for x in text.splitlines() if x.startswith("nube: ")]
     journal = json.loads(_cli("--replays", "1", "--json")[1])["journal"]
     assert line.startswith(f"nube: {len(journal)} sincronizados, perdidos=0, duplicados=0, ")
-    assert line.endswith(" (0 fallidos)")
+    assert line.endswith(f" (0 fallidos), nuevos={len(journal)}")
 
 
 def test_cli_text_without_a_cloud_does_not_mention_it() -> None:

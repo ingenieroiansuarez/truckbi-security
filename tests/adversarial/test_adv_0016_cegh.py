@@ -75,14 +75,12 @@ def _transport(content: bytes, headers: dict[str, str] | None = None) -> HttpClo
     )
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-50: la red interna deja llegar al host")
 def test_adv_50_the_internal_network_has_no_gateway_on_the_host() -> None:
     compose = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text("utf-8"))
     options = compose["networks"]["internal"].get("driver_opts", {})
     assert options.get("com.docker.network.bridge.gateway_mode_ipv4") == "isolated"
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-52: una nube que corta la conexión no se ve")
 def test_adv_52_dast_reports_a_cloud_that_drops_the_connection() -> None:
     """Una nube que muere a mitad de una petición es peor que un 500 y el DAST sale verde."""
     dast = _module("tools/ci/dast.py")
@@ -111,7 +109,6 @@ def test_adv_52_dast_reports_a_cloud_that_drops_the_connection() -> None:
     assert dast.problems([], seen) != []
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-54: el E2E no ve que la nube perdió su base")
 def test_adv_54_the_compose_e2e_notices_a_cloud_that_forgets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -153,16 +150,12 @@ class _OneItem:
     def hold(self, event_id: Any, reason: str, code: str) -> None: ...
 
 
-@pytest.mark.xfail(
-    strict=True, raises=RecursionError, reason="ADV-0016-55: un 200 muy anidado tumba el cliente"
-)
 def test_adv_55_a_deeply_nested_ack_body_is_a_transport_error() -> None:
     now = datetime(2026, 1, 1, tzinfo=UTC)
     client = SyncClient(_OneItem(), _transport(b"[" * 200_000), SyncPolicy(), random.Random(1))  # noqa: S311
     assert client.run_once(now).acks == ()
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-56: la respuesta de la nube no tiene tope")
 def test_adv_56_a_compressed_bomb_is_not_expanded_in_memory() -> None:
     bomb = gzip.compress(
         b'{"config_version":1,"max_schema_version":"1.2","x":"' + b"a" * 64_000_000 + b'"}'
@@ -172,7 +165,6 @@ def test_adv_56_a_compressed_bomb_is_not_expanded_in_memory() -> None:
         _transport(bomb, {"Content-Encoding": "gzip"}).fetch_config()
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-57: un 429 real se reintenta sin esperar")
 def test_adv_57_a_real_retry_after_is_not_hammered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -202,7 +194,6 @@ def test_adv_57_a_real_retry_after_is_not_hammered(
     assert limited <= elapsed + 2
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-58: la matriz cita un E2E que no lo ejerce")
 def test_adv_58_the_e2e_cited_for_the_config_client_exercises_it() -> None:
     matrix = (ROOT / "docs" / "trazabilidad" / "MATRIZ.md").read_text("utf-8")
     (row,) = [line for line in matrix.splitlines() if line.startswith("| Cliente de configuraci")]
@@ -212,7 +203,6 @@ def test_adv_58_the_e2e_cited_for_the_config_client_exercises_it() -> None:
     assert any("ConfigClient" in t or "fetch_config" in t for t in texts)
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-59: el registro acepta datos que no valen")
 @pytest.mark.parametrize(
     "change",
     [
@@ -240,11 +230,6 @@ def test_adv_59_an_invalid_registry_does_not_start(tmp_path: Path, change: dict[
         server.read_registry(path)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="ADV-0016-60: el latido del PR A no aparece en `reported`",
-)
 def test_adv_60_a_heartbeat_kept_from_pr_a_is_reported(tmp_path: Path) -> None:
     """§7.2: `reported` es el latido de mayor `sequence`, o `null` si no hay. La base trae uno."""
     dump = ROOT / "tests" / "spec" / "fixtures" / "cloud_pr_a" / "cloud.sql"
@@ -262,7 +247,6 @@ def test_adv_60_a_heartbeat_kept_from_pr_a_is_reported(tmp_path: Path) -> None:
     assert reported is not None
 
 
-@pytest.mark.xfail(strict=True, reason="ADV-0016-62: un escenario 1.0 puede traer `cloud`")
 def test_adv_62_cloud_needs_scenario_version_1_1() -> None:
     data = kb.scenario_dict([(10, kb.IGNITION)], [kb.fault("offline", 0, 60)])
     validate_scenario(data)

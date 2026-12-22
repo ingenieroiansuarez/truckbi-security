@@ -57,14 +57,23 @@ _SCHEMA = (
     " expires_at TEXT NOT NULL,"
     " PRIMARY KEY (device_id, nonce)) STRICT",
     # Monitor de latidos (SPRINT-04-PLAN §7.2): cuándo aceptó la nube el último latido de cada
-    # dispositivo y qué dijo el de mayor secuencia. Una base del PR A la crea vacía.
+    # dispositivo y qué dijo el de mayor secuencia. ``accepted_at`` es nulo en los latidos que
+    # una base del PR A ya tenía: no guardó esa hora (S4B-04).
     "CREATE TABLE IF NOT EXISTS heartbeats ("
     " tenant_id TEXT NOT NULL,"
     " device_id TEXT NOT NULL,"
-    " accepted_at TEXT NOT NULL,"
+    " accepted_at TEXT,"
     " sequence INTEGER NOT NULL,"
     " canonical BLOB NOT NULL,"
     " PRIMARY KEY (tenant_id, device_id)) STRICT",
+)
+
+# Los latidos que la base ya tenía antes de esta tabla (ADV-0016-07). Con ``max()``, SQLite toma
+# las demás columnas de la fila del máximo. Donde ya hay fila, no hace nada.
+_BACKFILL = (
+    "INSERT OR IGNORE INTO heartbeats (tenant_id, device_id, accepted_at, sequence, canonical)"
+    " SELECT tenant_id, device_id, NULL, max(sequence), canonical FROM events"
+    " WHERE event_type = 'device.heartbeat' GROUP BY tenant_id, device_id"
 )
 
 
@@ -114,6 +123,7 @@ class CloudStore:
         conn.execute("PRAGMA journal_mode=WAL")
         for statement in _SCHEMA:
             conn.execute(statement)
+        conn.execute(_BACKFILL)
         return cls(conn)
 
     def close(self) -> None:
@@ -159,7 +169,7 @@ class CloudStore:
                 (tenant_id, vehicle_id),
             ).fetchall()
             return VehicleView(
-                None if beat is None else datetime.fromisoformat(beat[0]),
+                None if beat is None or beat[0] is None else datetime.fromisoformat(beat[0]),
                 None if beat is None else parse_event(bytes(beat[1])),
                 tuple((str(r[0]), IncidentView(*(str(v) for v in r[1:]))) for r in rows),
             )

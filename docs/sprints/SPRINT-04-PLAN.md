@@ -226,12 +226,13 @@ Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ning
 - **`reported`** es el payload (sin `uptime_s`) y el `occurred_at` del latido de mayor `sequence` del dispositivo, o `null` si no hay. Es lo que dijo el edge: la nube nunca lo cambia por la ausencia de latidos.
 - **`incidents`**: la vista por incidente que ya guarda el ingest, en orden de llegada. Hasta el PR C ninguno se cierra.
 - **INV-02 en la nube:** consultar el estado, o dejar pasar cualquier tiempo sin latidos, no crea eventos, incidentes ni anomalías, y solo cambia `as_of`, `connectivity.state` y `heartbeat_age_s`.
-- **Bases del PR A:** `CloudStore.open` sobre una base sin las tablas nuevas las crea y conserva lo que había.
+- **Bases del PR A:** `CloudStore.open` sobre una base sin las tablas nuevas las crea y conserva lo que había. El último latido que ya estaba guardado se copia a la tabla nueva: aparece en `reported`, pero sin hora de llegada, porque el PR A no la guardaba, así que `connectivity.state` sigue `UNKNOWN` hasta el siguiente latido.
+- **Registro:** `device_id`, `tenant_id`, `vehicle_id` y `authorized_device_ids` cumplen el patrón de identificador del contrato, la lista incluye al propio dispositivo y la llave pública no es un punto de orden pequeño (con esos, una misma firma vale para cualquier mensaje).
 
 ### 7.3 Edge: puerto de salida y negociación de versión
 
 - **`OutboundPort`:** la lista permitida suma `GET /v1/devices/{id}/config` y `GET /v1/vehicles/{id}/guardian/status`, solo con esos métodos, sin query. La lista negativa no cambia y se revisa primero.
-- **`HttpCloudTransport.fetch_config() -> ConfigResponse(status, max_schema_version, config_version, retry_after_s)`:** firma la petición con cuerpo vacío. Un 200 ilegible (sin los dos campos, con un tipo o una versión que no es `1.N`) es `TransportError`; un campo de más se ignora.
+- **`HttpCloudTransport.fetch_config() -> ConfigResponse(status, max_schema_version, config_version, retry_after_s)`:** firma la petición con cuerpo vacío. Un 200 ilegible (sin los dos campos, con un tipo o una versión que no es `1.N`) es `TransportError`; un campo de más se ignora. Toda respuesta de la nube tiene un tope de 1 MiB y 60 s, y una comprimida se rechaza.
 - **`guardian_edge.sync.ConfigClient(store, transport, policy, rng)`**, con `run_once(now) -> ConfigResult(next_attempt_at, max_schema_version, sync_unauthorized, route_denied, fetched)`:
   - consulta como mucho una vez por llamada y respeta su propio `next_attempt_at`; tras un 200 vuelve en `CONFIG_INTERVAL_S` = 900;
   - tras un 200 llama a `store.release_version(max_schema_version)`; nada más del store cambia;
@@ -242,15 +243,16 @@ Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ning
 
 - **`cloud`** (opcional): `{"faults": [{"kind", "from_seconds", "to_seconds", "retry_after_s"?}]}`. `kind` ∈ `offline` (no sale), `http_429`, `http_500`, `ack_lost` (la nube recibe y procesa, y la respuesta se pierde). `retry_after_s` (0 a 900) solo se admite con `http_429`.
 - **`expect.cloud`** (opcional): `{"lost": 0, "duplicated": 0, "min_failed_attempts"?: <entero ≥ 0>}`, con `lost` y `duplicated` fijados en 0 por el schema.
-- `cloud` y `expect.cloud` van juntos o no van. S13 y S18 exigen los dos y declaran INV-05.
+- `cloud` y `expect.cloud` van juntos o no van, y exigen `scenario_version` 1.1 o posterior. S13 y S18 exigen los dos y declaran INV-05.
 - Reglas que valida `validate_scenario` porque el schema no puede: `from_seconds < to_seconds`; las ventanas no se solapan (`[from, to)`); la resolución es de 1 µs, como `at_seconds`.
 
 ### 7.5 Runner y CLI
 
 - **`run_scenario(..., cloud: Transport | None = None)`.** Con `cloud`, el edge del recorrido sincroniza con `SyncClient` en el reloj virtual, con `rng = random.Random(seed)`: antes de cada evento corre los intentos que ya tocan y, tras el último, sigue hasta vaciar el outbox. Entre el cliente y la nube, el runner inyecta las fallas de la ventana que corresponde a la hora virtual del intento.
-- **`RunReport.cloud`** es `None` sin nube; con ella, `CloudReport(attempts, failed_attempts, synced, lost, duplicated)`:
+- **`RunReport.cloud`** es `None` sin nube; con ella, `CloudReport(attempts, failed_attempts, synced, lost, duplicated, new)`, de un recorrido (el primero que falle o, si ninguno falla, el primero):
   - `lost`: filas del journal que no quedaron `synced`;
-  - `duplicated`: eventos que la nube respondió `accepted` más de una vez, contando las respuestas perdidas;
+  - `duplicated`: eventos que la nube respondió `accepted` más de una vez, contando las respuestas perdidas y las de los demás recorridos de la misma corrida, que hablan con la misma nube;
+  - `new`: eventos que la nube aceptó en este recorrido; sale en el texto de la CLI como `nuevos=` y no en el JSON, cuyo contrato son los otros cinco;
   - `failed_attempts`: intentos con falla inyectada o real.
 - **Expectativa `cloud`:** se evalúa solo con nube. Sin nube queda en `pending` y nunca se da por cumplida. Un escenario sin `cloud` también se puede correr con nube: sincroniza sin fallas y no agrega expectativas.
 - **Tope:** si el outbox no se vacía en 24 h virtuales tras el último evento o la última falla, se informa como `lost`, no como bucle infinito.
@@ -265,15 +267,16 @@ Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ning
 ### 7.7 Docker Compose, seguridad y carga
 
 - **Servidor:** `guardian_mock_cloud.server:app_from_env`, una fábrica para `uvicorn --factory`. Lee del entorno `GUARDIAN_REGISTRY` (JSON con las llaves públicas) y `GUARDIAN_CLOUD_DB`; si falta algo o el registro es inválido, no arranca.
-- **Compose** (`deploy/compose.yaml`): un servicio de un solo uso genera llaves sintéticas en volúmenes separados (la privada solo la ve el edge), la nube mock y el edge. Todo sin root, con sistema de archivos de solo lectura, sin capacidades, sin dispositivos y en una red interna; solo la nube publica un puerto, en 127.0.0.1.
+- **Compose** (`deploy/compose.yaml`): un servicio de un solo uso genera llaves sintéticas en volúmenes separados (la privada solo la ve el edge), la nube mock y el edge. Todo sin root, con sistema de archivos de solo lectura, sin capacidades, sin dispositivos y en una red interna sin puerta de enlace al equipo; solo la nube publica un puerto, en 127.0.0.1. Para publicarlo necesita una segunda red, sin NAT y sin DNS: no sale a internet, pero sí podría abrir conexiones al propio equipo.
 - **E2E de sistema (`tests/system/`, G12):** cada endpoint por la red real y S13 y S18 desde el contenedor del edge.
 - **G21 y G22:** trivy (0 críticas; altas solo con excepción aprobada) y SBOM CycloneDX con syft, como artefacto. **ZAP** baseline contra la nube mock y escaneo activo de la API con las peticiones firmadas: 0 altos.
-- **P4:** 250 dispositivos con k6, 1 % de duplicados y 5 % de reintentos, más sondas de cruce de tenants. Umbrales de QUALITY_GATES §3 (×2 en runner alojado para la latencia).
+- **P4:** 250 dispositivos con k6, 1 % de duplicados y 5 % de reintentos, más sondas de cruce de tenants. Umbrales de QUALITY_GATES §3 (×2 en runner alojado para la latencia) en cada una de 5 corridas de 60 s, y la regla de regresión de la §0 sobre su mediana.
 
 ### 7.8 Fuera del PR B
 
 - La **emisión** de latidos por el edge va con el bucle de producción (§1): hasta entonces un edge real se ve `UNKNOWN`. Los tests mandan latidos por el contrato.
-- `outbox_count` y el conteo instrumentado del puerto en el runner siguen pendientes.
+- `outbox_count` y el conteo instrumentado del puerto en el runner siguen pendientes, sin sprint asignado.
+- **Conectar `ConfigClient`** a un programa: también va con el bucle de producción. Hoy solo lo usan los tests, incluido un E2E contra una nube que se actualiza.
 - Configuración firmada y credencial del operador: PR C.
 
 ### 7.9 Decisiones de implementación que ian puede revisar
@@ -281,9 +284,11 @@ Alcance de la §1, PR B. Todo lo nuevo es de lectura o de prueba: no agrega ning
 - **Espera mínima de 1 s** en el reloj virtual entre intentos del runner con nube, aunque la nube mande `Retry-After: 0` (S4B-15): evita un bucle sin avance del tiempo.
 - **`GUARDIAN_REGISTRY` es la ruta** de un archivo JSON, no el JSON (S4B-18).
 - **Tope de 30 días virtuales** para un escenario con nube y para sus ventanas de falla; más allá es un escenario inválido.
+- **Tras 100 fallas seguidas**, el runner espera al menos 60 s virtuales entre intentos: una ventana de 30 días con `Retry-After: 0` costaba millones de intentos.
+- **Un 429 que manda la nube de verdad** se espera también en tiempo real, hasta 120 s por recorrido: la nube mide su hora, no la del escenario.
 - **`ConfigResult.fetched` es `False`** si la configuración llegó pero el store no pudo aplicarla: se reintenta.
 - **El estado lo lee la credencial del dispositivo** hasta que llegue la del operador (PR C).
 - **La nube no redirige** una ruta con barra de más (404): el `Location` copiaba el `Host` de la petición. Lo mostró el escaneo con ZAP.
 - **Base Alpine** en las imágenes: con la de Debian, trivy informaba CVE altas sin arreglo. Los parches de Alpine posteriores al digest se instalan al construir, así que dos construcciones en días distintos pueden diferir; la alternativa era pedir excepciones a G21.
 - **`OWN_OPENERS`** (guardia de INV-01) suma `CloudStore.open`: es abrir la base de la nube mock, no un archivo de dispositivo.
-- **trivy, syft, ZAP y k6 corren en contenedores fijados por digest**, solo en el CI y sin el socket de Docker. La base de vulnerabilidades de trivy se baja en cada corrida: un PR puede ponerse en rojo por una CVE nueva sin cambiar código.
+- **trivy, syft, grype, ZAP y k6 corren en contenedores fijados por digest**, solo en el CI y sin el socket de Docker. **grype** busca sobre el SBOM lo que trivy no ve: el intérprete de Python, que en la imagen oficial va compilado. Las bases de vulnerabilidades se bajan en cada corrida: un PR puede ponerse en rojo por una CVE nueva sin cambiar código.

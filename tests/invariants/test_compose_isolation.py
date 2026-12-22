@@ -24,6 +24,7 @@ ALLOWED = {
     "environment",
     "volumes",
     "networks",
+    "dns",
     "network_mode",
     "ports",
     "healthcheck",
@@ -70,7 +71,16 @@ def test_only_the_edge_sees_the_private_key() -> None:
 
 def test_the_edge_has_no_way_out_and_the_cloud_listens_on_loopback() -> None:
     assert SERVICES["edge"]["networks"] == ["internal"]
-    assert COMPOSE["networks"]["internal"] == {"internal": True}
+    bridge = "com.docker.network.bridge"
+    assert COMPOSE["networks"] == {
+        "internal": {
+            "internal": True,
+            "driver_opts": {f"{bridge}.gateway_mode_ipv4": "isolated"},
+        },
+        "published": {"driver_opts": {f"{bridge}.enable_ip_masquerade": "false"}},
+    }
+    assert SERVICES["cloud"]["networks"] == ["internal", "published"]
+    assert SERVICES["cloud"]["dns"] == ["127.0.0.1"], "nada que resolver fuera"
     published = {n: s["ports"] for n, s in SERVICES.items() if "ports" in s}
     assert published == {"cloud": ["127.0.0.1:${GUARDIAN_CLOUD_PORT:-8080}:8080"]}
 

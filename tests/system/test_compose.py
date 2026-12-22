@@ -101,11 +101,14 @@ def test_the_scenario_reaches_the_cloud_once(compose: Compose, scenario: str) ->
     assert (report["cloud"]["lost"], report["cloud"]["duplicated"]) == (0, 0)
     assert report["cloud"]["synced"] == len(report["journal"]) > 0
     assert all(e["ok"] for e in report["expectations"])
-    # La nube se reinicia y conserva todo: otra corrida del mismo recorrido solo repite.
+    # La nube se reinicia y conserva todo: otra corrida del mismo recorrido solo repite. Una nube
+    # vacía también daría 0 perdidos y 0 duplicados; `nuevos=0` solo lo da una que se acuerda.
     compose("restart", "cloud")
     compose("up", "--detach", "--wait", "--no-build", "cloud")
-    again = json.loads(compose.edge("scenario", "run", scenario, "--json", *where).stdout)
-    assert (again["cloud"]["lost"], again["cloud"]["duplicated"]) == (0, 0)
+    again = compose.edge("scenario", "run", scenario, *where).stdout
+    (line,) = [x for x in again.splitlines() if x.startswith("nube: ")]
+    assert "perdidos=0, duplicados=0" in line
+    assert line.endswith("nuevos=0"), line
 
 
 def test_from_the_host_nothing_answers_without_a_credential(compose: Compose) -> None:
@@ -136,6 +139,22 @@ def test_the_containers_are_isolated(compose: Compose) -> None:
     assert seen["writable"] is False
     assert not [
         d for d in seen["devices"] if d.startswith(("can", "tty0", "ttyS", "ttyUSB", "i2c"))
+    ]
+
+
+def test_the_cloud_neither_resolves_names_nor_reaches_the_internet(compose: Compose) -> None:
+    script = (
+        "import json, socket\n"
+        "def fails(call):\n"
+        "    try: call()\n"
+        "    except OSError: return True\n"
+        "    return False\n"
+        "print(json.dumps([fails(lambda: socket.gethostbyname('pypi.org')),"
+        " fails(lambda: socket.create_connection(('1.1.1.1', 443), 3))]))"
+    )
+    assert json.loads(compose("exec", "--no-TTY", "cloud", "python", "-c", script).stdout) == [
+        True,
+        True,
     ]
 
 
