@@ -686,6 +686,70 @@
         ]
       }
     },
+    "cloud": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "faults"
+      ],
+      "description": "Fallas entre el edge y la nube, en el reloj virtual (SPRINT-04-PLAN §7.4). Las ventanas son [from_seconds, to_seconds) y no se solapan; lo comprueba validate_scenario.",
+      "properties": {
+        "faults": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "from_seconds",
+              "to_seconds"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "offline",
+                  "http_429",
+                  "http_500",
+                  "ack_lost"
+                ]
+              },
+              "from_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2592000
+              },
+              "to_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2592000
+              },
+              "retry_after_s": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 900
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "retry_after_s"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "kind": {
+                      "const": "http_429"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "expect": {
       "type": "object",
       "additionalProperties": false,
@@ -880,6 +944,26 @@
             }
           ]
         },
+        "cloud": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lost",
+            "duplicated"
+          ],
+          "properties": {
+            "lost": {
+              "const": 0
+            },
+            "duplicated": {
+              "const": 0
+            },
+            "min_failed_attempts": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
         "outbox_count": {
           "type": "integer",
           "minimum": 0
@@ -966,6 +1050,74 @@
         }
       },
       "description": "Un escenario que prueba INV-02 debe prohibir ALERT e INCIDENT en todo el recorrido."
+    },
+    {
+      "if": {
+        "required": [
+          "cloud"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scenario_version": {
+            "not": {
+              "const": "1.0"
+            }
+          },
+          "expect": {
+            "required": [
+              "cloud"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "expect": {
+            "not": {
+              "required": [
+                "cloud"
+              ]
+            }
+          }
+        }
+      },
+      "description": "`cloud` y `expect.cloud` van juntos o no van, y existen desde la versión 1.1 del formato."
+    },
+    {
+      "if": {
+        "properties": {
+          "id": {
+            "enum": [
+              "S13",
+              "S18"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "then": {
+        "required": [
+          "cloud"
+        ],
+        "properties": {
+          "cloud": {
+            "properties": {
+              "faults": {
+                "minItems": 1
+              }
+            }
+          },
+          "invariants": {
+            "contains": {
+              "const": "INV-05"
+            }
+          }
+        }
+      },
+      "description": "Los escenarios de sincronización (S13, S18) inyectan fallas de nube y declaran INV-05."
     }
   ]
 }

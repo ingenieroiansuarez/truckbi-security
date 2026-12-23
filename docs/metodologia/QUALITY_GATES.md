@@ -38,7 +38,7 @@ Las mediciones de carga **vinculantes** no se hacen en runners alojados de GitHu
 | G18 | Contratos | check-jsonschema + `tools/check-invalid-examples.sh` | Schemas válidos; ejemplos válidos y escenarios pasan; cada ejemplo inválido falla **con su error esperado** (archivo `.expect`) | Sprint 0 |
 | G19 | Carga de humo (L7) | pytest-benchmark / k6 | Umbrales de la §3 ×2 en runner alojado; regla de regresión de la §0 | Sprint 1 (línea base de validación), Sprint 2 (P1/P2) |
 | G20 | Build ARM64 | docker buildx (linux/arm64) | Imagen construye y la suite L1+L2 pasa en arm64 (QEMU) | Sprint 9 |
-| G21 | Contenedores | trivy | 0 vulnerabilidades críticas; altas con excepción aprobada | Sprint 4 |
+| G21 | Contenedores | trivy, y grype sobre el SBOM (el intérprete de Python) | 0 vulnerabilidades críticas; altas con excepción aprobada | Sprint 4 |
 | G22 | SBOM | syft (CycloneDX) | SBOM generado y adjunto como artefacto | Sprint 4 |
 | G23 | Documentación | markdownlint, verificador de enlaces relativos | 0 errores | Sprint 0 |
 

@@ -1,0 +1,13 @@
+# Solo entra lo que las imágenes copian: ni .git, ni entornos, ni llaves o bases locales.
+*
+!pyproject.toml
+!uv.lock
+!packages
+!apps/edge
+!apps/mock-cloud
+!scenarios
+!deploy/provision.py
+**/__pycache__
+**/*.db
+**/*.key
+**/.env*

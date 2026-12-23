@@ -14,7 +14,9 @@ además el mismo hash de estado final en todos los replays. Las expectativas que
 fija con ``const`` (cero órdenes al vehículo) se dan por cumplidas por construcción: el
 reducer no tiene decisiones de actuación (INV-01 a). Siguen pendientes, y **nunca** se dan
 por cumplidos, ``outbox_count`` y el conteo instrumentado del puerto de salida (Sprint 4)
-y la falla ``clock_jump`` (Sprint 8). También se verifica el nivel journal de
+y la falla ``clock_jump`` (Sprint 8). Con una nube (``cloud``), el recorrido además
+sincroniza su outbox en el reloj virtual (SPRINT-04-PLAN §7.5); sin ella, ``expect.cloud``
+queda pendiente. También se verifica el nivel journal de
 S11 y S12: sin pérdidas, sin duplicados, replay en orden de secuencia e integridad.
 """
 
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -38,6 +41,7 @@ from guardian_adapters.simulated import (
     SimulatedSensorSource,
 )
 from guardian_adapters.sqlite_store import (
+    OutboxState,
     ReceiptStatus,
     SqliteEventStore,
     StoreError,
@@ -73,11 +77,15 @@ from guardian_domain.state import (
     SecurityState,
     state_hash,
 )
+from guardian_edge.cloud_link import DRAIN_LIMIT, CloudLink, CloudReport, FaultWindow
 from guardian_edge.projection import EdgeIdentity, LiveProjection, reduction_stream
+from guardian_edge.sync import Transport
 
 __all__ = [
     "EDGE_DEVICE_ID",
     "EPOCH",
+    "MAX_CLOUD_SECONDS",
+    "PENDING_CLOUD",
     "PENDING_CONSTANTS",
     "PENDING_OUTBOX",
     "ExpectationResult",
@@ -91,6 +99,10 @@ __all__ = [
 
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 PENDING_OUTBOX = "expect.outbox_count: pendiente (Sprint 4, outbox)"
+PENDING_CLOUD = "expect.cloud: pendiente (el recorrido no tiene nube)"
+# Con nube, cada espera del cliente es un paso del reloj virtual: el recorrido se acota a los
+# mismos 30 días que las ventanas de falla del schema.
+MAX_CLOUD_SECONDS = 2_592_000
 # Las expectativas que el contrato fija con ``const`` (hoy, 0 órdenes al vehículo) se
 # cumplen por construcción: el reducer no tiene decisiones de actuación (INV-01 a). El
 # conteo del puerto de salida instrumentado llega en el Sprint 4 (INV-01 b).
@@ -182,6 +194,8 @@ class RunReport:
     # su replay.
     live_state_hash: str = ""
     live_health: HealthState | None = None
+    # La sincronización con la nube; ``None`` si el recorrido no tuvo nube.
+    cloud: CloudReport | None = None
 
     @property
     def passed(self) -> bool:
@@ -245,6 +259,7 @@ class _Run:
     at_seconds: dict[UUID, float] = field(default_factory=dict)
     live_state: GuardianState | None = None
     live_health: HealthState | None = None
+    link: CloudLink | None = None
 
     def reboot(self) -> None:
         """Arranque nuevo del edge tras un crash, con ``boot_id`` nuevo. La proyección viva
@@ -252,7 +267,14 @@ class _Run:
         self.store = SqliteEventStore.open(
             self.db, boot_id=self.ids.next_uuid(), fault_hook=self.crash, clock=self.clock
         )
+        if self.link is not None:
+            self.link.attach(self.store)
         self.project()
+
+    def sync_until(self, until: datetime) -> None:
+        """Los intentos de subir el outbox que tocan hasta ``until`` (sin nube, ninguno)."""
+        if self.link is not None:
+            self.link.run_until(until)
 
     def project(self) -> None:
         """Proyección viva nueva sobre el store actual (arranque del edge)."""
@@ -277,6 +299,7 @@ class _Run:
             due = live.next_deadline()
             if due is None or due >= before:
                 return
+            self.sync_until(due)
             if not live.tick(due):
                 # El plazo ya venció: solo falla si el store no aceptó el tic (V0011-03).
                 raise RuntimeError(f"el store no aceptó el clock.tick de {due.isoformat()}")
@@ -364,6 +387,7 @@ def _deliver_all(run: _Run) -> None:
     held: list[tuple[GuardianEvent, ScenarioEvent]] = []
     while (due := run.clock.step()) is not None:
         run.tick_until(due.at)
+        run.sync_until(due.at)
         spec = run.scenario.events[due.item]
         event = _emit(run, spec)
         run.at_seconds[event.event_id] = spec.at_seconds
@@ -432,12 +456,54 @@ class _Replayed:
     intact: bool
     final: GuardianState
     steps: tuple[Step, ...]
+    cloud: CloudReport | None
 
 
 _VEHICLE = (SIMULATION_IDENTITY.tenant_id, SIMULATION_IDENTITY.vehicle_id)
 
 
-def _replay(scenario: Scenario, start: datetime, workdir: Path) -> _Replayed:
+@dataclass(frozen=True, slots=True)
+class _Cloud:
+    """La nube de una corrida y lo que aceptó en todos sus recorridos."""
+
+    transport: Transport
+    accepted: Counter[UUID] = field(default_factory=Counter)
+
+
+def _link(scenario: Scenario, start: datetime, store: SqliteEventStore, cloud: _Cloud) -> CloudLink:
+    windows = [
+        FaultWindow(
+            f.kind, start + _offset(f.from_seconds), start + _offset(f.to_seconds), f.retry_after_s
+        )
+        for f in scenario.cloud_faults or ()
+    ]
+    return CloudLink(
+        cloud.transport,
+        windows,
+        seed=scenario.seed,
+        start=start,
+        store=store,
+        accepted=cloud.accepted,
+    )
+
+
+def _drain_deadline(scenario: Scenario, start: datetime) -> datetime:
+    """Hasta cuándo se espera a que el outbox se vacíe: un tope tras el último evento o la
+    última falla, para que una nube muerta se informe como ``lost`` y no como bucle."""
+    ends = [e.at_seconds for e in scenario.events]
+    ends.extend(f.to_seconds for f in scenario.cloud_faults or ())
+    return start + _offset(max(ends)) + DRAIN_LIMIT
+
+
+def _check_cloud_span(scenario: Scenario) -> None:
+    for e in scenario.events:
+        if e.at_seconds > MAX_CLOUD_SECONDS:
+            raise ContractViolation.single(
+                f"$.events[{e.index}].at_seconds", "con nube, el recorrido llega hasta 30 días"
+            )
+
+
+def _replay(scenario: Scenario, start: datetime, workdir: Path, cloud: _Cloud | None) -> _Replayed:
     clock = _schedule(scenario, start)
     ids = DeterministicIdGenerator(scenario.seed)
     sensors = SimulatedSensorSource(SIMULATION_IDENTITY, clock, ids)
@@ -455,6 +521,7 @@ def _replay(scenario: Scenario, start: datetime, workdir: Path) -> _Replayed:
         crash,
         initial_state(scenario, start),
         start,
+        link=None if cloud is None else _link(scenario, start, store, cloud),
     )
     try:
         run.project()
@@ -463,12 +530,17 @@ def _replay(scenario: Scenario, start: datetime, workdir: Path) -> _Replayed:
         # en el edge vivo: su resumen entra al journal y el estado vivo ya no tiene
         # evidencia provisional (ADR-0017). Sin tics: el escenario termina en su último
         # evento.
-        clock.advance(timedelta(seconds=RetentionPolicy().flood_window_s))
+        window = timedelta(seconds=RetentionPolicy().flood_window_s)
+        run.sync_until(clock.now() + window)
+        clock.advance(window)
         run.store.process_inbox()
         live = run.live()
         live.catch_up()
         run.live_state = live.state
         run.live_health = live.health
+        if run.link is not None:
+            run.link.run_until(_drain_deadline(scenario, start))
+        outbox = run.store.outbox_state()
     finally:
         run.store.close()
     # Reabrir corre ``integrity_check`` y las migraciones: el journal que queda es el que
@@ -481,21 +553,27 @@ def _replay(scenario: Scenario, start: datetime, workdir: Path) -> _Replayed:
             journal = tuple(reopened.replay())
             # Un evento con ACK que fue a cuarentena no está en el journal: no es íntegro.
             intact = not reopened.quarantined()
+            outbox = reopened.outbox_state()
             # El replay reduce el mismo orden que el edge vivo (ADR-0017 decisión 1).
             final, steps = fold(run.initial, reduction_stream(reopened, _VEHICLE))
     except StoreError:
-        return _Replayed(run, (), False, run.initial, ())
-    return _Replayed(run, journal, intact, final, steps)
+        return _Replayed(run, (), False, run.initial, (), _cloud_report(run, outbox))
+    return _Replayed(run, journal, intact, final, steps, _cloud_report(run, outbox))
 
 
-def _pending(scenario: Scenario) -> tuple[str, ...]:
+def _cloud_report(run: _Run, outbox: OutboxState) -> CloudReport | None:
+    return None if run.link is None else run.link.report(outbox)
+
+
+def _pending(scenario: Scenario, cloud: CloudReport | None) -> tuple[str, ...]:
     faults = tuple(
         f"fault `{e.fault}` en events[{e.index}]: no inyectada, " + _FAULT_PENDING
         for e in scenario.events
         if e.fault in _PENDING_FAULTS
     )
     outbox = (PENDING_OUTBOX,) if "outbox_count" in scenario.expect else ()
-    return (*outbox, *PENDING_CONSTANTS, *faults)
+    synced = (PENDING_CLOUD,) if "cloud" in scenario.expect and cloud is None else ()
+    return (*outbox, *synced, *PENDING_CONSTANTS, *faults)
 
 
 def initial_state(scenario: Scenario, start: datetime = EPOCH) -> GuardianState:
@@ -611,26 +689,52 @@ def _expectations(
     return tuple(results)
 
 
+def _cloud_expectation(
+    scenario: Scenario, cloud: CloudReport | None
+) -> tuple[ExpectationResult, ...]:
+    """``expect.cloud``, solo si el recorrido tuvo nube: sin ella queda pendiente."""
+    if cloud is None or "cloud" not in scenario.expect:
+        return ()
+    minimum = scenario.expect["cloud"].get("min_failed_attempts", 0)
+    detail = (
+        f"perdidos={cloud.lost}, duplicados={cloud.duplicated}, "
+        f"intentos fallidos={cloud.failed_attempts} (mínimo {minimum})"
+    )
+    ok = cloud.clean and cloud.failed_attempts >= minimum
+    return (ExpectationResult("cloud", ok, detail),)
+
+
 def run_scenario(
     scenario: Scenario,
     replays: int = 3,
     start: datetime = EPOCH,
     data_dir: Path | None = None,
+    cloud: Transport | None = None,
 ) -> RunReport:
-    """Reproduce ``scenario`` ``replays`` veces, cada vez sobre una base nueva."""
+    """Reproduce ``scenario`` ``replays`` veces, cada vez sobre una base nueva.
+
+    Con ``cloud``, cada recorrido sube su outbox por ese transporte en el reloj virtual. El
+    reporte trae un solo recorrido: el primero que perdió o duplicó algo o, si ninguno, el
+    primero.
+    """
     if isinstance(replays, bool) or not isinstance(replays, int) or replays < 1:
         raise ValueError("replays debe ser un entero >= 1")
+    if cloud is not None:
+        _check_cloud_span(scenario)
     initial = initial_state(scenario, start)
+    shared = None if cloud is None else _Cloud(cloud)
     results = []
     for number in range(1, replays + 1):
         with _replay_dir(data_dir, number) as workdir:
-            results.append(_replay(scenario, start, workdir))
+            results.append(_replay(scenario, start, workdir, shared))
     head = results[0]
     first, journal, final, steps = head.run, head.journal, head.final, head.steps
     hashes = tuple(sequence_hash(tuple(r.run.delivered)) for r in results)
     journal_hashes = tuple(sequence_hash(r.journal) for r in results)
     checks = [_checks(r.run, r.journal, r.intact) for r in results]
     worst = next((c for c in checks if not c.ok), checks[0])
+    links = [r.cloud for r in results]
+    synced = next((c for c in links if c is not None and not c.clean), links[0])
     state_hashes = tuple(state_hash(r.final) for r in results)
     # El estado vivo de cada recorrido tiene que ser el de su replay (ADR-0017, INV-04).
     live_hashes = tuple(
@@ -646,7 +750,7 @@ def run_scenario(
         and len(set(journal_hashes)) == 1
         and len(set(state_hashes)) == 1
         and live_hashes == state_hashes,
-        pending=_pending(scenario),
+        pending=_pending(scenario, synced),
         journal=journal,
         journal_hashes=journal_hashes,
         faults_applied=tuple(first.applied),
@@ -658,11 +762,15 @@ def run_scenario(
         decisions=tuple(d for s in steps for d in s.decisions),
         live_state_hash=live_hashes[0],
         live_health=first.live_health,
-        expectations=_expectations(
-            scenario,
-            _security_values(initial, steps),
-            final,
-            transitions,
-            incidents,
+        cloud=synced,
+        expectations=(
+            *_expectations(
+                scenario,
+                _security_values(initial, steps),
+                final,
+                transitions,
+                incidents,
+            ),
+            *_cloud_expectation(scenario, synced),
         ),
     )

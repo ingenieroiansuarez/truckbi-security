@@ -263,7 +263,11 @@ RESTRICTED_MODULES = {
 FCNTL_ALLOWED_ATTRS = frozenset({"flock", "LOCK_EX", "LOCK_NB"})
 # ``.open`` de un constructor propio, no de un archivo: solo cuando el nombre se importó
 # tal cual de su módulo (un alias de ``Path`` con ese nombre no pasa).
-OWN_OPENERS = {"SqliteEventStore": "guardian_adapters.sqlite_store"}
+# ``CloudStore`` es el store de la nube mock (Sprint 4, PR B): lo abre su servidor.
+OWN_OPENERS = {
+    "SqliteEventStore": "guardian_adapters.sqlite_store",
+    "CloudStore": "guardian_mock_cloud._store",
+}
 # Llamadas, atributos y nombres importados que reabren lo que la lista positiva cierra:
 # carga dinámica, acceso a módulos por atributo (``pathlib.os``), escritura de archivos
 # o procesos.

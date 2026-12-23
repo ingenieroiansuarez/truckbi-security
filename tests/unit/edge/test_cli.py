@@ -82,7 +82,7 @@ def test_run_nondeterministic_is_failed(monkeypatch: pytest.MonkeyPatch) -> None
 
     real = runner.run_scenario
 
-    def fake(scenario: Any, replays: int = 3) -> Any:
+    def fake(scenario: Any, replays: int = 3, cloud: Any = None) -> Any:
         import dataclasses
 
         return dataclasses.replace(real(scenario, replays=replays), deterministic=False)
@@ -112,7 +112,7 @@ def test_run_with_unhealthy_journal_is_failed(
 
     real = runner.run_scenario
 
-    def fake(scenario: Any, replays: int = 3) -> Any:
+    def fake(scenario: Any, replays: int = 3, cloud: Any = None) -> Any:
         report = real(scenario, replays=replays)
         checks = dataclasses.replace(report.journal_checks, **broken)
         return dataclasses.replace(report, journal_checks=checks)

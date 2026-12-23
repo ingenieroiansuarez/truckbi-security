@@ -29,7 +29,9 @@ Requisitos: [uv](https://docs.astral.sh/uv/) 0.11 o superior (descarga Python 3.
 uv sync                                    # entorno con dependencias fijadas en uv.lock
 uv run guardian scenario run S06           # reproduce S06 en el reloj virtual, 3 replays
 uv run pytest tests/unit tests/spec --cov  # L1 con cobertura (exige 100 %)
-uv run pytest tests/integration tests/e2e tests/invariants tests/security tests/load
+uv run pytest tests/integration tests/e2e tests/invariants tests/security
+uv run pytest tests/load                   # carga; P4 necesita Docker (k6) y tarda unos 6 min
+uv run pytest tests/system                 # sistema: levanta deploy/compose.yaml, necesita Docker
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports
 ```
 

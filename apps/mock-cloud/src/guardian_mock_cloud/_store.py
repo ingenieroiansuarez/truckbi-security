@@ -56,6 +56,24 @@ _SCHEMA = (
     " nonce TEXT NOT NULL,"
     " expires_at TEXT NOT NULL,"
     " PRIMARY KEY (device_id, nonce)) STRICT",
+    # Monitor de latidos (SPRINT-04-PLAN §7.2): cuándo aceptó la nube el último latido de cada
+    # dispositivo y qué dijo el de mayor secuencia. ``accepted_at`` es nulo en los latidos que
+    # una base del PR A ya tenía: no guardó esa hora (S4B-04).
+    "CREATE TABLE IF NOT EXISTS heartbeats ("
+    " tenant_id TEXT NOT NULL,"
+    " device_id TEXT NOT NULL,"
+    " accepted_at TEXT,"
+    " sequence INTEGER NOT NULL,"
+    " canonical BLOB NOT NULL,"
+    " PRIMARY KEY (tenant_id, device_id)) STRICT",
+)
+
+# Los latidos que la base ya tenía antes de esta tabla (ADV-0016-07). Con ``max()``, SQLite toma
+# las demás columnas de la fila del máximo. Donde ya hay fila, no hace nada.
+_BACKFILL = (
+    "INSERT OR IGNORE INTO heartbeats (tenant_id, device_id, accepted_at, sequence, canonical)"
+    " SELECT tenant_id, device_id, NULL, max(sequence), canonical FROM events"
+    " WHERE event_type = 'device.heartbeat' GROUP BY tenant_id, device_id"
 )
 
 
@@ -85,6 +103,15 @@ class IncidentView:
     security_state: str
 
 
+@dataclass(frozen=True, slots=True)
+class VehicleView:
+    """Lo que la nube sabe de un vehículo, leído de una sola vez (SPRINT-04-PLAN §7.2)."""
+
+    last_heartbeat_at: datetime | None
+    reported: GuardianEvent | None
+    incidents: tuple[tuple[str, IncidentView], ...]
+
+
 class CloudStore:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -96,6 +123,7 @@ class CloudStore:
         conn.execute("PRAGMA journal_mode=WAL")
         for statement in _SCHEMA:
             conn.execute(statement)
+        conn.execute(_BACKFILL)
         return cls(conn)
 
     def close(self) -> None:
@@ -124,6 +152,29 @@ class CloudStore:
             ).fetchall()
         )
         return [Anomaly(str(k), UUID(str(e)), str(d)) for k, e, d in rows]
+
+    def vehicle_view(self, tenant_id: str, vehicle_id: str, device_id: str) -> VehicleView:
+        """Solo lectura: el último latido del dispositivo y los incidentes del vehículo, en
+        orden de llegada."""
+
+        def body(conn: sqlite3.Connection) -> VehicleView:
+            beat = conn.execute(
+                "SELECT accepted_at, canonical FROM heartbeats"
+                " WHERE tenant_id = ? AND device_id = ?",
+                (tenant_id, device_id),
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT incident_id, vehicle_id, kind, severity, security_state FROM incidents"
+                " WHERE tenant_id = ? AND vehicle_id = ? ORDER BY rowid",
+                (tenant_id, vehicle_id),
+            ).fetchall()
+            return VehicleView(
+                None if beat is None or beat[0] is None else datetime.fromisoformat(beat[0]),
+                None if beat is None else parse_event(bytes(beat[1])),
+                tuple((str(r[0]), IncidentView(*(str(v) for v in r[1:]))) for r in rows),
+            )
+
+        return self._locked(body)
 
     # ---------------------------------------------------------------- nonces
 
@@ -207,6 +258,24 @@ class Batch:
                 str(event.boot_id),
                 event.sequence,
                 event.event_type,
+                serialize_event(event),
+            ),
+        )
+
+    def heartbeat(self, event: GuardianEvent, now: datetime) -> None:
+        """La nube aceptó un latido en ``now``. Uno viejo que llega tarde renueva la hora,
+        pero no pisa lo que dijo el de mayor secuencia."""
+        self._conn.execute(
+            "INSERT INTO heartbeats (tenant_id, device_id, accepted_at, sequence, canonical)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (tenant_id, device_id) DO UPDATE SET"
+            " accepted_at = excluded.accepted_at,"
+            " canonical = iif(excluded.sequence > sequence, excluded.canonical, canonical),"
+            " sequence = max(excluded.sequence, sequence)",
+            (
+                self._tenant,
+                event.device_id,
+                now.isoformat(),
+                event.sequence,
                 serialize_event(event),
             ),
         )

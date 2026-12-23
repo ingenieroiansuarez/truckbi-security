@@ -1,0 +1,33 @@
+{
+  "profile": "P4",
+  "metric": "batch_p95_ms",
+  "seconds_per_rep": 60,
+  "reps": 5,
+  "median": 31.9974348,
+  "ci95": [
+    26.991728900000002,
+    33.4258276
+  ],
+  "samples": [
+    32.815639250000004,
+    33.4258276,
+    31.9974348,
+    28.01004765,
+    26.991728900000002
+  ],
+  "devices": 250,
+  "requests_per_rep": [
+    1500,
+    1500,
+    1500,
+    1500,
+    1500
+  ],
+  "machine": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v4990-x86_64-with-glibc2.39",
+    "processor": "x86_64"
+  },
+  "binding": false,
+  "note": "Medido fuera de la máquina de referencia (U-11): orientativo, no vinculante."
+}

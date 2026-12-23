@@ -259,7 +259,7 @@ def test_closing_an_incident_is_left_for_the_signed_operator_action(store: Cloud
     body = json.dumps({"events": [panic, closed]}).encode()
     items = _ingest.split_envelope(body)
     with store.batch("sim-tenant") as batch:
-        acks = _ingest.ingest(items, _record(), batch, max_minor=2, simulation=False)
+        acks = _ingest.ingest(items, _record(), batch, now=T0, max_minor=2, simulation=False)
     assert [a.to_json() for a in acks][1] == {
         "event_id": closed["event_id"],
         "status": "rejected",
@@ -274,7 +274,7 @@ def test_closing_an_incident_is_left_for_the_signed_operator_action(store: Cloud
 def _ingest_all(store: CloudStore, events: list[dict[str, Any]]) -> list[dict[str, str]]:
     items = _ingest.split_envelope(json.dumps({"events": events}).encode())
     with store.batch("sim-tenant") as batch:
-        acks = _ingest.ingest(items, _record(), batch, max_minor=2, simulation=False)
+        acks = _ingest.ingest(items, _record(), batch, now=T0, max_minor=2, simulation=False)
     return [a.to_json() for a in acks]
 
 

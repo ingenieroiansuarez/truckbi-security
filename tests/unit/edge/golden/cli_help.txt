@@ -32,6 +32,7 @@ options:
 
 $ guardian scenario run --help
 usage: guardian scenario run [-h] [--replays REPLAYS] [--json] [--scenarios-dir SCENARIOS_DIR]
+                             [--cloud-url CLOUD_URL] [--device-key DEVICE_KEY]
                              target
 
 positional arguments:
@@ -42,3 +43,7 @@ options:
   --replays REPLAYS
   --json                salida JSON
   --scenarios-dir SCENARIOS_DIR
+  --cloud-url CLOUD_URL
+                        sincroniza con esta nube (con --device-key)
+  --device-key DEVICE_KEY
+                        archivo con la llave privada del edge

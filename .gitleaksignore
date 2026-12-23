@@ -3,3 +3,12 @@
 # Se quitó en el commit siguiente. Este commit solo queda fuera de main si el PR se fusiona con squash (W-05).
 # Reescribir la historia de la rama no se permitió en esta sesión. Ver docs/revisiones/PR-0001.md (A-01 y W-05).
 2cd7aa0b91ac6c16d59a7c249b9aee7670a270f3:docs/revisiones/PR-0001.md:guardian-colombian-id:90
+# beaf7ae: falso positivo de la regla genérica. La línea es una anotación de tipo (la fábrica que genera
+# llaves sintéticas en cada corrida), no una llave. Se reescribió en el commit siguiente. Ver
+# docs/revisiones/PR-0016.md (CI-0016-02).
+beaf7ae5b1d97c490d8d766fa70a6defd4b53b66:tools/perf/cloud_load.py:generic-api-key:56
+# 969d5cd: el mismo falso positivo en dos firmas de tools/ci/dast.py y en el texto que lo describía
+# (V-0016-51). Reescritas en el commit siguiente.
+969d5cd0daffc94e15475885e75f18ae31fe04eb:docs/revisiones/PR-0016.md:generic-api-key:61
+969d5cd0daffc94e15475885e75f18ae31fe04eb:tools/ci/dast.py:generic-api-key:125
+969d5cd0daffc94e15475885e75f18ae31fe04eb:tools/ci/dast.py:generic-api-key:275

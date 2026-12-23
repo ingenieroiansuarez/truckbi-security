@@ -45,12 +45,12 @@ Cada dispositivo tiene una llave **Ed25519** y firma cada petición. La nube gua
   2. el timestamp está a ≤ 300 s del reloj de la nube;
   3. la firma vale;
   4. el nonce no se usó dentro de la ventana (se guarda por dispositivo hasta que vence);
-  5. el `device_id` de la ruta es el de la credencial.
+  5. el `device_id` de la ruta es el de la credencial. En `GET /v1/vehicles/{vehicle_id}/guardian/status`, que no lleva dispositivo, el `vehicle_id` de la ruta es el de la credencial.
 
   Del 1 al 4, el error es 401 y no dice cuál falló. El 5 da 403.
 - **Autorización del contenido:** cada evento del lote debe tener el `tenant_id` y el `vehicle_id` de la credencial, y un `device_id` de su lista. Si uno no cumple, se rechaza el lote entero con 403, sin decir cuál ni de quién es el dato. Es un error de aprovisionamiento o un ataque, no un evento inválido.
 - **El canal cifrado lo da TLS (siempre).** La firma autentica al dispositivo y protege contra replay; no reemplaza a TLS.
-- **Llaves:** en Fase 1 son sintéticas y se generan en cada test o en el arranque del mock. Nunca se guarda una llave privada en el repo. En Fase 2 la llave vive en el elemento seguro del dispositivo (H4) y no se puede exportar.
+- **Llaves:** en Fase 1 son sintéticas y se generan en cada test o, en Docker Compose, una vez por volumen (`deploy/provision.py`). Nunca se guarda una llave privada en el repo. En Fase 2 la llave vive en el elemento seguro del dispositivo (H4) y no se puede exportar.
 
 ## Alternativas consideradas
 

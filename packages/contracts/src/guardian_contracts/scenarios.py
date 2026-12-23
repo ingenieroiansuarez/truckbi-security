@@ -22,6 +22,7 @@ from guardian_contracts.events import schema_issues
 __all__ = [
     "EXPECT_CONSTANTS",
     "MAX_SCENARIO_BYTES",
+    "CloudFault",
     "Scenario",
     "ScenarioEvent",
     "load_scenario",
@@ -57,6 +58,16 @@ class ScenarioEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class CloudFault:
+    """Una falla entre el edge y la nube, activa en ``[from_seconds, to_seconds)``."""
+
+    kind: str
+    from_seconds: float
+    to_seconds: float
+    retry_after_s: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class Scenario:
     """Escenario validado. ``raw`` es el objeto tal como pasó la validación."""
 
@@ -69,6 +80,8 @@ class Scenario:
     context: Mapping[str, Any]
     expect: Mapping[str, Any]
     raw: Mapping[str, Any]
+    # Las fallas de nube, por hora de inicio. ``None`` si el escenario no declara ``cloud``.
+    cloud_faults: tuple[CloudFault, ...] | None = None
 
 
 def _freeze(value: Any) -> Any:
@@ -77,6 +90,36 @@ def _freeze(value: Any) -> Any:
     if isinstance(value, list):
         return tuple(_freeze(v) for v in value)
     return value
+
+
+def _check_micros(path: str, seconds: float) -> None:
+    """El reloj tiene resolución de 1 µs: con menos, dos horas distintas caerían en el mismo
+    instante y el orden sería el del archivo, no el del tiempo (ADV-0002-57)."""
+    micros = Decimal(repr(seconds)) * _MICROS
+    if micros != micros.to_integral_value():
+        raise ContractViolation.single(path, "resolución menor que 1 µs (el reloj es de 1 µs)")
+
+
+def _cloud_faults(cloud: Mapping[str, Any]) -> tuple[CloudFault, ...]:
+    """Las fallas de ``cloud``, ordenadas, con lo que el schema no puede comprobar."""
+    windows = []
+    for i, f in enumerate(cloud["faults"]):
+        path = f"$.cloud.faults[{i}]"
+        _check_micros(f"{path}.from_seconds", f["from_seconds"])
+        _check_micros(f"{path}.to_seconds", f["to_seconds"])
+        if f["from_seconds"] >= f["to_seconds"]:
+            raise ContractViolation.single(path, "from_seconds debe ser menor que to_seconds")
+        fault = CloudFault(
+            f["kind"], float(f["from_seconds"]), float(f["to_seconds"]), f.get("retry_after_s")
+        )
+        windows.append((fault, path))
+    windows.sort(key=lambda w: w[0].from_seconds)
+    free_from = 0.0
+    for fault, path in windows:
+        if fault.from_seconds < free_from:
+            raise ContractViolation.single(path, "la ventana se solapa con otra falla de nube")
+        free_from = fault.to_seconds
+    return tuple(fault for fault, _ in windows)
 
 
 def validate_scenario(obj: object) -> Scenario:
@@ -101,13 +144,7 @@ def validate_scenario(obj: object) -> Scenario:
             raise ContractViolation(
                 Issue(prefix + issue.path[1:], issue.message) for issue in exc.issues
             ) from None
-        # El reloj tiene resolución de 1 µs: con menos, dos eventos distintos caerían en
-        # el mismo instante y saldrían en orden de archivo, no de tiempo (ADV-0002-57).
-        micros = Decimal(repr(e["at_seconds"])) * _MICROS
-        if micros != micros.to_integral_value():
-            raise ContractViolation.single(
-                f"$.events[{i}].at_seconds", "resolución menor que 1 µs (el reloj es de 1 µs)"
-            )
+        _check_micros(f"$.events[{i}].at_seconds", e["at_seconds"])
     events = tuple(
         ScenarioEvent(
             index=i,
@@ -129,6 +166,7 @@ def validate_scenario(obj: object) -> Scenario:
         context=_freeze(data["context"]),
         expect=_freeze(data["expect"]),
         raw=_freeze(data),
+        cloud_faults=_cloud_faults(data["cloud"]) if "cloud" in data else None,
     )
 
 

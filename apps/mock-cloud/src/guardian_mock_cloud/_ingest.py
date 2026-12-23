@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -156,19 +157,35 @@ class _RejectedError(Exception):
         self.reason = reason
 
 
-def ingest(
+def ingest(  # noqa: PLR0913 - el lote, quién lo manda y la configuración de la nube
     items: Sequence[Item],
     record: DeviceRecord,
     batch: Batch,
     *,
+    now: datetime,
     max_minor: int,
     simulation: bool,
 ) -> list[Ack]:
     authorize(items, record)
-    return [_one(item, batch, max_minor=max_minor, simulation=simulation) for item in items]
+    acks = []
+    for item in items:
+        ack, event = _one(item, batch, max_minor=max_minor, simulation=simulation)
+        # Solo cuenta el latido aceptado (un ``duplicate`` no tiene efectos, INV-05) y del
+        # propio dispositivo de la credencial, no el de otra fuente autorizada (§7.2).
+        if (
+            event is not None
+            and event.event_type == "device.heartbeat"
+            and event.device_id == record.device_id
+        ):
+            batch.heartbeat(event, now)
+        acks.append(ack)
+    return acks
 
 
-def _one(item: Item, batch: Batch, *, max_minor: int, simulation: bool) -> Ack:
+def _one(
+    item: Item, batch: Batch, *, max_minor: int, simulation: bool
+) -> tuple[Ack, GuardianEvent | None]:
+    """El ACK y, si se aceptó, el evento."""
     event_id = _loose_id(item.loose)
     try:
         _check_version(item.loose, max_minor)
@@ -179,14 +196,14 @@ def _one(item: Item, batch: Batch, *, max_minor: int, simulation: bool) -> Ack:
         event_id = str(event.event_id)
         stored = batch.find(event.event_id)
         if stored is not None and stored.canonical == serialize_event(event):
-            return Ack(event_id, "duplicate")
+            return Ack(event_id, "duplicate"), None
         _check_new(event, stored is not None, batch, simulation=simulation)
     except _RejectedError as rejected:
-        return Ack(event_id, "rejected", rejected.code, rejected.reason)
+        return Ack(event_id, "rejected", rejected.code, rejected.reason), None
     if batch.sequence_taken(event):
         batch.anomaly("sequence_reused", event)
     batch.add(event)
-    return Ack(event_id, "accepted")
+    return Ack(event_id, "accepted"), event
 
 
 def _check_new(event: GuardianEvent, reused: bool, batch: Batch, *, simulation: bool) -> None:

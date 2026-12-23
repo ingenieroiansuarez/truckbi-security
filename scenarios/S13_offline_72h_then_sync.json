@@ -1,0 +1,96 @@
+{
+  "scenario_version": "1.1",
+  "id": "S13",
+  "name": "offline_72h_then_sync",
+  "description": "Camión estacionado y 72 h sin red. A mitad del corte abren la puerta de carga: R-002 lleva la seguridad a ALERT y abre el incidente sin esperar a la nube (INV-06). Al volver la red el outbox sube completo, sin pérdidas ni duplicados (INV-05).",
+  "seed": 1313,
+  "invariants": [
+    "INV-01",
+    "INV-05",
+    "INV-06"
+  ],
+  "initial": {
+    "security": "NORMAL",
+    "connectivity": "ONLINE",
+    "power": "MAIN",
+    "health": "HEALTHY"
+  },
+  "context": {
+    "parked": true,
+    "maintenance_window": false,
+    "driver_authenticated": false
+  },
+  "events": [
+    {
+      "at_seconds": 600,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": false
+      }
+    },
+    {
+      "at_seconds": 129600,
+      "event_type": "door.opened",
+      "payload": {
+        "door": "cargo",
+        "sensor_id": "door-cargo-1"
+      }
+    },
+    {
+      "at_seconds": 129630,
+      "event_type": "door.closed",
+      "payload": {
+        "door": "cargo",
+        "sensor_id": "door-cargo-1"
+      }
+    },
+    {
+      "at_seconds": 259500,
+      "event_type": "ignition.changed",
+      "payload": {
+        "ignition_on": true
+      }
+    }
+  ],
+  "cloud": {
+    "faults": [
+      {
+        "kind": "offline",
+        "from_seconds": 0,
+        "to_seconds": 259200
+      }
+    ]
+  },
+  "expect": {
+    "final": {
+      "security": "ALERT",
+      "connectivity": "ONLINE",
+      "power": "MAIN",
+      "health": "HEALTHY"
+    },
+    "security_never": [
+      "SUSPICIOUS",
+      "INCIDENT",
+      "RECOVERY"
+    ],
+    "transitions": [
+      {
+        "at_seconds": 129600,
+        "dimension": "security",
+        "to": "ALERT"
+      }
+    ],
+    "incidents": {
+      "count": 1,
+      "kinds": [
+        "unauthorized_entry"
+      ]
+    },
+    "cloud": {
+      "lost": 0,
+      "duplicated": 0,
+      "min_failed_attempts": 288
+    },
+    "vehicle_actuator_commands": 0
+  }
+}
